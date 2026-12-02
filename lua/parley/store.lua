@@ -21,13 +21,22 @@ end
 local function write_file(path, text)
     vim.fn.mkdir(vim.fs.dirname(path), "p")
     local tmp = path .. ".tmp"
-    local f = assert(io.open(tmp, "wb"))
-    f:write(text)
-    f:close()
-    local ok, err = vim.uv.fs_rename(tmp, path)
-    if not ok then
+    local function fail(err)
         vim.uv.fs_unlink(tmp)
         error(("could not write %s: %s"):format(path, err))
+    end
+    local f, open_err = io.open(tmp, "wb")
+    if not f then
+        fail(open_err)
+    end
+    local wrote, write_err = f:write(text)
+    local closed, close_err = f:close()
+    if not wrote or not closed then
+        fail(write_err or close_err)
+    end
+    local renamed, rename_err = vim.uv.fs_rename(tmp, path)
+    if not renamed then
+        fail(rename_err)
     end
 end
 
@@ -65,13 +74,26 @@ function M.locate(start_dir)
     if not (common and toplevel and gitdir) then
         return nil, ("could not resolve the git folders of %s"):format(start_dir)
     end
+    local root = toplevel
+    if gitdir ~= common then
+        -- A linked worktree: the main checkout is the common dir's core.worktree (set for submodules), else the
+        -- folder holding a ".git" common dir. A separate git dir does not record its checkout, so it names the repo.
+        local worktree = vim.trim(git(start_dir, "config", "core.worktree") or "")
+        if worktree ~= "" then
+            root = real(vim.fs.joinpath(common, worktree)) or common
+        elseif vim.fs.basename(common) == ".git" then
+            root = vim.fs.dirname(common)
+        else
+            root = common
+        end
+    end
     local branch_out = git(start_dir, "branch", "--show-current")
     local branch = vim.trim(branch_out or "")
     if branch == "" then
         branch = "@detached"
     end
     local info = {
-        root = vim.fs.dirname(common),
+        root = root,
         toplevel = toplevel,
         gitdir = gitdir,
         branch = branch,

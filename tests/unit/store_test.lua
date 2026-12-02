@@ -48,6 +48,21 @@ return {
         config.set({ dir = function(info) return p.base .. "/custom-" .. info.branch_slug end })
         H.eq(store.locate(p.root).dir, p.base .. "/custom-main")
     end },
+    { "submodules of one superproject locate to their own folders", function()
+        local p = H.project({ ["a.lua"] = { "x" } })
+        config.set({ dir = p.base })
+        for _, name in ipairs({ "m1", "m2" }) do
+            local sub = H.git_repo({ [name .. ".lua"] = { name } })
+            H.git(p.root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, name)
+        end
+        H.git(p.root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+            "commit", "-q", "-m", "submodules")
+        local m1 = store.locate(p.root .. "/m1")
+        local m2 = store.locate(p.root .. "/m2")
+        H.eq(m1.root, p.root .. "/m1")
+        H.eq(m2.root, p.root .. "/m2")
+        H.ok(m1.dir ~= m2.dir)
+    end },
     { "save then load, with nothing left beside the file", function()
         local dir = H.tmpdir() .. "/threads"
         local t = sample("20261202T164700Z-0001")
