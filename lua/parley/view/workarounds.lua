@@ -28,7 +28,8 @@ function M.float_options()
         -- A clipped float is scrolled by screen rows, which a long wrapped line needs.
         smoothscroll = true,
         -- A float clipped part-way through a wrapped line marks the cut with "<<<" unless 'listchars' has a
-        -- 'precedes' character. A no-break space hides the mark.
+        -- 'precedes' character, which takes the place of the row's first visible character. A no-break space
+        -- shows a blank there instead of the mark.
         list = true,
         listchars = "tab:  ,precedes:\194\160",
     }
@@ -309,14 +310,12 @@ local function thread_step(dir, id, motion)
     return plain(motion)
 end
 
--- Buffers whose keys are mapped.
-local mapped = {}
-
+-- The mark is a buffer variable so it goes with the maps when `:bdelete` clears both.
 local function map(buf, down, up)
-    if mapped[buf] then
+    if vim.b[buf].parley_keys then
         return
     end
-    mapped[buf] = true
+    vim.b[buf].parley_keys = true
     local keys = config.get().keys
     local opts = { buffer = buf, expr = true, silent = true }
     if keys.down then
