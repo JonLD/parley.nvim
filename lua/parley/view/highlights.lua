@@ -106,18 +106,18 @@ local function define()
     end
 end
 
-local registered = false
+local DESC = "parley: highlights"
 
 --- Defines the groups, and again whenever the colourscheme changes.
 function M.setup()
     define()
-    if not registered then
-        registered = true
-        api.nvim_create_autocmd("ColorScheme", {
-            group = api.nvim_create_augroup("Parley", { clear = false }),
-            callback = define,
-        })
+    local group = api.nvim_create_augroup("Parley", { clear = false })
+    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group, event = "ColorScheme" })) do
+        if autocmd.desc == DESC then
+            api.nvim_del_autocmd(autocmd.id)
+        end
     end
+    api.nvim_create_autocmd("ColorScheme", { group = group, desc = DESC, callback = define })
 end
 
 return M

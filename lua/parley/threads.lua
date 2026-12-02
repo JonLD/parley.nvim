@@ -59,10 +59,16 @@ local function load(dir)
     return folder
 end
 
+--- The live thread with `id` in the loaded folder `dir`, or nil.
+---@return parley.Thread|nil
+function M.get(dir, id)
+    local folder = folders[dir]
+    return folder and folder.threads[id] or nil
+end
+
 --- The live thread `thread` names (it may be a copy, as one that came over RPC).
 local function live(thread)
-    local folder = thread and thread.rt and folders[thread.rt.dir]
-    return folder and folder.threads[thread.id] or nil
+    return thread and thread.rt and M.get(thread.rt.dir, thread.id) or nil
 end
 
 local function key(thread)

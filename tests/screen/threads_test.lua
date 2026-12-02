@@ -152,4 +152,17 @@ return {
         H.eq(#store.load(t.rt.dir), 0)
         H.eq(child:lua([[return #require("parley.threads").for_buf(0)]]), 0)
     end },
+    { "get finds the live thread by folder and id, and nothing once it is deleted", function()
+        local p = H.project({ ["a.lua"] = LINES })
+        local t = H.seed(p, { path = "a.lua", first = 3 })
+        local child = open(p)
+        H.eq(child:lua([[
+            local T = require("parley.threads")
+            T.attach(0)
+            local live = T.for_buf(0)[1]
+            local found = T.get(...) == live
+            T.delete(live)
+            return { found, T.get(...) == nil }
+        ]], t.rt.dir, t.id), { true, true })
+    end },
 }

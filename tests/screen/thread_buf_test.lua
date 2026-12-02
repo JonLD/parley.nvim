@@ -85,6 +85,80 @@ return {
         ]])
         H.eq(lines(child), { "first", "second", "third", "mine" })
     end },
+    { "sync shows the reply the thread holds, so a sent reply is not shown twice", function()
+        local child = shown({ comments = TWO, reply = { "mine" } })
+        child:keys("G")
+        child:lua([[
+            _G.t.reply = nil
+            table.insert(_G.t.comments, { author = "You", time = "2026-12-02T17:00:00Z", lines = { "mine" } })
+            require("parley.view.thread_buf").sync(_G.t)
+        ]])
+        H.eq(lines(child), { "first", "second", "mine" })
+        H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t) or vim.NIL]]), vim.NIL)
+        H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]]), 3)
+    end },
+    { "deleting the whole reply in normal mode leaves no reply, and a new one can be typed", function()
+        local child = shown({ comments = TWO, reply = { "gone" } })
+        child:keys("Gdd")
+        H.eq(lines(child), { "first", "second" })
+        H.eq(reply(child), vim.NIL)
+        child:keys("ihi<Esc>")
+        H.eq(lines(child), { "first", "second", "hi" })
+        H.eq(reply(child), { "hi" })
+    end },
+    { "the buffer keeps working after augroup Parley is cleared and set up again", function()
+        local child = shown({ comments = TWO })
+        child:lua([[
+            vim.api.nvim_create_augroup("Parley", { clear = true })
+            require("parley.view.thread_buf").setup()
+            require("parley.view.thread_buf").setup()
+        ]])
+        child:keys("ihi<Esc>")
+        H.eq(reply(child), { "hi" })
+        child:keys("ggx")
+        H.eq(lines(child), { "first", "second", "hi" })
+        H.eq(child:lua([[
+            return #vim.api.nvim_get_autocmds({ group = "Parley", event = "BufWriteCmd" })
+        ]]), 1)
+    end },
+    { "a reload of the threads is followed by the open buffer", function()
+        local child = shown({ comments = TWO, reply = { "abc" } })
+        child:lua([[
+            require("parley.threads").reload()
+            _G.t = require("parley.threads").for_buf(vim.fn.bufnr("a.lua"))[1]
+        ]])
+        H.eq(child:lua([[return require("parley.view.thread_buf").thread_of(0) == _G.t]]), true)
+        child:keys("AX<Esc>")
+        H.eq(reply(child), { "abcX" })
+    end },
+    { "on_redraw hears a restore after an edit to a sent comment", function()
+        local child = shown({ comments = TWO })
+        child:lua([[
+            _G.heard = {}
+            require("parley.view.thread_buf").on_redraw(function(thread, buf)
+                table.insert(_G.heard, { thread.id == _G.t.id, buf == vim.api.nvim_get_current_buf() })
+            end)
+        ]])
+        child:keys("dd")
+        H.eq(lines(child), { "first", "second" })
+        H.ok(#child:lua([[return _G.heard]]) > 0)
+        H.eq(child:lua([[return _G.heard[1] ]]), { true, true })
+    end },
+    { "highlights.setup keeps one ColorScheme handler, also after the group is cleared", function()
+        local child = H.child()
+        H.eq(child:lua([[
+            local hl = require("parley.view.highlights")
+            local function count()
+                return #vim.api.nvim_get_autocmds({ group = "Parley", event = "ColorScheme" })
+            end
+            hl.setup()
+            hl.setup()
+            local before = count()
+            vim.api.nvim_create_augroup("Parley", { clear = true })
+            hl.setup()
+            return { before, count() }
+        ]]), { 1, 1 })
+    end },
     { ":write in a thread saves the reply now", function()
         local child = shown({ comments = TWO }, { save_delay_ms = 60000 })
         child:keys("inow<Esc>")

@@ -8,17 +8,28 @@ local api = vim.api
 
 local BAR = "│ "
 local DRAFT_LABEL = "You (draft)"
+local PATTERN = "parley://*"
 
 -- Where the reply starts.
 local reply_ns = api.nvim_create_namespace("parley_reply")
 -- Names and shades.
 local names_ns = api.nvim_create_namespace("parley_names")
 
--- thread id -> { thread = parley.Thread, buf = integer, mark = extmark id|nil,
+-- dir .. "/" .. id -> { dir = string, id = string, buf = integer, mark = extmark id|nil,
 --     rows = { [lnum] = { key = author key, shade = "a"|"b" } } }
 local views = {}
--- buf -> thread id
+-- buf -> key of `views`
 local by_buf = {}
+local listeners = {}
+
+local function key_of(thread)
+    return thread.rt.dir .. "/" .. thread.id
+end
+
+---@return parley.Thread|nil
+local function live(view)
+    return threads.get(view.dir, view.id)
+end
 
 local function history(thread)
     local out = {}
@@ -37,24 +48,29 @@ local function is_blank(lines)
     return true
 end
 
---- Row and column (0-based) where the reply starts, or nil when there is no reply.
-local function reply_pos(view)
-    if not view.mark then
-        return nil
+local function clear_reply_mark(view)
+    if view.mark then
+        api.nvim_buf_del_extmark(view.buf, reply_ns, view.mark)
+        view.mark = nil
     end
-    local pos = api.nvim_buf_get_extmark_by_id(view.buf, reply_ns, view.mark, {})
-    return pos[1], pos[2]
 end
 
 local function set_reply_mark(view, row)
     view.mark = api.nvim_buf_set_extmark(view.buf, reply_ns, row, 0, { id = view.mark, right_gravity = false })
 end
 
-local function clear_reply_mark(view)
-    if view.mark then
-        api.nvim_buf_del_extmark(view.buf, reply_ns, view.mark)
-        view.mark = nil
+--- Row and column (0-based) where the reply starts, or nil when there is no reply. A mark left below the last line
+--- by deleting all of the reply's lines means there is none.
+local function reply_pos(view)
+    if not view.mark then
+        return nil
     end
+    local pos = api.nvim_buf_get_extmark_by_id(view.buf, reply_ns, view.mark, {})
+    if not pos[1] or pos[1] >= api.nvim_buf_line_count(view.buf) then
+        clear_reply_mark(view)
+        return nil
+    end
+    return pos[1], pos[2]
 end
 
 --- The reply's lines as they are in the buffer, or nil when there is none.
@@ -64,14 +80,21 @@ local function reply_lines(view)
         return nil
     end
     local lines = api.nvim_buf_get_lines(view.buf, row, -1, false)
-    if lines[1] then
-        lines[1] = lines[1]:sub(col + 1)
-    end
+    lines[1] = lines[1]:sub(col + 1)
     return lines
 end
 
+local function redrawn(view, thread)
+    for _, fn in ipairs(listeners) do
+        local ok, err = pcall(fn, thread, view.buf)
+        if not ok then
+            vim.notify(("parley: a redraw listener failed: %s"):format(err), vim.log.levels.ERROR)
+        end
+    end
+end
+
 -- Names are virtual text, so the buffer holds nothing but what people wrote.
-local function decorate(view)
+local function decorate(view, thread)
     local buf = view.buf
     api.nvim_buf_clear_namespace(buf, names_ns, 0, -1)
     view.rows = {}
@@ -88,29 +111,29 @@ local function decorate(view)
         end
     end
     local row = 0
-    for i, comment in ipairs(view.thread.comments) do
+    for i, comment in ipairs(thread.comments) do
         local shade = i % 2 == 1 and "a" or "b"
         block(comment.author, highlights.author_key(comment.author), shade, row, row + #comment.lines - 1)
         row = row + #comment.lines
     end
     local reply = reply_pos(view)
     if reply then
-        local shade = #view.thread.comments % 2 == 0 and "a" or "b"
+        local shade = #thread.comments % 2 == 0 and "a" or "b"
         block(DRAFT_LABEL, "draft", shade, reply, api.nvim_buf_line_count(buf) - 1)
     end
 end
 
 --- Hands the reply in the buffer to the thread when it differs from what the thread holds.
-local function push(view)
+local function push(view, thread)
     local lines = reply_lines(view)
-    if not vim.deep_equal(lines, view.thread.reply) then
-        threads.set_reply(view.thread, lines)
+    if not vim.deep_equal(lines, thread.reply) then
+        threads.set_reply(thread, lines)
     end
 end
 
 -- Puts the sent comments back if an edit touched them, keeping whatever has been typed as the reply.
-local function protect(view)
-    local sent = history(view.thread)
+local function protect(view, thread)
+    local sent = history(thread)
     local lines = api.nvim_buf_get_lines(view.buf, 0, -1, false)
     local row, col = reply_pos(view)
     local intact = (row or #lines) == #sent and (col or 0) == 0
@@ -138,23 +161,35 @@ local function protect(view)
         clear_reply_mark(view)
     end
     -- Replacing the text piles every name onto the first line until they are drawn again.
-    decorate(view)
+    decorate(view, thread)
+end
+
+local function on_text_changed(view, thread)
+    protect(view, thread)
+    decorate(view, thread)
+    push(view, thread)
+    redrawn(view, thread)
 end
 
 -- Insert mode always means "write my reply": start one if there is none, and move to its end when the cursor is
 -- on a sent comment.
-local function to_reply(view)
-    protect(view)
+local function to_reply(view, thread)
+    local tick = api.nvim_buf_get_changedtick(view.buf)
+    protect(view, thread)
     local win = api.nvim_get_current_win()
     local row = reply_pos(view)
     local on_reply = row and api.nvim_win_get_cursor(win)[1] - 1 >= row
     if not row then
-        row = #history(view.thread)
+        row = #history(thread)
         api.nvim_buf_set_lines(view.buf, row, row, false, { "" })
         set_reply_mark(view, row)
-        decorate(view)
+        decorate(view, thread)
     end
-    push(view)
+    push(view, thread)
+    if api.nvim_buf_get_changedtick(view.buf) ~= tick then
+        -- The thread's new height is known before the cursor goes to the reply.
+        redrawn(view, thread)
+    end
     if on_reply then
         return
     end
@@ -171,87 +206,102 @@ local function to_reply(view)
 end
 
 -- A reply that was started and left empty goes away again, unless it is all the thread has.
-local function drop_empty_reply(view)
+local function drop_empty_reply(view, thread)
     local row = reply_pos(view)
-    if not row or #view.thread.comments == 0 or not is_blank(reply_lines(view)) then
+    if not row or #thread.comments == 0 or not is_blank(reply_lines(view)) then
         return
     end
     api.nvim_buf_set_lines(view.buf, row, -1, false, {})
     clear_reply_mark(view)
-    decorate(view)
-    push(view)
+    decorate(view, thread)
+    push(view, thread)
+    redrawn(view, thread)
 end
 
-local function forget(id)
-    local view = views[id]
-    if view then
-        by_buf[view.buf] = nil
-        views[id] = nil
+local function write(view, thread)
+    push(view, thread)
+    threads.flush()
+    vim.bo[view.buf].modified = false
+end
+
+local function forget(buf)
+    local key = by_buf[buf]
+    if key then
+        views[key] = nil
+        by_buf[buf] = nil
     end
 end
 
-local function listen(view)
+-- Each handler acts on thread buffers whose thread still exists, and does nothing otherwise.
+local HANDLERS = {
+    { desc = "parley: thread text changed", event = { "TextChanged", "TextChangedI" }, fn = on_text_changed },
+    { desc = "parley: thread insert", event = "InsertEnter", fn = to_reply },
+    { desc = "parley: thread insert done", event = "InsertLeave", fn = drop_empty_reply },
+    { desc = "parley: thread write", event = "BufWriteCmd", fn = write },
+}
+
+--- Creates the handlers for thread buffers in augroup Parley, those that are missing only.
+function M.setup()
     local group = api.nvim_create_augroup("Parley", { clear = false })
-    local buf = view.buf
-    local function on(event, fn)
-        api.nvim_create_autocmd(event, {
+    local present = {}
+    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
+        if autocmd.desc then
+            present[autocmd.desc] = true
+        end
+    end
+    for _, handler in ipairs(HANDLERS) do
+        if not present[handler.desc] then
+            api.nvim_create_autocmd(handler.event, {
+                group = group,
+                pattern = PATTERN,
+                desc = handler.desc,
+                callback = function(ev)
+                    local view = views[by_buf[ev.buf]]
+                    local thread = view and live(view)
+                    if thread then
+                        handler.fn(view, thread)
+                    end
+                end,
+            })
+        end
+    end
+    local wipeout = "parley: thread buffer wiped"
+    if not present[wipeout] then
+        api.nvim_create_autocmd("BufWipeout", {
             group = group,
-            buffer = buf,
-            callback = function()
-                local current = views[by_buf[buf]]
-                if current then
-                    fn(current)
-                end
+            pattern = PATTERN,
+            desc = wipeout,
+            callback = function(ev)
+                forget(ev.buf)
             end,
         })
     end
-    on({ "TextChanged", "TextChangedI" }, function(v)
-        protect(v)
-        decorate(v)
-        push(v)
-    end)
-    on("InsertEnter", to_reply)
-    on("InsertLeave", drop_empty_reply)
-    on("BufWriteCmd", function(v)
-        push(v)
-        threads.flush()
-        vim.bo[v.buf].modified = false
-    end)
-    api.nvim_create_autocmd("BufWipeout", {
-        group = group,
-        buffer = buf,
-        callback = function()
-            local id = by_buf[buf]
-            if id then
-                forget(id)
-            end
-        end,
-    })
 end
 
----@return integer|nil
-local function valid_buf(thread)
-    local view = views[thread.id]
-    if view and api.nvim_buf_is_valid(view.buf) then
-        return view.buf
+---@return table|nil
+local function view_of(thread)
+    local view = views[key_of(thread)]
+    if view and not api.nvim_buf_is_valid(view.buf) then
+        forget(view.buf)
+        return nil
     end
-    if view then
-        forget(thread.id)
-    end
+    return view
 end
 
 --- The thread's buffer, made on first use.
 ---@param thread parley.Thread
 ---@return integer
 function M.ensure(thread)
-    local existing = valid_buf(thread)
-    if existing then
-        return existing
+    M.setup()
+    local view = view_of(thread)
+    if view then
+        return view.buf
     end
+    thread = threads.get(thread.rt.dir, thread.id) or thread
     local buf = api.nvim_create_buf(false, true)
-    local view = { thread = thread, buf = buf, rows = {} }
-    views[thread.id] = view
-    by_buf[buf] = thread.id
+    view = { dir = thread.rt.dir, id = thread.id, buf = buf, rows = {} }
+    views[key_of(thread)] = view
+    by_buf[buf] = key_of(thread)
     api.nvim_buf_set_name(buf, "parley://" .. thread.id)
 
     local sent = history(thread)
@@ -260,54 +310,72 @@ function M.ensure(thread)
     if reply then
         set_reply_mark(view, #sent)
     end
-    decorate(view)
+    decorate(view, thread)
 
     vim.bo[buf].buftype = "acwrite"
     vim.bo[buf].filetype = "markdown"
     vim.bo[buf].modified = false
-    listen(view)
     return buf
 end
 
+--- The live thread shown in `buf`, or nil when `buf` is not a thread buffer or its thread is gone.
 ---@return parley.Thread|nil
 function M.thread_of(buf)
-    local id = by_buf[(buf == nil or buf == 0) and api.nvim_get_current_buf() or buf]
-    return id and views[id].thread or nil
+    local view = views[by_buf[(buf == nil or buf == 0) and api.nvim_get_current_buf() or buf]]
+    return view and live(view) or nil
 end
 
 --- 0-based row where the reply starts, or nil when there is no reply or no buffer.
 ---@return integer|nil
 function M.reply_row(thread)
-    local view = valid_buf(thread) and views[thread.id]
+    local view = view_of(thread)
     return view and (reply_pos(view)) or nil
 end
 
---- Rebuilds the sent comments from `thread`, keeping the reply as it is in the buffer.
+--- Shows the thread's comments and reply as the thread holds them. Text that is already right is left alone, so a
+--- cursor in the reply stays where it is in the text.
 function M.sync(thread)
-    if not valid_buf(thread) then
+    local view = view_of(thread)
+    thread = view and live(view)
+    if not thread then
         return
     end
-    local view = views[thread.id]
-    view.thread = thread
     local buf = view.buf
     local sent = history(thread)
+    local reply = thread.reply or (#sent == 0 and { "" } or nil)
     local row = reply_pos(view)
-    local current = api.nvim_buf_get_lines(buf, 0, row or -1, false)
-    if not vim.deep_equal(current, sent) then
+    local shown_sent = api.nvim_buf_get_lines(buf, 0, row or -1, false)
+    local same_sent = vim.deep_equal(shown_sent, sent)
+    local same_reply = vim.deep_equal(reply_lines(view), reply)
+    if not (same_sent and same_reply) then
         local modified = vim.bo[buf].modified
-        if row then
-            -- Only the comments are replaced, so a cursor in the reply stays where it is in the text.
-            api.nvim_buf_set_lines(buf, 0, row, false, sent)
-            set_reply_mark(view, #sent)
-        elseif #sent == 0 then
-            api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
-            set_reply_mark(view, 0)
+        local sent_end = row or api.nvim_buf_line_count(buf)
+        if sent_end == 0 then
+            api.nvim_buf_set_lines(buf, 0, -1, false, vim.list_extend(vim.deepcopy(sent), reply or {}))
         else
-            api.nvim_buf_set_lines(buf, 0, -1, false, sent)
+            if not same_sent then
+                api.nvim_buf_set_lines(buf, 0, sent_end, false, sent)
+            end
+            if not same_reply then
+                api.nvim_buf_set_lines(buf, #sent, -1, false, reply or {})
+            end
+        end
+        if reply then
+            set_reply_mark(view, #sent)
+        else
+            clear_reply_mark(view)
         end
         vim.bo[buf].modified = modified
     end
-    decorate(view)
+    decorate(view, thread)
+    redrawn(view, thread)
+end
+
+--- Calls `fn(thread, buf)` whenever a thread buffer's text or names have been redrawn, after the sent comments are
+--- back in place.
+---@param fn fun(thread: parley.Thread, buf: integer)
+function M.on_redraw(fn)
+    table.insert(listeners, fn)
 end
 
 --- The 'statuscolumn' text for line `lnum` of `buf`: the bar in the kind's or the author's colour.
@@ -317,21 +385,21 @@ end
 function M.bar(buf, lnum)
     buf = (buf == nil or buf == 0) and api.nvim_get_current_buf() or buf
     lnum = lnum or vim.v.lnum
-    local id = by_buf[buf]
-    local view = id and views[id]
-    if not view then
+    local view = views[by_buf[buf]]
+    local thread = view and live(view)
+    if not thread then
         return "%#ParleyBardrafta#" .. BAR
     end
     local row = view.rows[lnum] or view.rows[#view.rows] or { key = "draft", shade = "a" }
-    local key = config.get().bars == "author" and row.key or view.thread.kind
+    local key = config.get().bars == "author" and row.key or thread.kind
     return "%#ParleyBar" .. key .. row.shade .. "#" .. BAR
 end
 
 function M.wipe(thread)
-    local buf = valid_buf(thread)
-    forget(thread.id)
-    if buf then
-        pcall(api.nvim_buf_delete, buf, { force = true })
+    local view = view_of(thread)
+    if view then
+        forget(view.buf)
+        pcall(api.nvim_buf_delete, view.buf, { force = true })
     end
 end
 
