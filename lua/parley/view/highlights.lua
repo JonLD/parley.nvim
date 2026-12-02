@@ -1,0 +1,123 @@
+local M = {}
+
+local api = vim.api
+
+local KINDS = {
+    ai = { label = "AI", accent = "DiagnosticInfo" },
+    gl = { label = "GL", accent = "DiagnosticWarn" },
+}
+
+-- Who wrote a comment decides the colour of its name. The unsent reply has a colour of its own.
+local AUTHOR_SOURCES = {
+    claude = "DiagnosticInfo",
+    you = "DiagnosticOk",
+    draft = "DiagnosticWarn",
+}
+
+-- Other people share the first few of these that the colourscheme gives a colour not already in use.
+local OTHER_SOURCES = { "String", "Statement", "Number", "Special", "Identifier", "DiagnosticHint", "Constant", "Type" }
+local OTHERS = 4
+
+local SHADES = { "a", "b" }
+
+local function fg_of(group)
+    return api.nvim_get_hl(0, { name = group, link = false }).fg
+end
+
+local function blend(fg, bg, alpha)
+    local function channel(shift)
+        local f = bit.band(bit.rshift(fg, shift), 0xff)
+        local b = bit.band(bit.rshift(bg, shift), 0xff)
+        return math.floor(f * alpha + b * (1 - alpha) + 0.5)
+    end
+    return channel(16) * 0x10000 + channel(8) * 0x100 + channel(0)
+end
+
+---@param kind "ai"|"gl"
+---@return { label: string, hl: string, line_hl: string, sign_hl: string }
+function M.kind(kind)
+    local hl = "Parley" .. kind
+    return { label = KINDS[kind].label, hl = hl, line_hl = hl .. "Line", sign_hl = hl .. "Sign" }
+end
+
+---@return string "claude", "you" or "other1" to "other4"
+function M.author_key(author)
+    if author == "Claude" then
+        return "claude"
+    elseif author == "You" then
+        return "you"
+    end
+    local sum = 0
+    for i = 1, #author do
+        sum = sum + author:byte(i)
+    end
+    return "other" .. (sum % OTHERS + 1)
+end
+
+local function define()
+    local normal = api.nvim_get_hl(0, { name = "Normal", link = false })
+    local body_bg = normal.bg
+    -- A thread sits on the editor's own background. Every second comment is lifted a touch.
+    local shades = {
+        a = body_bg,
+        b = (normal.bg and normal.fg) and blend(normal.fg, normal.bg, 0.05)
+            or api.nvim_get_hl(0, { name = "CursorLine", link = false }).bg,
+    }
+    api.nvim_set_hl(0, "ParleyBody", { fg = normal.fg, bg = body_bg })
+    api.nvim_set_hl(0, "ParleyMeta", { fg = fg_of("Comment"), bg = body_bg })
+    for _, shade in ipairs(SHADES) do
+        api.nvim_set_hl(0, "ParleyShade" .. shade, { bg = shades[shade] })
+    end
+
+    local colours, taken = {}, {}
+    for key, source in pairs(AUTHOR_SOURCES) do
+        colours[key] = fg_of(source) or normal.fg
+        taken[colours[key] or 0] = true
+    end
+    local others = {}
+    for _, source in ipairs(OTHER_SOURCES) do
+        local fg = fg_of(source)
+        if fg and not taken[fg] and #others < OTHERS then
+            taken[fg] = true
+            table.insert(others, fg)
+        end
+    end
+    for i = 1, OTHERS do
+        colours["other" .. i] = others[(i - 1) % math.max(#others, 1) + 1] or normal.fg
+    end
+    for key, fg in pairs(colours) do
+        api.nvim_set_hl(0, "ParleyLabel" .. key, { fg = fg, bold = true })
+        for _, shade in ipairs(SHADES) do
+            api.nvim_set_hl(0, "ParleyBar" .. key .. shade, { fg = fg, bg = shades[shade] })
+        end
+    end
+
+    -- The outline of a thread is in the colour of its kind: bold for the label, plain for the lines.
+    for kind, k in pairs(KINDS) do
+        local accent = fg_of(k.accent) or normal.fg
+        local names = M.kind(kind)
+        api.nvim_set_hl(0, names.hl, { fg = accent, bg = body_bg, bold = true })
+        api.nvim_set_hl(0, names.line_hl, { fg = accent, bg = body_bg })
+        api.nvim_set_hl(0, names.sign_hl, { fg = accent, bold = true })
+        api.nvim_set_hl(0, "ParleyLabel" .. kind, { fg = accent, bold = true })
+        for _, shade in ipairs(SHADES) do
+            api.nvim_set_hl(0, "ParleyBar" .. kind .. shade, { fg = accent, bg = shades[shade] })
+        end
+    end
+end
+
+local registered = false
+
+--- Defines the groups, and again whenever the colourscheme changes.
+function M.setup()
+    define()
+    if not registered then
+        registered = true
+        api.nvim_create_autocmd("ColorScheme", {
+            group = api.nvim_create_augroup("Parley", { clear = false }),
+            callback = define,
+        })
+    end
+end
+
+return M
