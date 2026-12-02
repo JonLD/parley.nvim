@@ -186,6 +186,14 @@ function Child:cmd(ex)
     return vim.rpcrequest(self.chan, "nvim_command", ex)
 end
 
+--- Points the child's parley at `project`'s thread folder, with a short save delay.
+function Child:parley(project, opts)
+    self:lua([[
+        local base, opts = ...
+        require("parley.config").set(vim.tbl_extend("force", { dir = base, save_delay_ms = 20 }, opts or {}))
+    ]], project.base, opts)
+end
+
 local function split_keys(str)
     local keys = {}
     local i = 1
