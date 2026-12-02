@@ -1,0 +1,106 @@
+local highlights = require("parley.view.highlights")
+
+local M = {}
+
+local fn = vim.fn
+
+local SEP = " · "
+
+local function pad(chunks, width, fill, hl)
+    local used = 0
+    for _, chunk in ipairs(chunks) do
+        used = used + fn.strdisplaywidth(chunk[1])
+    end
+    if used < width then
+        table.insert(chunks, { fill:rep(width - used), hl })
+    end
+    return chunks
+end
+
+-- The longest start of `text` that fits in `width` display cells.
+local function fit(text, width)
+    local out, used = {}, 0
+    for i = 0, fn.strchars(text) - 1 do
+        local ch = fn.strcharpart(text, i, 1)
+        local w = fn.strdisplaywidth(ch)
+        if used + w > width then
+            break
+        end
+        out[#out + 1] = ch
+        used = used + w
+    end
+    return table.concat(out)
+end
+
+---@param thread parley.Thread
+---@return string
+function M.title(thread, first, last)
+    local text = thread.title
+    if not text then
+        if thread.kind == "ai" then
+            text = "you and Claude"
+        else
+            text = #thread.comments > 0 and "MR discussion" or "MR draft, not posted"
+        end
+    end
+    if thread.severity then
+        text = ("[%s] %s"):format(thread.severity, text)
+    end
+    if first and last and first < last then
+        text = text .. SEP .. ("lines %d-%d"):format(first, last)
+    end
+    if thread.resolved then
+        text = text .. SEP .. "resolved"
+    end
+    if thread.outdated then
+        text = text .. SEP .. thread.outdated
+    end
+    return text
+end
+
+--- `joined`: the thread sits directly under another open one, so its header is the divider between them.
+function M.header(thread, width, joined, first, last)
+    local k = highlights.kind(thread.kind)
+    local corner = joined and "├─ " or "╭─ "
+    return pad({
+        { corner .. k.label .. " ", k.hl },
+        { M.title(thread, first, last) .. " ", k.line_hl },
+    }, width, "─", k.line_hl)
+end
+
+function M.footer(thread, width)
+    local k = highlights.kind(thread.kind)
+    return pad({ { "╰", k.line_hl } }, width, "─", k.line_hl)
+end
+
+--- One line standing for a folded thread: its title, how many comments, and the latest of them.
+function M.summary(thread, width, first, last)
+    local k = highlights.kind(thread.kind)
+    local count, latest = #thread.comments, nil
+    if thread.reply then
+        count = count + 1
+        latest = "You (draft): " .. (thread.reply[1] or "")
+    elseif count > 0 then
+        local comment = thread.comments[count]
+        latest = comment.author .. ": " .. (comment.lines[1] or "")
+    end
+    local lead = "▸ " .. k.label .. " "
+    local name = M.title(thread, first, last)
+    local text = name .. SEP .. ("%d %s"):format(count, count == 1 and "comment" or "comments")
+    if latest then
+        text = text .. SEP .. latest
+    end
+    local room = math.max(width - fn.strdisplaywidth(lead), 0)
+    if fn.strdisplaywidth(text) > room then
+        text = fit(text, math.max(room - 1, 0)) .. "…"
+    end
+    -- The title keeps the colour of the kind; the rest is dimmer.
+    local split = fn.strchars(name)
+    return pad({
+        { lead, k.hl },
+        { fn.strcharpart(text, 0, split), k.line_hl },
+        { fn.strcharpart(text, split), "ParleyMeta" },
+    }, width, " ", "ParleyMeta")
+end
+
+return M
