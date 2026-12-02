@@ -1,0 +1,190 @@
+local config = require("parley.config")
+local format = require("parley.format")
+
+local M = {}
+
+local is_windows = vim.fn.has("win32") == 1
+
+math.randomseed(vim.uv.hrtime() % 0x7fffffff)
+
+local function read_file(path)
+    local f = io.open(path, "rb")
+    if not f then
+        return nil
+    end
+    local text = f:read("*a")
+    f:close()
+    return text
+end
+
+--- Writes `text` beside `path`, then renames it over `path`.
+local function write_file(path, text)
+    vim.fn.mkdir(vim.fs.dirname(path), "p")
+    local tmp = path .. ".tmp"
+    local f = assert(io.open(tmp, "wb"))
+    f:write(text)
+    f:close()
+    local ok, err = vim.uv.fs_rename(tmp, path)
+    if not ok then
+        vim.uv.fs_unlink(tmp)
+        error(("could not write %s: %s"):format(path, err))
+    end
+end
+
+local function real(path)
+    local resolved = vim.uv.fs_realpath(path)
+    return resolved and vim.fs.normalize(resolved) or nil
+end
+
+local function git(dir, ...)
+    local res = vim.system({ "git", "-C", dir, ... }, { text = true }):wait()
+    if res.code ~= 0 then
+        return nil, vim.trim(res.stderr or "")
+    end
+    return res.stdout or ""
+end
+
+--- Every run of "\", "/" and ":" becomes "%"; lower-cased on Windows.
+function M.slug(s)
+    local out = s:gsub("[\\/:]+", "%%")
+    return is_windows and out:lower() or out
+end
+
+---@return { root: string, toplevel: string, gitdir: string, branch: string, dir: string }|nil, string|nil err
+function M.locate(start_dir)
+    local out, err = git(start_dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel",
+        "--absolute-git-dir")
+    if not out then
+        return nil, ("not in a git repository: %s"):format(err)
+    end
+    local lines = vim.split(vim.trim(out), "\n", { plain = true })
+    if #lines < 3 then
+        return nil, ("unexpected output from git rev-parse in %s"):format(start_dir)
+    end
+    local common, toplevel, gitdir = real(lines[1]), real(lines[2]), real(lines[3])
+    if not (common and toplevel and gitdir) then
+        return nil, ("could not resolve the git folders of %s"):format(start_dir)
+    end
+    local branch_out = git(start_dir, "branch", "--show-current")
+    local branch = vim.trim(branch_out or "")
+    if branch == "" then
+        branch = "@detached"
+    end
+    local info = {
+        root = vim.fs.dirname(common),
+        toplevel = toplevel,
+        gitdir = gitdir,
+        branch = branch,
+    }
+    local repo_slug, branch_slug = M.slug(info.root), M.slug(branch)
+    local dir = config.get().dir
+    if type(dir) == "function" then
+        info.dir = vim.fs.normalize(dir({
+            root = info.root, branch = branch, repo_slug = repo_slug, branch_slug = branch_slug,
+        }))
+    else
+        local base = dir or vim.fs.joinpath(vim.fn.stdpath("data"), "parley")
+        info.dir = vim.fs.normalize(vim.fs.joinpath(base, repo_slug, branch_slug))
+    end
+    return info
+end
+
+---@return parley.Thread[], { file: string, err: string }[]
+function M.load(dir)
+    local threads, problems = {}, {}
+    if vim.fn.isdirectory(dir) == 0 then
+        return threads, problems
+    end
+    for name, kind in vim.fs.dir(dir) do
+        if kind == "file" and vim.endswith(name, ".md") then
+            local file = vim.fs.joinpath(dir, name)
+            local text = read_file(file)
+            local thread, err
+            if text then
+                thread, err = format.parse(text)
+            else
+                err = "could not read the file"
+            end
+            if thread then
+                thread.rt = { dir = dir, collapsed = thread.resolved }
+                table.insert(threads, thread)
+            else
+                table.insert(problems, { file = file, err = err or "could not parse the file" })
+            end
+        end
+    end
+    table.sort(threads, function(a, b)
+        return a.id < b.id
+    end)
+    return threads, problems
+end
+
+---@param quote string[]|nil
+function M.save(dir, thread, quote)
+    local copy = vim.tbl_extend("force", {}, thread)
+    copy.rt = nil
+    write_file(vim.fs.joinpath(dir, thread.id .. ".md"), format.serialise(copy, quote))
+end
+
+function M.remove(dir, id)
+    vim.uv.fs_unlink(vim.fs.joinpath(dir, id .. ".md"))
+end
+
+local function snapshot_path(dir, sha)
+    return vim.fs.joinpath(dir, "snapshots", sha .. ".txt")
+end
+
+function M.put_snapshot(dir, text)
+    local sha = vim.fn.sha256(text)
+    local path = snapshot_path(dir, sha)
+    if not vim.uv.fs_stat(path) then
+        write_file(path, text)
+    end
+    return sha
+end
+
+function M.get_snapshot(dir, sha)
+    return read_file(snapshot_path(dir, sha))
+end
+
+--- Deletes the snapshot files that no thread in `threads` names.
+function M.gc_snapshots(dir, threads)
+    local folder = vim.fs.joinpath(dir, "snapshots")
+    if vim.fn.isdirectory(folder) == 0 then
+        return
+    end
+    local keep = {}
+    for _, thread in ipairs(threads) do
+        if thread.base and thread.base.snapshot then
+            keep[thread.base.snapshot .. ".txt"] = true
+        end
+    end
+    for name, kind in vim.fs.dir(folder) do
+        if kind == "file" and vim.endswith(name, ".txt") and not keep[name] then
+            vim.uv.fs_unlink(vim.fs.joinpath(folder, name))
+        end
+    end
+end
+
+local last = nil ---@type { time: integer, hex: integer, id: string }|nil
+
+local function make_id(time, hex)
+    return { time = time, hex = hex, id = os.date("!%Y%m%dT%H%M%SZ", time) .. "-" .. ("%04x"):format(hex) }
+end
+
+--- Each id sorts after the one before it in this Neovim: when a fresh id would not, the previous id's hex plus
+--- one is used, moving on to the next second when the hex is already "ffff".
+function M.new_id()
+    local next_id = make_id(os.time(), math.random(0, 0xffff))
+    if last and next_id.id <= last.id then
+        if last.hex < 0xffff then
+            next_id = make_id(last.time, last.hex + 1)
+        else
+            next_id = make_id(last.time + 1, 0)
+        end
+    end
+    last = next_id
+    return next_id.id
+end
+
+return M

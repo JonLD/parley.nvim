@@ -79,6 +79,52 @@ function H.project(files)
     return { root = H.git_repo(files), base = H.tmpdir() }
 end
 
+local seed_count = 0
+
+--- Stores a thread for `project` and returns it with rt set. Seeded ids sort before any id the plugin makes.
+---@param spec { path: string, first: integer, last?: integer, kind?: string, side?: string,
+---    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[] }
+function H.seed(project, spec)
+    local config = require("parley.config")
+    local store = require("parley.store")
+    config.set({ dir = project.base })
+    local info = assert(store.locate(project.root))
+
+    local text
+    if spec.text then
+        text = #spec.text > 0 and (table.concat(spec.text, "\n") .. "\n") or ""
+    else
+        local f = assert(io.open(project.root .. "/" .. spec.path, "rb"))
+        text = f:read("*a")
+        f:close()
+    end
+
+    seed_count = seed_count + 1
+    local comments = {}
+    for _, c in ipairs(spec.comments or {}) do
+        table.insert(comments, {
+            author = c[1], time = "2026-01-01T00:00:00Z", lines = vim.split(c[2], "\n", { plain = true }),
+        })
+    end
+    local thread = {
+        id = ("20260101T000000Z-%04d"):format(seed_count),
+        kind = spec.kind or "ai",
+        path = spec.path,
+        side = spec.side or "new",
+        first = spec.first,
+        last = spec.last or spec.first,
+        base = { snapshot = store.put_snapshot(info.dir, text) },
+        resolved = spec.resolved or false,
+        outdated = false,
+        comments = comments,
+        reply = spec.reply,
+    }
+    local lines = vim.split(text, "\n", { plain = true })
+    store.save(info.dir, thread, vim.list_slice(lines, thread.first, thread.last))
+    thread.rt = { dir = info.dir, collapsed = thread.resolved }
+    return thread
+end
+
 local children = {}
 local child_count = 0
 
