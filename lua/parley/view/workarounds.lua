@@ -1,11 +1,38 @@
 -- The ways around gaps in Neovim that showing a thread inline runs into. A thread is a float laid over virtual
 -- lines reserved for it, and Neovim neither scopes virtual lines to one window nor moves a float with the text.
+local config = require("parley.config")
+local thread_buf = require("parley.view.thread_buf")
+local threads = require("parley.threads")
+
 local M = {}
 
 local api = vim.api
 local fn = vim.fn
 
 local CTRL_E, CTRL_Y = "\5", "\25"
+
+-- Required when used: layout requires this module.
+local function layout()
+    return require("parley.view.layout")
+end
+
+--- Window options a thread float needs because of how Neovim treats floats.
+---@return table<string, any>
+function M.float_options()
+    return {
+        -- A new window copies the current window's options, so anything a diff window sets is switched off again.
+        diff = false,
+        scrollbind = false,
+        cursorbind = false,
+        foldenable = false,
+        -- A clipped float is scrolled by screen rows, which a long wrapped line needs.
+        smoothscroll = true,
+        -- A float clipped part-way through a wrapped line marks the cut with "<<<" unless 'listchars' has a
+        -- 'precedes' character. A no-break space hides the mark.
+        list = true,
+        listchars = "tab:  ,precedes:\194\160",
+    }
+end
 
 --- A namespace whose extmarks show in `win` only, so one buffer in windows of different widths can reserve a
 --- different number of rows in each.
@@ -86,8 +113,8 @@ local function configure(view, id, float, cfg)
     view.cfg[id] = cfg
 end
 
---- Lays each float of `view` over the rows reserved for it in code window `win`, and hides those not on screen.
---- `focused`, the float being typed in, is never hidden.
+--- Lays each float of `view` over the part of the rows reserved for it that is on screen in code window `win`,
+--- and hides those with none on screen. `focused`, the float being typed in, is never hidden.
 function M.place(win, view, focused)
     local info = fn.getwininfo(win)[1]
     local width = math.max(info.width - info.textoff, 10)
@@ -99,9 +126,9 @@ function M.place(win, view, focused)
                 starts[pos.line] = M.group_start(win, pos.line) or false
             end
             local start = starts[pos.line]
-            local top = start and start + pos.off
-            local bottom = top and math.min(top + pos.rows, info.height)
-            if top and top >= 0 and bottom > top then
+            local top = start and math.max(start + pos.off, 0)
+            local bottom = start and math.min(start + pos.off + pos.rows, info.height)
+            if start and bottom > top then
                 configure(view, id, float, {
                     relative = "win",
                     win = win,
@@ -111,11 +138,208 @@ function M.place(win, view, focused)
                     height = bottom - top,
                     hide = false,
                 })
+                -- Scrolling by the difference only leaves the cursor alone unless it would leave the float, and in
+                -- the float being typed in the cursor stays where it was.
+                local cursor = api.nvim_win_get_cursor(float)
+                M.scroll(float, top - (start + pos.off) - M.float_skip(float))
+                if float == focused and not vim.deep_equal(cursor, api.nvim_win_get_cursor(float)) then
+                    api.nvim_win_set_cursor(float, cursor)
+                end
             elseif float ~= focused then
                 configure(view, id, float, { hide = true })
             end
         end
     end
+end
+
+--- Scrolls code window `host` so the cursor in its thread float `float` is on screen, and the edge of the box too
+--- when the cursor is on the thread's first or last row.
+function M.reveal(float, host)
+    local view = layout().views[host]
+    local thread = thread_buf.thread_of(api.nvim_win_get_buf(float))
+    local pos = view and thread and view.pos[thread.id]
+    if not pos then
+        return
+    end
+    local row_in_body = M.float_skip(float) + api.nvim_win_call(float, fn.winline) - 1
+    -- A scroll can change how many filler rows show, so check again after each.
+    for _ = 1, 3 do
+        local start = M.group_start(host, pos.line)
+        if not start then
+            api.nvim_win_set_cursor(host, { pos.line, 0 })
+            api.nvim_win_call(host, function()
+                vim.cmd("normal! zt")
+            end)
+        else
+            local row = start + pos.off + row_in_body
+            local above = row_in_body == 0 and 1 or 0
+            local below = row_in_body == pos.rows - 1 and 1 or 0
+            local last = fn.getwininfo(host)[1].height - 1
+            if row + below > last then
+                M.scroll(host, row + below - last)
+            elseif row - above < 0 then
+                M.scroll(host, row - above)
+            else
+                break
+            end
+        end
+    end
+end
+
+-- Stepping: `down` and `up` move into a thread's float and out of it as if its rows were lines of the code.
+
+-- The open threads under line `line` of `buf`, in the order they are drawn.
+local function open_at(buf, line)
+    local out = {}
+    for _, thread in ipairs(threads.by_line(buf)[line] or {}) do
+        if not thread.rt.collapsed then
+            table.insert(out, thread)
+        end
+    end
+    return out
+end
+
+-- The plain motion: by screen row, or by line when a count is given.
+local function plain(motion)
+    return vim.v.count == 0 and "g" .. motion or motion
+end
+
+-- Which screen row of its line the cursor is on, and how many rows that line takes.
+local function row_in_line()
+    local win, line = api.nvim_get_current_win(), fn.line(".")
+    local total = api.nvim_win_text_height(win, { start_row = line - 1, end_row = line - 1 })
+    local upto = api.nvim_win_text_height(win, {
+        start_row = line - 1,
+        end_row = line - 1,
+        end_vcol = math.max(fn.virtcol("."), 1),
+    })
+    return math.max(upto.all - upto.fill, 1), math.max(total.all - total.fill, 1)
+end
+
+-- An expression map may not change windows, so it hands the step over as a command.
+local function enter_cmd(line, index, edge)
+    return ("<Cmd>lua require('parley.view.workarounds').enter_open(%d, %d, '%s')<CR>"):format(line, index, edge)
+end
+
+local function leave_cmd(line)
+    return ("<Cmd>lua require('parley.view').leave(%d)<CR>"):format(line)
+end
+
+--- Enters the `index`th open thread under line `line` of the current code window, at edge "top" or "bottom".
+function M.enter_open(line, index, edge)
+    local win = api.nvim_get_current_win()
+    local host = layout().host_of(win) or win
+    local thread = open_at(api.nvim_win_get_buf(host), line)[index]
+    if thread then
+        require("parley.view").enter(thread, edge)
+    end
+end
+
+-- The open threads under `line` that have a float in the current window, or nil.
+local function shown_at(line)
+    if fn.foldclosed(line) ~= -1 then
+        return nil
+    end
+    local group = open_at(api.nvim_get_current_buf(), line)
+    if #group == 0 or not layout().float_of(api.nvim_get_current_win(), group[1]) then
+        return nil
+    end
+    return group
+end
+
+local function host_down()
+    local line = fn.line(".")
+    if vim.v.count == 0 then
+        local row, rows = row_in_line()
+        if row == rows and shown_at(line) then
+            return enter_cmd(line, 1, "top")
+        end
+    end
+    return plain("j")
+end
+
+local function host_up()
+    local line = fn.line(".")
+    if vim.v.count == 0 and line > 1 and row_in_line() == 1 then
+        local group = shown_at(line - 1)
+        if group then
+            return enter_cmd(line - 1, #group, "bottom")
+        end
+    end
+    return plain("k")
+end
+
+local function thread_step(dir, id, motion)
+    if vim.v.count ~= 0 then
+        return motion
+    end
+    local thread = threads.get(dir, id)
+    local host = layout().host_of(api.nvim_get_current_win())
+    if not (thread and host) then
+        return plain(motion)
+    end
+    local buf = api.nvim_win_get_buf(host)
+    local _, line = threads.range(buf, thread)
+    if not line then
+        return plain(motion)
+    end
+    local group = open_at(buf, line)
+    local index
+    for i, other in ipairs(group) do
+        if other.id == thread.id then
+            index = i
+        end
+    end
+    local row, rows = row_in_line()
+    if motion == "j" and fn.line(".") == fn.line("$") and row == rows then
+        if index and group[index + 1] then
+            return enter_cmd(line, index + 1, "top")
+        end
+        if line < api.nvim_buf_line_count(buf) then
+            return leave_cmd(line + 1)
+        end
+        return ""
+    end
+    if motion == "k" and fn.line(".") == 1 and row == 1 then
+        if index and group[index - 1] then
+            return enter_cmd(line, index - 1, "bottom")
+        end
+        return leave_cmd(line)
+    end
+    return plain(motion)
+end
+
+-- Buffers whose keys are mapped.
+local mapped = {}
+
+local function map(buf, down, up)
+    if mapped[buf] then
+        return
+    end
+    mapped[buf] = true
+    local keys = config.get().keys
+    local opts = { buffer = buf, expr = true, silent = true }
+    if keys.down then
+        vim.keymap.set("n", keys.down, down, vim.tbl_extend("force", opts, { desc = "parley: down" }))
+    end
+    if keys.up then
+        vim.keymap.set("n", keys.up, up, vim.tbl_extend("force", opts, { desc = "parley: up" }))
+    end
+end
+
+--- Maps the `down` and `up` keys in code buffer `buf` so they step into the threads drawn in it.
+function M.map_host(buf)
+    map(buf, host_down, host_up)
+end
+
+--- Maps the `down` and `up` keys in thread buffer `buf` so they step out of `thread` at its edges.
+function M.map_thread(buf, thread)
+    local dir, id = thread.rt.dir, thread.id
+    map(buf, function()
+        return thread_step(dir, id, "j")
+    end, function()
+        return thread_step(dir, id, "k")
+    end)
 end
 
 return M

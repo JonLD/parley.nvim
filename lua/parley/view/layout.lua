@@ -76,29 +76,20 @@ local function ensure_float(view, win, thread)
         hide = true,
         noautocmd = true,
     })
-    -- A new window copies the current window's options, so anything a diff window sets is switched off again.
-    local options = {
+    local options = vim.tbl_extend("force", {
         wrap = true,
         linebreak = true,
         breakindent = true,
-        smoothscroll = true,
         scrolloff = 0,
         sidescrolloff = 0,
-        diff = false,
-        scrollbind = false,
-        cursorbind = false,
-        foldenable = false,
         winfixbuf = true,
         statuscolumn = STATUSCOLUMN,
-        -- A float clipped part-way through a wrapped line marks the cut with "<<<" unless 'listchars' has a
-        -- 'precedes' character. A no-break space hides the mark.
-        list = true,
-        listchars = "tab:  ,precedes:\194\160",
         winhighlight = "Normal:ParleyBody,NormalNC:ParleyBody,NormalFloat:ParleyBody,EndOfBuffer:ParleyBody",
-    }
+    }, workarounds.float_options())
     for name, value in pairs(options) do
         api.nvim_set_option_value(name, value, { win = float, scope = "local" })
     end
+    workarounds.map_thread(api.nvim_win_get_buf(float), thread)
     view.floats[thread.id] = float
     view.cfg[thread.id] = nil
     return float
@@ -209,6 +200,9 @@ function M.update()
         if not marked[buf] then
             marked[buf] = true
             mark_gutter(buf)
+            if #threads.for_buf(buf) > 0 then
+                workarounds.map_host(buf)
+            end
         end
         if M.views[win] or #threads.for_buf(buf) > 0 then
             local view = view_for(win)

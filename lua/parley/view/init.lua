@@ -7,18 +7,25 @@ local workarounds = require("parley.view.workarounds")
 local M = {}
 
 local api = vim.api
+local fn = vim.fn
 
 local DESC = "parley: view"
 
 local busy = false
 local placing = false
 local subscribed = false
+-- The thread float last entered, as WinEnter tells it. The current window is no guide: Neovim makes a newly
+-- opened float current while its WinNew autocommands run, so a completion menu would look like leaving the thread.
+local entered
 
 --- The thread float the cursor is in, or nil.
 ---@return integer|nil
 function M.focused()
-    local win = api.nvim_get_current_win()
-    return layout.host_of(win) and win or nil
+    if entered and api.nvim_win_is_valid(entered) and layout.host_of(entered) then
+        return entered
+    end
+    entered = nil
+    return nil
 end
 
 --- `full`: measure every thread and reserve its rows, then place the floats. Otherwise place the floats only.
@@ -32,6 +39,9 @@ function M.refresh(full)
             layout.update()
         end
         local focused = M.focused()
+        if focused then
+            workarounds.reveal(focused, layout.host_of(focused))
+        end
         local tab = api.nvim_get_current_tabpage()
         for win, view in pairs(layout.views) do
             if api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == tab then
@@ -53,6 +63,67 @@ function M.refresh(full)
             vim.notify("parley: " .. err, vim.log.levels.ERROR)
         end)
     end
+end
+
+--- Makes `thread`'s float in the current code window the current window, with the cursor on its "top" or
+--- "bottom" edge.
+---@param edge "top"|"bottom"
+function M.enter(thread, edge)
+    local win = api.nvim_get_current_win()
+    local host = layout.host_of(win) or win
+    local view = layout.views[host]
+    local float = layout.float_of(host, thread)
+    if not float then
+        return
+    end
+    -- The cursor is set first, so the code window scrolls once, to where it ends up.
+    api.nvim_win_call(float, function()
+        if edge == "bottom" then
+            api.nvim_win_set_cursor(float, { api.nvim_buf_line_count(api.nvim_win_get_buf(float)), 0 })
+            -- The last screen row of a wrapped last line.
+            vim.cmd("normal! $g0")
+        else
+            api.nvim_win_set_cursor(float, { 1, 0 })
+        end
+    end)
+    -- The float being typed in is never hidden. Forgetting its config makes the next placing set all of it.
+    api.nvim_win_set_config(float, { hide = false })
+    view.cfg[thread.id] = nil
+    api.nvim_set_current_win(float)
+    entered = float
+    M.refresh(false)
+end
+
+--- From a thread: back to its code window, with the cursor on `line`.
+function M.leave(line)
+    local host = layout.host_of(api.nvim_get_current_win())
+    if not host then
+        return
+    end
+    vim.cmd("stopinsert")
+    api.nvim_set_current_win(host)
+    entered = nil
+    local col = api.nvim_win_get_cursor(host)[2]
+    line = math.max(1, math.min(line, api.nvim_buf_line_count(api.nvim_win_get_buf(host))))
+    api.nvim_win_set_cursor(host, { line, col })
+    M.refresh(false)
+end
+
+--- Scrolls code window `win` so the whole box under `line` shows when it fits, never scrolling `line` itself past
+--- the window's 'scrolloff' margin at the top.
+function M.show_block(win, line)
+    local view = layout.views[win]
+    local start = view and workarounds.group_start(win, line)
+    if not start then
+        return
+    end
+    local rows = 0
+    for _, mark in ipairs(api.nvim_buf_get_extmarks(view.buf, view.ns, { line - 1, 0 }, { line - 1, -1 }, {})) do
+        rows = rows + (view.mark_rows[mark[1]] and view.mark_rows[mark[1]].n or 0)
+    end
+    local over = start + rows - fn.getwininfo(win)[1].height
+    local margin = api.nvim_get_option_value("scrolloff", { win = win })
+    workarounds.scroll(win, math.max(math.min(over, start - 1 - margin), 0))
 end
 
 -- A float that belongs to something else, such as a completion menu.
@@ -90,6 +161,15 @@ function M.setup()
             api.nvim_del_autocmd(autocmd.id)
         end
     end
+    -- Created before the autocommands that refresh, so they see the new focus.
+    api.nvim_create_autocmd("WinEnter", {
+        group = group,
+        desc = DESC,
+        callback = function()
+            local win = api.nvim_get_current_win()
+            entered = layout.host_of(win) and win or nil
+        end,
+    })
     on(group, { "WinScrolled", "CursorMoved", "CursorMovedI" }, false)
     on(group, { "WinResized", "VimResized", "BufWinEnter", "WinEnter", "WinNew", "TabEnter", "TextChanged",
         "TextChangedI", "DiffUpdated" }, true)
