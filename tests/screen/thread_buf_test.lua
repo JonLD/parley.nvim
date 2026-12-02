@@ -106,6 +106,25 @@ return {
         H.eq(lines(child), { "first", "second", "hi" })
         H.eq(reply(child), { "hi" })
     end },
+    { "undo brings back a deleted reply", function()
+        local child = shown({ comments = TWO, reply = { "gone" } })
+        child:keys("Gdd")
+        H.eq(reply(child), vim.NIL)
+        child:keys("u")
+        H.eq(lines(child), { "first", "second", "gone" })
+        H.eq(reply(child), { "gone" })
+        H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
+    end },
+    { "undo brings back a deleted multi-line reply", function()
+        local child = shown({ comments = TWO, reply = { "r1", "r2" } })
+        child:keys("3GdG")
+        H.eq(lines(child), { "first", "second" })
+        H.eq(reply(child), vim.NIL)
+        child:keys("u")
+        H.eq(lines(child), { "first", "second", "r1", "r2" })
+        H.eq(reply(child), { "r1", "r2" })
+        H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
+    end },
     { "the buffer keeps working after augroup Parley is cleared and set up again", function()
         local child = shown({ comments = TWO })
         child:lua([[

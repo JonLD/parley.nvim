@@ -136,15 +136,26 @@ local function protect(view, thread)
     local sent = history(thread)
     local lines = api.nvim_buf_get_lines(view.buf, 0, -1, false)
     local row, col = reply_pos(view)
-    local intact = (row or #lines) == #sent and (col or 0) == 0
-    for i = 1, intact and #sent or 0 do
+    local sent_intact = true
+    for i = 1, #sent do
         if lines[i] ~= sent[i] then
-            intact = false
+            sent_intact = false
             break
         end
     end
-    if intact then
+    if sent_intact and row == #sent and col == 0 then
         return
+    end
+    if sent_intact and not row then
+        if #lines == #sent then
+            return
+        end
+        -- Lines after the comments with no reply mark, as when undo brings back a deleted reply, are the reply.
+        if not is_blank(vim.list_slice(lines, #sent + 1)) then
+            set_reply_mark(view, #sent)
+            decorate(view, thread)
+            return
+        end
     end
 
     local reply = reply_lines(view)
