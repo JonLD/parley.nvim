@@ -7,10 +7,12 @@ local function numbered(n, changed)
 end
 local TWO = { { "Claude", "first" }, { "You", "second" } }
 
--- Left window: old.lua. Right window: a.lua with the thread. Both in diff mode.
-local function open(thread_line, left_lines)
-    local p = H.project({ ["a.lua"] = numbered(60), ["old.lua"] = left_lines or numbered(60) })
-    H.seed(p, { path = "a.lua", first = thread_line, comments = TWO })
+-- Left window: old.lua. Right window: a.lua with the thread (or threads, given a list). Both in diff mode.
+local function open(thread_line, left_lines, right_lines)
+    local p = H.project({ ["a.lua"] = right_lines or numbered(60), ["old.lua"] = left_lines or numbered(60) })
+    for _, line in ipairs(type(thread_line) == "table" and thread_line or { thread_line }) do
+        H.seed(p, { path = "a.lua", first = line, comments = TWO })
+    end
     local child = H.child()
     child:parley(p)
     child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/old.lua"))
@@ -78,5 +80,25 @@ return {
         child:settle()
         H.ok(aligned(child))
         H.eq(child:row("line 6"), 7)
+    end },
+    { "aligned below two threads in one added hunk", function()
+        local left = numbered(60)
+        for _ = 5, 7 do table.remove(left, 5) end
+        local right = numbered(60, { [5] = "added 5", [6] = "added 6", [7] = "added 7" })
+        local child = open({ 5, 7 }, left, right)
+        H.ok(aligned(child))
+        H.ok(child:row("line 8") ~= nil)
+    end },
+    { "scrolling the window that is not current moves both sides", function()
+        local child = open(5)
+        for _ = 1, 3 do
+            -- The mouse wheel over the left window, while the right one is current.
+            child:lua([[vim.api.nvim_input_mouse("wheel", "down", "", 0, 4, 10)]])
+            child:settle(30)
+            H.ok(aligned(child))
+        end
+        H.eq(child:lua([[return vim.fn.winnr()]]), 2)
+        H.ok(child:lua([[return vim.fn.line("w0", vim.fn.win_getid(1))]]) > 1)
+        H.ok(child:lua([[return vim.fn.line("w0", vim.fn.win_getid(2))]]) > 1)
     end },
 }

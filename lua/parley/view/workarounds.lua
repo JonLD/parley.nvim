@@ -150,10 +150,16 @@ function M.spacers(wins, blocks)
         if blocks[win] and vim.wo[win].diff then
             for _, peer in ipairs(wins) do
                 if peer ~= win and vim.wo[peer].diff then
-                    need[peer] = need[peer] or {}
+                    -- Lines of one side that the other side has no lines for, such as an added hunk, share a
+                    -- counterpart, which has to hold the rows of all of them.
+                    local rows = {}
                     for line, virt in pairs(blocks[win]) do
                         local at = counterpart(win, line, peer)
-                        need[peer][at] = math.max(need[peer][at] or 0, #virt)
+                        rows[at] = (rows[at] or 0) + #virt
+                    end
+                    need[peer] = need[peer] or {}
+                    for at, n in pairs(rows) do
+                        need[peer][at] = math.max(need[peer][at] or 0, n)
                     end
                 end
             end
@@ -190,6 +196,37 @@ local function set_rows_above_top(win, target)
     end)
 end
 
+-- Moves the cursor of `win` onto the lines it shows, within 'scrolloff', as scrolling with CTRL-E does. Otherwise
+-- the next redraw scrolls the window back to the cursor.
+local function cursor_into_view(win)
+    local view = api.nvim_win_call(win, fn.winsaveview)
+    local height = api.nvim_win_get_height(win)
+    local count = api.nvim_buf_line_count(api.nvim_win_get_buf(win))
+    local top = api.nvim_win_text_height(win, { start_row = view.topline - 1, end_row = view.topline - 1 })
+    local hidden = top.fill - view.topfill
+    -- The last line whose text ends inside the window.
+    local lo, hi, bottom = view.topline, count, view.topline
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        local rows = api.nvim_win_text_height(win, { start_row = view.topline - 1, end_row = mid - 1 }).all
+        if rows - hidden <= height then
+            bottom = mid
+            lo = mid + 1
+        else
+            hi = mid - 1
+        end
+    end
+    local margin = math.min(api.nvim_get_option_value("scrolloff", { win = win }), math.floor((height - 1) / 2))
+    local first = view.topline == 1 and 1 or math.min(view.topline + margin, bottom)
+    local last = bottom == count and count or math.max(bottom - margin, first)
+    local lnum = math.max(first, math.min(view.lnum, last))
+    if lnum ~= view.lnum then
+        api.nvim_win_call(win, function()
+            fn.winrestview({ lnum = lnum, topline = view.topline, topfill = view.topfill })
+        end)
+    end
+end
+
 --- Scrolls the diff peers of `win`, the other diff windows of its tab, so as many screen rows are off their top
 --- edge as are off `win`'s.
 function M.sync_diff(win)
@@ -204,6 +241,7 @@ function M.sync_diff(win)
             target = target or rows_above_top(win)
             if rows_above_top(peer) ~= target then
                 set_rows_above_top(peer, target)
+                cursor_into_view(peer)
             end
         end
     end
