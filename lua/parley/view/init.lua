@@ -28,20 +28,6 @@ function M.focused()
     return nil
 end
 
--- The window whose scroll its diff peers are matched to: `win` when it is among `scrolled`, the windows that
--- scrolled (nil when not known), otherwise a diff window that scrolled.
-local function diff_reference(win, scrolled)
-    if not scrolled or scrolled[win] then
-        return win
-    end
-    for other in pairs(scrolled) do
-        if api.nvim_win_is_valid(other) and api.nvim_win_get_config(other).relative == "" and vim.wo[other].diff then
-            return other
-        end
-    end
-    return win
-end
-
 --- `full`: measure every thread and reserve its rows, then place the floats. Otherwise place the floats only.
 --- `scrolled`: the windows that scrolled, as a set, when a scroll is the reason for the refresh.
 ---@param full? boolean
@@ -60,7 +46,7 @@ function M.refresh(full, scrolled)
         if focused then
             workarounds.reveal(focused, host)
         end
-        workarounds.sync_diff(diff_reference(host or api.nvim_get_current_win(), scrolled))
+        workarounds.sync_diff(host or api.nvim_get_current_win(), scrolled)
         local tab = api.nvim_get_current_tabpage()
         for win, view in pairs(layout.views) do
             if api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == tab then

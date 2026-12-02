@@ -227,12 +227,51 @@ local function cursor_into_view(win)
     end
 end
 
---- Scrolls the diff peers of `win`, the other diff windows of its tab, so as many screen rows are off their top
---- edge as are off `win`'s.
-function M.sync_diff(win)
+-- The scroll `sync_diff` last gave each peer, by window. A window still showing it was scrolled by `sync_diff`,
+-- which cannot always match a target exactly (a wrapped line scrolls as a whole), so it is no guide to where the
+-- user wants to be.
+local synced = {}
+
+local function top_of(win)
+    local view = api.nvim_win_call(win, fn.winsaveview)
+    return { topline = view.topline, topfill = view.topfill }
+end
+
+-- The window whose scroll its diff peers are matched to: `win` when it is among `scrolled`, the windows that
+-- scrolled (nil when not known), otherwise a diff window that scrolled. Windows scrolled by `sync_diff` do not count.
+local function reference(win, scrolled)
+    if not scrolled then
+        return win
+    end
+    local other
+    for w in pairs(scrolled) do
+        if api.nvim_win_is_valid(w) and not (synced[w] and vim.deep_equal(synced[w], top_of(w))) then
+            if w == win then
+                return win
+            end
+            if not other and api.nvim_win_get_config(w).relative == "" and vim.wo[w].diff then
+                other = w
+            end
+        end
+    end
+    return other or win
+end
+
+--- Scrolls the diff peers of a window, the other diff windows of its tab, so as many screen rows are off their top
+--- edge as are off its. The window is `win`, the current one, or when `scrolled` (the windows that scrolled, as a
+--- set) does not hold it, a diff window that the user scrolled.
+---@param scrolled? table<integer, true>
+function M.sync_diff(win, scrolled)
+    for w in pairs(synced) do
+        if not api.nvim_win_is_valid(w) then
+            synced[w] = nil
+        end
+    end
+    win = reference(win, scrolled)
     if not vim.wo[win].diff then
         return
     end
+    synced[win] = nil
     local views = layout().views
     local target
     for _, peer in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(win))) do
@@ -242,6 +281,7 @@ function M.sync_diff(win)
             if rows_above_top(peer) ~= target then
                 set_rows_above_top(peer, target)
                 cursor_into_view(peer)
+                synced[peer] = top_of(peer)
             end
         end
     end

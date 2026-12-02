@@ -101,4 +101,21 @@ return {
         H.ok(child:lua([[return vim.fn.line("w0", vim.fn.win_getid(1))]]) > 1)
         H.ok(child:lua([[return vim.fn.line("w0", vim.fn.win_getid(2))]]) > 1)
     end },
+    { "CTRL-E keeps going past a wrapped line the other side cannot match row for row", function()
+        local right = numbered(60, { [10] = "line 10 " .. ("x"):rep(150) })
+        local child = open(5, nil, right)
+        child:cmd("windo setlocal wrap")
+        child:keys("<C-w>h")
+        -- The cursor on the bottom row stays where it is while the window scrolls.
+        child:keys("L")
+        child:settle()
+        local tops = {}
+        for i = 1, 20 do
+            child:keys("<C-e>")
+            child:settle(30)
+            tops[i] = child:lua([[return vim.fn.line("w0")]])
+        end
+        H.eq(child:lua([[return vim.fn.winnr()]]), 1)
+        H.ok(tops[20] > tops[16], "the left window stopped: " .. table.concat(tops, " "))
+    end },
 }
