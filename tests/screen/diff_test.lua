@@ -1,0 +1,82 @@
+local H = require("tests.harness")
+
+local function numbered(n, changed)
+    local out = {}
+    for i = 1, n do out[i] = (changed and changed[i]) or ("line " .. i) end
+    return out
+end
+local TWO = { { "Claude", "first" }, { "You", "second" } }
+
+-- Left window: old.lua. Right window: a.lua with the thread. Both in diff mode.
+local function open(thread_line, left_lines)
+    local p = H.project({ ["a.lua"] = numbered(60), ["old.lua"] = left_lines or numbered(60) })
+    H.seed(p, { path = "a.lua", first = thread_line, comments = TWO })
+    local child = H.child()
+    child:parley(p)
+    child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/old.lua"))
+    child:cmd("diffthis")
+    child:cmd("rightbelow vsplit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+    child:cmd("diffthis")
+    -- Diff mode folds unchanged text, which would hide the thread.
+    child:cmd("windo setlocal nofoldenable")
+    child:lua([[
+        require("parley.view").setup()
+        require("parley.threads").attach(0)
+        require("parley.view").refresh(true)
+    ]])
+    child:settle()
+    return child
+end
+-- True when every screen row showing "line N" shows it twice: once per side.
+local function aligned(child)
+    for _, row in ipairs(child:screen()) do
+        local n = row:match("line (%d+)")
+        if n then
+            local _, count = row:gsub("line " .. n .. "%f[%D]", "")
+            if count ~= 2 then return false, row end
+        end
+    end
+    return true
+end
+
+return {
+    { "the side without the thread gets blank rows", function()
+        local child = open(5)
+        H.ok(aligned(child))
+        H.ok(child:row("line 6") > 6)
+    end },
+    { "still aligned after scrolling through the thread, one row at a time", function()
+        local child = open(5)
+        for _ = 1, 8 do
+            child:keys("<C-e>")
+            child:settle(30)
+            H.ok(aligned(child))
+        end
+    end },
+    { "still aligned when scrolling from the other window", function()
+        local child = open(5)
+        child:keys("<C-w>h")
+        for _ = 1, 8 do
+            child:keys("<C-e>")
+            child:settle(30)
+            H.ok(aligned(child))
+        end
+    end },
+    { "aligned when the left side has extra lines above the thread", function()
+        local left = numbered(60)
+        table.insert(left, 3, "only on the left")
+        table.insert(left, 3, "also only on the left")
+        local child = open(10, left)
+        H.ok(aligned(child))
+    end },
+    { "folding the thread takes the blank rows away again", function()
+        local child = open(5)
+        child:lua([[
+            local T = require("parley.threads")
+            T.set_resolved(T.for_buf(0)[1], true)
+        ]])
+        child:settle()
+        H.ok(aligned(child))
+        H.eq(child:row("line 6"), 7)
+    end },
+}

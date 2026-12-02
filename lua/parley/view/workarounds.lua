@@ -97,6 +97,118 @@ function M.scroll(win, rows)
     end)
 end
 
+-- Diff windows: Neovim lines the two sides up by buffer line and diff filler only, so rows reserved on one side
+-- need blank rows on the other, and the scroll of the two sides has to be matched by screen rows.
+
+-- Rows of ours drawn before the text of `line` in code window `win`.
+local function ours_before(win, line)
+    local view = layout().views[win]
+    if not view or view.buf ~= api.nvim_win_get_buf(win) then
+        return 0
+    end
+    local total = 0
+    for _, mark in ipairs(api.nvim_buf_get_extmarks(view.buf, view.ns, 0, -1, {})) do
+        local rows = view.mark_rows[mark[1]]
+        if rows and (rows.above or mark[2] + 1 < line) then
+            total = total + rows.n
+        end
+    end
+    return total
+end
+
+-- Screen rows from the top of the buffer through the text of `line`, counting diff filler but not our rows.
+local function rows_through(win, line)
+    return api.nvim_win_text_height(win, { start_row = 0, end_row = line - 1 }).all - ours_before(win, line)
+end
+
+-- The last line of `dst` whose text ends at or above the row where the text of `line` ends in `src`, or 0 when
+-- there is none.
+local function counterpart(src, line, dst)
+    local target = rows_through(src, line)
+    local lo, hi, best = 1, api.nvim_buf_line_count(api.nvim_win_get_buf(dst)), 0
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        if rows_through(dst, mid) <= target then
+            best = mid
+            lo = mid + 1
+        else
+            hi = mid - 1
+        end
+    end
+    return best
+end
+
+--- For the diff windows among `wins`, the code windows of one tab: how many blank rows each needs under which of
+--- its lines to match the virtual lines in `blocks` ([win] = { [line] = virtual lines }) of its peers. Line 0 is
+--- above the first line.
+---@param wins integer[]
+---@param blocks table<integer, table<integer, table>>
+---@return table<integer, table<integer, integer>>
+function M.spacers(wins, blocks)
+    local need = {}
+    for _, win in ipairs(wins) do
+        if blocks[win] and vim.wo[win].diff then
+            for _, peer in ipairs(wins) do
+                if peer ~= win and vim.wo[peer].diff then
+                    need[peer] = need[peer] or {}
+                    for line, virt in pairs(blocks[win]) do
+                        local at = counterpart(win, line, peer)
+                        need[peer][at] = math.max(need[peer][at] or 0, #virt)
+                    end
+                end
+            end
+        end
+    end
+    return need
+end
+
+-- Screen rows of the buffer scrolled off above the window's top edge.
+local function rows_above_top(win)
+    local view = api.nvim_win_call(win, fn.winsaveview)
+    local through = api.nvim_win_text_height(win, { start_row = 0, end_row = view.topline - 1 }).all
+    local top = api.nvim_win_text_height(win, { start_row = view.topline - 1, end_row = view.topline - 1 })
+    return through - (top.all - top.fill) - view.topfill
+end
+
+local function set_rows_above_top(win, target)
+    local lo, hi = 1, api.nvim_buf_line_count(api.nvim_win_get_buf(win))
+    local topline = hi
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        if api.nvim_win_text_height(win, { start_row = 0, end_row = mid - 1 }).all > target then
+            topline = mid
+            hi = mid - 1
+        else
+            lo = mid + 1
+        end
+    end
+    local through = api.nvim_win_text_height(win, { start_row = 0, end_row = topline - 1 }).all
+    local top = api.nvim_win_text_height(win, { start_row = topline - 1, end_row = topline - 1 })
+    local topfill = math.max(0, math.min(top.fill, through - (top.all - top.fill) - target))
+    api.nvim_win_call(win, function()
+        fn.winrestview({ topline = topline, topfill = topfill })
+    end)
+end
+
+--- Scrolls the diff peers of `win`, the other diff windows of its tab, so as many screen rows are off their top
+--- edge as are off `win`'s.
+function M.sync_diff(win)
+    if not vim.wo[win].diff then
+        return
+    end
+    local views = layout().views
+    local target
+    for _, peer in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(win))) do
+        if peer ~= win and api.nvim_win_get_config(peer).relative == "" and vim.wo[peer].diff
+            and (views[peer] or views[win]) then
+            target = target or rows_above_top(win)
+            if rows_above_top(peer) ~= target then
+                set_rows_above_top(peer, target)
+            end
+        end
+    end
+end
+
 local function configure(view, id, float, cfg)
     local old = view.cfg[id]
     if cfg.hide then

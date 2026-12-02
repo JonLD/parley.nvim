@@ -39,9 +39,11 @@ function M.refresh(full)
             layout.update()
         end
         local focused = M.focused()
+        local host = focused and layout.host_of(focused)
         if focused then
-            workarounds.reveal(focused, layout.host_of(focused))
+            workarounds.reveal(focused, host)
         end
+        workarounds.sync_diff(host or api.nvim_get_current_win())
         local tab = api.nvim_get_current_tabpage()
         for win, view in pairs(layout.views) do
             if api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == tab then
@@ -119,7 +121,10 @@ function M.show_block(win, line)
     end
     local rows = 0
     for _, mark in ipairs(api.nvim_buf_get_extmarks(view.buf, view.ns, { line - 1, 0 }, { line - 1, -1 }, {})) do
-        rows = rows + (view.mark_rows[mark[1]] and view.mark_rows[mark[1]].n or 0)
+        local reserved = view.mark_rows[mark[1]]
+        if reserved and not reserved.above then
+            rows = rows + reserved.n
+        end
     end
     local over = start + rows - fn.getwininfo(win)[1].height
     local margin = api.nvim_get_option_value("scrolloff", { win = win })

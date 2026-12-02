@@ -162,19 +162,21 @@ local function blocks_for(win, view)
     return blocks
 end
 
--- Sets the virtual lines of `view`, reusing its extmarks so nothing flickers.
+-- Sets the virtual lines of `view`, reusing its extmarks so nothing flickers. Line 0 is above the first line.
 local function reserve(view, blocks)
     local lines = vim.tbl_keys(blocks)
     table.sort(lines)
     local ids, mark_rows = {}, {}
     for i, line in ipairs(lines) do
         local virt = blocks[line]
-        local id = api.nvim_buf_set_extmark(view.buf, view.ns, line - 1, 0, {
+        local above = line == 0
+        local id = api.nvim_buf_set_extmark(view.buf, view.ns, math.max(line - 1, 0), 0, {
             id = view.marks[i],
             virt_lines = virt,
+            virt_lines_above = above,
         })
         ids[i] = id
-        mark_rows[id] = { n = #virt, above = false }
+        mark_rows[id] = { n = #virt, above = above }
     end
     for i = #lines + 1, #view.marks do
         api.nvim_buf_del_extmark(view.buf, view.ns, view.marks[i])
@@ -183,7 +185,7 @@ local function reserve(view, blocks)
 end
 
 --- For every code window of the current tab: opens and sizes the floats, reserves the rows under each thread's
---- last line, and draws the gutter marks.
+--- last line and the matching blank rows on the other side of a diff, and draws the gutter marks.
 function M.update()
     for win in pairs(M.views) do
         if not api.nvim_win_is_valid(win) then
@@ -194,7 +196,7 @@ function M.update()
     local wins = vim.tbl_filter(function(win)
         return not is_float(win)
     end, api.nvim_tabpage_list_wins(0))
-    local marked = {}
+    local marked, blocks = {}, {}
     for _, win in ipairs(wins) do
         local buf = api.nvim_win_get_buf(win)
         if not marked[buf] then
@@ -205,9 +207,24 @@ function M.update()
             end
         end
         if M.views[win] or #threads.for_buf(buf) > 0 then
-            local view = view_for(win)
-            reserve(view, blocks_for(win, view))
+            blocks[win] = blocks_for(win, view_for(win))
         end
+    end
+    for win, need in pairs(workarounds.spacers(wins, blocks)) do
+        if next(need) then
+            view_for(win)
+            blocks[win] = blocks[win] or {}
+            for line, rows in pairs(need) do
+                local virt = blocks[win][line] or {}
+                for _ = #virt + 1, rows do
+                    table.insert(virt, { { "", "Normal" } })
+                end
+                blocks[win][line] = virt
+            end
+        end
+    end
+    for win, wanted in pairs(blocks) do
+        reserve(M.views[win], wanted)
     end
 end
 
