@@ -1,0 +1,202 @@
+local M = {}
+
+local THREAD_ORDER = { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
+local COMMENT_ORDER = { "author", "time" }
+local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
+local NOT_IN_COMMENT_JSON = { lines = true }
+local MARKER_WORDS = { thread = true, comment = true, reply = true }
+local REQUIRED = {
+    { "id", "string" }, { "kind", "string" }, { "path", "string" },
+    { "side", "string" }, { "first", "number" }, { "last", "number" },
+}
+
+local function encode_value(value)
+    return vim.json.encode(value, { escape_slash = false, sort_keys = true })
+end
+
+--- Encodes an object with the keys in `order` first and the rest sorted, so files diff well.
+local function encode_object(obj, order, skip)
+    local keys, seen = {}, {}
+    for _, key in ipairs(order) do
+        if obj[key] ~= nil and not skip[key] then
+            table.insert(keys, key)
+            seen[key] = true
+        end
+    end
+    local rest = {}
+    for key in pairs(obj) do
+        if type(key) == "string" and not seen[key] and not skip[key] then
+            table.insert(rest, key)
+        end
+    end
+    table.sort(rest)
+    vim.list_extend(keys, rest)
+    local parts = {}
+    for _, key in ipairs(keys) do
+        table.insert(parts, encode_value(key) .. ":" .. encode_value(obj[key]))
+    end
+    -- "-->" can only occur inside a JSON string; escaping it keeps the marker a single HTML comment.
+    return (("{" .. table.concat(parts, ",") .. "}"):gsub("%-%->", "--\\u003e"))
+end
+
+local function decode_object(json)
+    local ok, value = pcall(vim.json.decode, json, { luanil = { object = true, array = true } })
+    if not ok then
+        return nil, value
+    end
+    if type(value) ~= "table" or vim.islist(value) and next(value) ~= nil then
+        return nil, "not a JSON object"
+    end
+    return value
+end
+
+--- True when `line`, after any leading backslashes, starts like a marker.
+local function marker_like(line)
+    local word = line:match("^\\*<!%-%- (%a+) ")
+    return word ~= nil and MARKER_WORDS[word] == true
+end
+
+local function escape(line)
+    return marker_like(line) and ("\\" .. line) or line
+end
+
+local function unescape(line)
+    if line:sub(1, 1) == "\\" and marker_like(line) then
+        return line:sub(2)
+    end
+    return line
+end
+
+local function append_block(out, lines)
+    if not lines or (#lines == 1 and lines[1] == "") then
+        return
+    end
+    for _, line in ipairs(lines) do
+        table.insert(out, escape(line))
+    end
+end
+
+local function fence_for(quote)
+    local longest = 2
+    for _, line in ipairs(quote) do
+        local ticks = line:match("^%s*(`+)")
+        if ticks and #ticks > longest then
+            longest = #ticks
+        end
+    end
+    return ("`"):rep(longest + 1)
+end
+
+---@param thread parley.Thread
+---@param quote string[]|nil  the code lines the thread is about, for a human reader
+---@return string
+function M.serialise(thread, quote)
+    local out = { "<!-- thread " .. encode_object(thread, THREAD_ORDER, NOT_IN_THREAD_JSON) .. " -->" }
+    if quote then
+        local fence = fence_for(quote)
+        table.insert(out, "")
+        table.insert(out, fence)
+        for _, line in ipairs(quote) do
+            table.insert(out, escape(line))
+        end
+        table.insert(out, fence)
+    end
+    for _, comment in ipairs(thread.comments or {}) do
+        table.insert(out, "")
+        table.insert(out, "<!-- comment " .. encode_object(comment, COMMENT_ORDER, NOT_IN_COMMENT_JSON) .. " -->")
+        append_block(out, comment.lines)
+    end
+    if thread.reply then
+        table.insert(out, "")
+        table.insert(out, "<!-- reply -->")
+        append_block(out, thread.reply)
+    end
+    return table.concat(out, "\n") .. "\n"
+end
+
+--- The block's lines less one trailing empty line; a block with no text is { "" }.
+local function block_text(lines)
+    if lines[#lines] == "" then
+        table.remove(lines)
+    end
+    if #lines == 0 then
+        return { "" }
+    end
+    return lines
+end
+
+---@param text string
+---@return parley.Thread|nil thread, string|nil err
+function M.parse(text)
+    local lines = vim.split((text:gsub("\r\n", "\n")), "\n", { plain = true })
+    local json = lines[1]:match("^<!%-%- thread (.*) %-%->$")
+    if not json then
+        return nil, "line 1 is not a thread marker"
+    end
+    local thread, err = decode_object(json)
+    if not thread then
+        return nil, "thread marker: " .. err
+    end
+    for _, req in ipairs(REQUIRED) do
+        if type(thread[req[1]]) ~= req[2] then
+            return nil, ("thread marker: %s must be a %s"):format(req[1], req[2])
+        end
+    end
+    for key in pairs(NOT_IN_THREAD_JSON) do
+        thread[key] = nil
+    end
+    if thread.resolved == nil then
+        thread.resolved = false
+    end
+    if thread.outdated == nil then
+        thread.outdated = false
+    end
+    thread.comments = {}
+
+    local current
+    local function close()
+        if current then
+            current.target.lines = block_text(current.lines)
+        end
+    end
+    local reply_holder
+    for i = 2, #lines do
+        local line = lines[i]
+        local word = line:match("^<!%-%- (%a+) ")
+        if word and MARKER_WORDS[word] then
+            close()
+            if word == "thread" then
+                return nil, ("line %d: a second thread marker"):format(i)
+            elseif word == "comment" then
+                local cjson = line:match("^<!%-%- comment (.*) %-%->$")
+                local comment, cerr
+                if cjson then
+                    comment, cerr = decode_object(cjson)
+                else
+                    cerr = "unterminated marker"
+                end
+                if not comment then
+                    return nil, ("line %d: comment marker: %s"):format(i, cerr)
+                end
+                table.insert(thread.comments, comment)
+                current = { target = comment, lines = {} }
+            else
+                if not line:match("^<!%-%- reply %-%->%s*$") then
+                    return nil, ("line %d: malformed reply marker"):format(i)
+                end
+                if reply_holder then
+                    return nil, ("line %d: a second reply marker"):format(i)
+                end
+                reply_holder = {}
+                current = { target = reply_holder, lines = {} }
+            end
+        elseif current then
+            table.insert(current.lines, unescape(line))
+        end
+    end
+    close()
+    thread.reply = reply_holder and reply_holder.lines or nil
+    return thread
+end
+
+return M
