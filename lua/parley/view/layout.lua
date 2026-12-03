@@ -140,18 +140,19 @@ local function blocks_for(win, view)
         local open
         for _, thread in ipairs(by_line[line]) do
             local first, last = threads.range(view.buf, thread)
+            local outdated = threads.outdated(view.buf, thread)
             if thread.rt.collapsed then
                 if open then
                     table.insert(virt, render.footer(open, width))
                     open = nil
                 end
-                table.insert(virt, render.summary(thread, width, first, last))
+                table.insert(virt, render.summary(thread, width, first, last, outdated))
             else
                 local float = ensure_float(view, win, thread)
                 shown[thread.id] = true
                 api.nvim_win_set_config(float, { width = width })
                 local rows = api.nvim_win_text_height(float, {}).all
-                table.insert(virt, render.header(thread, width, open ~= nil, first, last))
+                table.insert(virt, render.header(thread, width, open ~= nil, first, last, outdated))
                 view.pos[thread.id] = { line = line, off = #virt, rows = rows }
                 for _ = 1, rows do
                     table.insert(virt, { { (" "):rep(width), "ParleyBody" } })

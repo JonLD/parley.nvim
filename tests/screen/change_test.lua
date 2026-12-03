@@ -65,7 +65,7 @@ local function shown_range(child)
         local T = require("parley.threads")
         local t = T.for_buf(0)[1]
         local first, last = T.range(0, t)
-        return { first, last, t.outdated }
+        return { first, last, T.outdated(0, t) }
     ]])
 end
 

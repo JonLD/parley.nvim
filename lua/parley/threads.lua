@@ -136,22 +136,27 @@ local function clear_marks(buf, marks)
     vim.api.nvim_buf_del_extmark(buf, ns, marks.last)
 end
 
-local function set_marks(buf, thread, first, last)
+---@param outdated string|false what carrying the thread to `buf`'s text found
+local function set_marks(buf, thread, first, last, outdated)
     local marks = attached[buf][thread.id]
     if marks then
         clear_marks(buf, marks)
     end
     first, last = clamp(buf, first), clamp(buf, last)
-    marks = { thread = thread, last = vim.api.nvim_buf_set_extmark(buf, ns, last - 1, 0, {}) }
+    marks = {
+        thread = thread,
+        outdated = outdated,
+        last = vim.api.nvim_buf_set_extmark(buf, ns, last - 1, 0, {}),
+    }
     if first < last then
         marks.first = vim.api.nvim_buf_set_extmark(buf, ns, first - 1, 0, {})
     end
     attached[buf][thread.id] = marks
 end
 
---- Puts `thread` where its lines are now in `buf`, from its snapshot and `text`. The text may be unsaved, or the
---- file of another branch for a moment during a checkout, so what carrying finds is only shown; `rebase` saves it.
---- A missing snapshot is saved, as it does not depend on the text.
+--- Puts `thread` where its lines are now in `buf`, from its snapshot and `text`. The text may be unsaved, the file
+--- of another branch for a moment during a checkout, or a revision diffview shows, so what carrying finds is only
+--- shown, and only in `buf`; `rebase` saves it. A missing snapshot is saved, as it does not depend on the text.
 local function place(buf, thread, text)
     local snapshot = store.get_snapshot(thread.rt.dir, thread.base.snapshot)
     local first, last, outdated
@@ -166,8 +171,8 @@ local function place(buf, thread, text)
             save(thread)
         end
     end
-    set_marks(buf, thread, first, last)
-    thread.outdated = thread.rt.saved_outdated or outdated
+    set_marks(buf, thread, first, last, outdated)
+    thread.outdated = thread.rt.saved_outdated or false
 end
 
 local function valid_attached(buf)
@@ -229,6 +234,14 @@ function M.range(buf, thread)
     return math.min(first, last), math.max(first, last)
 end
 
+--- Whether `thread` is outdated as `buf` shows it: as saved, or else as carrying it to `buf`'s text found.
+---@return string|false
+function M.outdated(buf, thread)
+    buf = bufnr(buf)
+    local marks = valid_attached(buf) and attached[buf][thread.id]
+    return thread.rt.saved_outdated or (marks and marks.outdated) or false
+end
+
 --- The threads attached to `buf`, ordered by last line, then id.
 ---@return parley.Thread[]
 function M.for_buf(buf)
@@ -288,7 +301,7 @@ function M.create(buf, kind, first, last)
     }
     save(thread)
     folder.threads[thread.id] = thread
-    set_marks(buf, thread, first, last)
+    set_marks(buf, thread, first, last, false)
     emit("created", thread, buf)
     return thread
 end
@@ -379,7 +392,7 @@ function M.rebase(buf)
         thread.rt.saved_outdated = thread.rt.saved_outdated or outdated
         thread.outdated = thread.rt.saved_outdated
         save(thread)
-        set_marks(buf, thread, first, last)
+        set_marks(buf, thread, first, last, outdated)
     end
     collect(info.dir)
     emit("placed", nil, buf)

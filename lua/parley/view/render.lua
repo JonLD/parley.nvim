@@ -33,8 +33,12 @@ local function fit(text, width)
 end
 
 ---@param thread parley.Thread
+---@param outdated? string|false as the buffer drawn shows it; `thread.outdated` when nil
 ---@return string
-function M.title(thread, first, last)
+function M.title(thread, first, last, outdated)
+    if outdated == nil then
+        outdated = thread.outdated
+    end
     local text = thread.title
     if not text then
         if thread.kind == "ai" then
@@ -52,19 +56,19 @@ function M.title(thread, first, last)
     if thread.resolved then
         text = text .. SEP .. "resolved"
     end
-    if thread.outdated then
-        text = text .. SEP .. thread.outdated
+    if outdated then
+        text = text .. SEP .. outdated
     end
     return text
 end
 
 --- `joined`: the thread sits directly under another open one, so its header is the divider between them.
-function M.header(thread, width, joined, first, last)
+function M.header(thread, width, joined, first, last, outdated)
     local k = highlights.kind(thread.kind)
     local corner = joined and "├─ " or "╭─ "
     return pad({
         { corner .. k.label .. " ", k.hl },
-        { M.title(thread, first, last) .. " ", k.line_hl },
+        { M.title(thread, first, last, outdated) .. " ", k.line_hl },
     }, width, "─", k.line_hl)
 end
 
@@ -74,7 +78,7 @@ function M.footer(thread, width)
 end
 
 --- One line standing for a folded thread: its title, how many comments, and the latest of them.
-function M.summary(thread, width, first, last)
+function M.summary(thread, width, first, last, outdated)
     local k = highlights.kind(thread.kind)
     local count, latest = #thread.comments, nil
     if thread.reply then
@@ -85,7 +89,7 @@ function M.summary(thread, width, first, last)
         latest = comment.author .. ": " .. (comment.lines[1] or "")
     end
     local lead = "▸ " .. k.label .. " "
-    local name = M.title(thread, first, last)
+    local name = M.title(thread, first, last, outdated)
     local text = name .. SEP .. ("%d %s"):format(count, count == 1 and "comment" or "comments")
     if latest then
         text = text .. SEP .. latest

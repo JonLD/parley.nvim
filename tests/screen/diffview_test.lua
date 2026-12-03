@@ -37,8 +37,9 @@ local function project()
     H.write(p.root .. "/a.lua", working)
     return p
 end
-local function open(p, args)
-    local child = H.child({ columns = 160 })
+-- A child with diffview and parley set up, in the repo's folder.
+local function start(p, opts)
+    local child = H.child(vim.tbl_extend("force", { columns = 160 }, opts or {}))
     child:lua(
         [[
             local diffview, opts = ...
@@ -54,8 +55,15 @@ local function open(p, args)
     )
     H.map_action_keys(child)
     child:cmd("cd " .. vim.fn.fnameescape(p.root))
-    child:cmd("DiffviewOpen " .. (args or ""))
+    return child
+end
+local function diffview(child, command)
+    child:cmd(command)
     child:settle(1500)
+end
+local function open(p, args)
+    local child = start(p)
+    diffview(child, "DiffviewOpen " .. (args or ""))
     return child
 end
 -- { old = bufnr, new = bufnr } for the two diff panes of the current tab.
@@ -180,6 +188,33 @@ local tests = {
                 { t.resolved, t.first, t.last, t.outdated, t.base.snapshot },
                 { true, 24, 26, false, seeded.base.snapshot }
             )
+        end,
+    },
+    {
+        "the file's own window never shows what a commit pane's text made of its thread",
+        function()
+            local p = project()
+            -- Lines 24-26 are in the working tree only, so a commit pane finds them removed.
+            local working = H.read(p.root .. "/a.lua")
+            table.insert(working, 24, "extra 3")
+            table.insert(working, 24, "extra 2")
+            table.insert(working, 24, "extra 1")
+            H.write(p.root .. "/a.lua", working)
+            H.seed(p, { path = "a.lua", first = 24, last = 26, comments = TWO })
+            local child = start(p)
+            child:cmd("edit a.lua")
+            child:cmd("normal! 20Gzt")
+            child:settle()
+            H.eq({ count(child, "lines 24-26"), count(child, "lines removed") }, { 1, 0 })
+            diffview(child, "DiffviewOpen HEAD~1..HEAD")
+            H.eq(count(child, "you and Claude · lines removed"), 1)
+            child:cmd("tabfirst")
+            child:settle()
+            H.eq({ count(child, "lines 24-26"), count(child, "lines removed") }, { 1, 0 })
+            child:cmd("tablast")
+            child:cmd("DiffviewClose")
+            child:settle()
+            H.eq({ count(child, "lines 24-26"), count(child, "lines removed") }, { 1, 0 })
         end,
     },
     {

@@ -14,7 +14,7 @@ local M = {}
 ---@field last integer
 ---@field base { snapshot: string } sha256 of the text the lines refer to
 ---@field resolved boolean
----@field outdated string|false "lines removed", "position unsure" or false; in a live thread, as shown
+---@field outdated string|false "lines removed", "position unsure" or false, as saved; `threads.outdated` says as shown
 ---@field title string|nil
 ---@field severity string|nil
 ---@field comments parley.Comment[]
@@ -24,7 +24,7 @@ local M = {}
 ---@class parley.ThreadRuntime
 ---@field dir string the thread folder
 ---@field collapsed boolean
----@field saved_outdated? string|false `outdated` as the file has it, which a live thread's `outdated` can go beyond
+---@field saved_outdated? string|false `outdated` as the file has it, which what a buffer shows can go beyond
 
 local THREAD_ORDER =
     { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
