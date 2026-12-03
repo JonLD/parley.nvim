@@ -46,15 +46,15 @@ function M.refresh(full, scrolled)
             Layout.update()
         end
         local focused = M.focused()
-        local host = focused and CodeWin.of_float(focused)
-        if host then
-            Workarounds.reveal(focused, host)
+        local code_win = focused and CodeWin.of_float(focused)
+        if code_win then
+            Workarounds.reveal(focused, code_win)
         end
-        Workarounds.sync_diff(host and host.win or api.nvim_get_current_win(), scrolled)
+        Workarounds.sync_diff(code_win and code_win.win or api.nvim_get_current_win(), scrolled)
         local tab = api.nvim_get_current_tabpage()
-        for win, code_win in pairs(CodeWin.all()) do
+        for win, each in pairs(CodeWin.all()) do
             if api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == tab then
-                Workarounds.place(code_win, focused)
+                Workarounds.place(each, focused)
             end
         end
     end, debug.traceback)

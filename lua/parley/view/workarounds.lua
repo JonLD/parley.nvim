@@ -11,11 +11,6 @@ local fn = vim.fn
 
 local CTRL_E, CTRL_Y = "\5", "\25"
 
--- Required when used: code_win requires this module.
-local function CodeWin()
-    return require("parley.view.code_win")
-end
-
 --- Window options a thread float needs because of how Neovim treats floats.
 ---@return table<string, any>
 function M.float_options()
@@ -40,7 +35,8 @@ local free_namespaces = {} ---@type integer[]
 local namespace_count = 0
 
 --- A namespace whose extmarks show in `win` only, so one buffer in windows of different widths can reserve a
---- different number of rows in each. Neovim offers this only as the experimental `nvim__ns_set`; without it the
+--- different number of rows in each. It may be one given back before. Once its extmarks are cleared, the caller
+--- gives it back with `give_namespace`. Neovim offers this only as the experimental `nvim__ns_set`; without it the
 --- namespace shows in every window, which is reported once.
 ---@return integer
 function M.take_namespace(win)
@@ -138,7 +134,8 @@ end
 
 -- Screen rows from the top of the buffer through the text of `line`, counting diff filler but not our rows.
 local function rows_through(win, line)
-    local code_win = CodeWin().get(win)
+    local CodeWin = require("parley.view.code_win")
+    local code_win = CodeWin.get(win)
     local ours = code_win and code_win:rows_above(line) or 0
     return api.nvim_win_text_height(win, { start_row = 0, end_row = line - 1 }).all - ours
 end
@@ -300,7 +297,7 @@ function M.sync_diff(win, scrolled)
         return
     end
     synced[win] = nil
-    local get = CodeWin().get
+    local CodeWin = require("parley.view.code_win")
     local current = api.nvim_get_current_win()
     local target
     for _, peer in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(win))) do
@@ -308,7 +305,7 @@ function M.sync_diff(win, scrolled)
             peer ~= win
             and api.nvim_win_get_config(peer).relative == ""
             and vim.wo[peer].diff
-            and (get(peer) or get(win))
+            and (CodeWin.get(peer) or CodeWin.get(win))
         then
             target = target or rows_above_top(win)
             if rows_above_top(peer) ~= target then
@@ -377,7 +374,8 @@ function M.on_textoff_change(on_change)
             if queued then
                 return
             end
-            for win, code_win in pairs(CodeWin().all()) do
+            local CodeWin = require("parley.view.code_win")
+            for win, code_win in pairs(CodeWin.all()) do
                 if
                     code_win.textoff
                     and api.nvim_win_is_valid(win)
@@ -471,8 +469,9 @@ end
 
 --- Enters the `index`th open thread under line `line` of the current code window, at edge "top" or "bottom".
 function M.enter_open(line, index, edge)
+    local CodeWin = require("parley.view.code_win")
     local win = api.nvim_get_current_win()
-    local code_win = CodeWin().of_float(win)
+    local code_win = CodeWin.of_float(win)
     local host = code_win and code_win.win or win
     local thread = open_at(api.nvim_win_get_buf(host), line)[index]
     if thread then
@@ -485,8 +484,9 @@ local function shown_at(line)
     if fn.foldclosed(line) ~= -1 then
         return nil
     end
+    local CodeWin = require("parley.view.code_win")
     local group = open_at(api.nvim_get_current_buf(), line)
-    local code_win = #group > 0 and CodeWin().get(api.nvim_get_current_win())
+    local code_win = #group > 0 and CodeWin.get(api.nvim_get_current_win())
     if not (code_win and code_win:float(group[1])) then
         return nil
     end
@@ -523,8 +523,9 @@ function M.thread_step(motion)
     if vim.v.count ~= 0 then
         return motion
     end
+    local CodeWin = require("parley.view.code_win")
     local thread = ThreadBuf.thread_of(api.nvim_get_current_buf())
-    local code_win = CodeWin().of_float(api.nvim_get_current_win())
+    local code_win = CodeWin.of_float(api.nvim_get_current_win())
     if not (thread and code_win) then
         return plain(motion)
     end

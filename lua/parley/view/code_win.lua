@@ -99,8 +99,11 @@ function CW:close_floats()
     self.cfg = {}
 end
 
---- Closes its floats, clears its rows, gives back its namespace and forgets it.
+--- Closes its floats, clears its rows, gives back its namespace and forgets it. Does nothing once it is closed.
 function CW:close()
+    if wins[self.win] ~= self then
+        return
+    end
     self:close_floats()
     if api.nvim_buf_is_valid(self.buf) then
         api.nvim_buf_clear_namespace(self.buf, self.ns, 0, -1)
@@ -260,6 +263,7 @@ function CW:rows_above(line)
 end
 
 --- Sets the config of the float for thread `id`, unless it already has it.
+---@param id string
 ---@param float integer
 ---@param cfg vim.api.keyset.win_config
 function CW:configure(id, float, cfg)

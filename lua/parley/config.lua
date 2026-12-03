@@ -113,7 +113,7 @@ local function check(opts)
     end
     for name in pairs(fresh.keys) do
         local key = opts.keys[name]
-        if not expect("keys." .. name, type(key) == "string" or key == false, "a key or false", key) then
+        if not expect("keys." .. name, type(key) == "string" and key ~= "" or key == false, "a key or false", key) then
             opts.keys[name] = fresh.keys[name]
         end
     end

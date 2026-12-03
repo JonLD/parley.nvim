@@ -19,6 +19,7 @@ local names_ns = api.nvim_create_namespace("parley_names")
 ---@class parley.ThreadBuf
 ---@field dir string
 ---@field id string
+---@field key string its key in `bufs`
 ---@field buf integer
 ---@field mark? integer extmark where the reply starts
 ---@field rows table<integer, { key: string, shade: "a"|"b" }> lnum -> author key and shade
@@ -58,11 +59,10 @@ end
 
 ---@param tb parley.ThreadBuf
 local function unregister(tb)
-    local key = tb.dir .. "/" .. tb.id
-    if bufs[key] == tb then
-        bufs[key] = nil
+    if bufs[tb.key] == tb then
+        bufs[tb.key] = nil
     end
-    if by_buf[tb.buf] == key then
+    if by_buf[tb.buf] == tb.key then
         by_buf[tb.buf] = nil
     end
 end
@@ -72,9 +72,9 @@ end
 ---@return parley.ThreadBuf
 function TB.new(thread)
     local buf = api.nvim_create_buf(false, true)
-    local self = setmetatable({ dir = thread.rt.dir, id = thread.id, buf = buf, rows = {} }, TB)
-    bufs[key_of(thread)] = self
-    by_buf[buf] = key_of(thread)
+    local self = setmetatable({ dir = thread.rt.dir, id = thread.id, key = key_of(thread), buf = buf, rows = {} }, TB)
+    bufs[self.key] = self
+    by_buf[buf] = self.key
     api.nvim_buf_set_name(buf, "parley://" .. thread.id)
 
     local sent = history(thread)
@@ -331,7 +331,7 @@ function M.setup()
         desc = "parley: thread buffer wiped",
         callback = function(ev)
             local tb = bufs[by_buf[ev.buf]]
-            if tb then
+            if tb and tb.buf == ev.buf then
                 unregister(tb)
             end
         end,
@@ -347,6 +347,7 @@ function M.setup()
 end
 
 --- The thread's buffer object, or nil when it has none or its buffer is gone.
+---@param thread parley.Thread
 ---@return parley.ThreadBuf|nil
 local function find(thread)
     local tb = bufs[key_of(thread)]
