@@ -41,6 +41,17 @@ local function map(hunks, line, as_last)
     return line + shift
 end
 
+--- The buffer's text as a file holds it: its lines joined by "\n" with a final "\n", or "" when it is empty.
+---@param buf integer
+---@return string
+function M.text_of(buf)
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    if #lines == 1 and lines[1] == "" then
+        return ""
+    end
+    return table.concat(lines, "\n") .. "\n"
+end
+
 ---@param old string   the text `first` and `last` refer to
 ---@param new string   the text now
 ---@param first integer

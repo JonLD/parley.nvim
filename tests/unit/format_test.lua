@@ -62,6 +62,22 @@ return {
         end,
     },
     {
+        "JSON null in an unknown key survives a round trip",
+        function()
+            local text = '<!-- thread {"id":"a","kind":"ai","path":"p","side":"new","first":1,"last":1,'
+                .. '"base":{"snapshot":"s"},"title":null,"outdated":null,'
+                .. '"position":{"old_line":null,"new_line":4},"x":null} -->\n'
+                .. '\n<!-- comment {"author":"Claude","time":"t","note":null} -->\nhi\n'
+            local t = assert(Format.parse(text))
+            H.eq({ t.title, t.outdated }, { nil, false })
+            local out = Format.serialise(t)
+            H.has(out, '"old_line":null')
+            H.has(out, '"x":null')
+            H.has(out, '"note":null')
+            H.ok(not out:find('"title"', 1, true), out)
+        end,
+    },
+    {
         "CRLF input reads the same as LF",
         function()
             local text = Format.serialise(thread(), { "q" })

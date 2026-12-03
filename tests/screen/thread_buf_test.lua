@@ -232,6 +232,23 @@ return {
         end,
     },
     {
+        "a thread buffer that was unloaded is made again",
+        function()
+            local child = shown({ comments = TWO, reply = { "abc" } })
+            child:lua([[
+                local buf = require("parley.view.thread_buf").ensure(_G.t)
+                vim.cmd("bdelete! " .. buf)
+                _G.old = buf
+            ]])
+            H.eq(child:lua([[return vim.api.nvim_buf_is_loaded(_G.old)]]), false)
+            child:lua([[require("parley.view.thread_buf").push_all()]])
+            H.eq(reply(child), { "abc" })
+            child:lua([[vim.cmd("sbuffer " .. require("parley.view.thread_buf").ensure(_G.t))]])
+            H.eq(lines(child), { "first", "second", "abc" })
+            H.eq(child:lua([[return require("parley.view.thread_buf").thread_of(0) == _G.t]]), true)
+        end,
+    },
+    {
         "a reload of the threads is followed by the open buffer",
         function()
             local child = shown({ comments = TWO, reply = { "abc" } })

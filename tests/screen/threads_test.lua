@@ -22,6 +22,11 @@ end
 local function on_disk(t)
     return Store.load(t.rt.dir)[1]
 end
+-- Sets the thread's snapshot's mtime 11 minutes back, past the grace period that keeps a new snapshot.
+local function age_snapshot(t)
+    local past = os.time() - 11 * 60
+    assert(vim.uv.fs_utime(t.rt.dir .. "/snapshots/" .. t.base.snapshot .. ".txt", past, past))
+end
 
 return {
     {
@@ -116,6 +121,7 @@ return {
         function()
             local p = H.project({ ["a.lua"] = LINES })
             local t = H.seed(p, { path = "a.lua", first = 5, last = 7 })
+            age_snapshot(t)
             local child = open(p)
             child:lua([[
                 local Threads = require("parley.threads")
@@ -128,6 +134,57 @@ return {
             H.eq({ saved.first, saved.last, saved.outdated }, { 6, 8, false })
             H.eq(vim.fn.readdir(t.rt.dir .. "/snapshots"), { saved.base.snapshot .. ".txt" })
             H.eq(range_of(child, t.id), { 6, 8 })
+        end,
+    },
+    {
+        "snapshots are not collected while a thread file of the folder is unreadable",
+        function()
+            local p = H.project({ ["a.lua"] = LINES, ["b.lua"] = { "other", "text" } })
+            local a = H.seed(p, { path = "a.lua", first = 2 })
+            local b = H.seed(p, { path = "b.lua", first = 1 })
+            age_snapshot(a)
+            age_snapshot(b)
+            H.write(b.rt.dir .. "/" .. b.id .. ".md", { "broken by hand" })
+            local child = H.child()
+            child:lua([[require("parley").setup({ dir = ..., save_delay_ms = 20 })]], p.base)
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:lua([[vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })]])
+            child:cmd("write")
+            child:settle()
+            H.eq(on_disk(a).first, 3)
+            H.ok(vim.uv.fs_stat(b.rt.dir .. "/snapshots/" .. b.base.snapshot .. ".txt"))
+        end,
+    },
+    {
+        "rt.disk is the file's text after a load and after each save",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 3 })
+            local path = t.rt.dir .. "/" .. t.id .. ".md"
+            local function file()
+                return table.concat(H.read(path), "\n") .. "\n"
+            end
+            local child = open(p)
+            H.eq(
+                child:lua([[
+                    local Threads = require("parley.threads")
+                    Threads.attach(0)
+                    return Threads.for_buf(0)[1].rt.disk
+                ]]),
+                file()
+            )
+            H.eq(
+                child:lua([[
+                    local Threads = require("parley.threads")
+                    local t = Threads.for_buf(0)[1]
+                    Threads.set_resolved(t, true)
+                    return t.rt.disk
+                ]]),
+                file()
+            )
+            H.has(file(), '"resolved":true')
+            local created = child:lua([[return require("parley.threads").create(0, "ai", 1, 1)]])
+            H.eq(created.rt.disk, table.concat(H.read(created.rt.dir .. "/" .. created.id .. ".md"), "\n") .. "\n")
         end,
     },
     {

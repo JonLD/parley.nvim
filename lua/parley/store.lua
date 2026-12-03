@@ -5,6 +5,8 @@ local Util = require("parley.util")
 local M = {}
 
 local is_windows = vim.fn.has("win32") == 1
+-- Seconds an unused snapshot is kept after it was written.
+local SNAPSHOT_GRACE_S = 600
 
 local function read_file(path)
     local f = io.open(path, "rb")
@@ -181,6 +183,21 @@ function M.locate(start_dir)
     return info
 end
 
+--- The thread in `text`, read from the file `name` of `dir`, with its runtime state. A file must be named for the
+--- thread it holds.
+---@return parley.Thread|nil, string|nil err
+local function parse(dir, name, text)
+    local thread, err = Format.parse(text)
+    if not thread then
+        return nil, err or "could not parse the file"
+    end
+    if thread.id .. ".md" ~= name then
+        return nil, ("file name %s does not match thread id %s"):format(name, thread.id)
+    end
+    thread.rt = { dir = dir, collapsed = thread.resolved, disk = text }
+    return thread
+end
+
 ---@return parley.Thread[], { file: string, err: string }[]
 function M.load(dir)
     local threads, problems = {}, {}
@@ -193,15 +210,14 @@ function M.load(dir)
             local text = read_file(file)
             local thread, err
             if text then
-                thread, err = Format.parse(text)
+                thread, err = parse(dir, name, text)
             else
                 err = "could not read the file"
             end
             if thread then
-                thread.rt = { dir = dir, collapsed = thread.resolved }
                 table.insert(threads, thread)
             else
-                table.insert(problems, { file = file, err = err or "could not parse the file" })
+                table.insert(problems, { file = file, err = err })
             end
         end
     end
@@ -211,12 +227,45 @@ function M.load(dir)
     return threads, problems
 end
 
+--- The thread with `id` in `dir` and its file's text. When there is no file, all three are nil; when the file
+--- cannot be read as that thread, the thread is nil.
+---@return parley.Thread|nil, string|nil text, string|nil err
+function M.read(dir, id)
+    local name = id .. ".md"
+    local file = vim.fs.joinpath(dir, name)
+    if not vim.uv.fs_stat(file) then
+        return nil, nil, nil
+    end
+    local text = read_file(file)
+    if not text then
+        return nil, nil, ("could not read %s"):format(file)
+    end
+    local thread, err = parse(dir, name, text)
+    return thread, text, err
+end
+
+--- Lines `first..last` of the text the thread is based on, or nil when that text is missing.
+---@param thread parley.Thread
+---@return string[]|nil
+function M.quote(dir, thread)
+    local text = M.get_snapshot(dir, thread.base.snapshot)
+    if not text then
+        return nil
+    end
+    return vim.list_slice(vim.split(text, "\n", { plain = true }), thread.first, thread.last)
+end
+
 ---@param quote string[]|nil
----@return true|nil ok, string|nil err
+---@return string|nil text what was written, string|nil err
 function M.save(dir, thread, quote)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.rt = nil
-    return write_file(vim.fs.joinpath(dir, thread.id .. ".md"), Format.serialise(copy, quote))
+    local text = Format.serialise(copy, quote)
+    local ok, err = write_file(vim.fs.joinpath(dir, thread.id .. ".md"), text)
+    if not ok then
+        return nil, err
+    end
+    return text
 end
 
 --- Deletes a thread's file. One that is gone already counts as deleted.
@@ -234,12 +283,16 @@ local function snapshot_path(dir, sha)
     return vim.fs.joinpath(dir, "snapshots", sha .. ".txt")
 end
 
---- Stores `text` as a snapshot.
+--- Stores `text` as a snapshot. One stored already is touched instead, so the grace period of `gc_snapshots` starts
+--- again for it.
 ---@return string|nil sha its name, string|nil err
 function M.put_snapshot(dir, text)
     local sha = vim.fn.sha256(text)
     local path = snapshot_path(dir, sha)
-    if not vim.uv.fs_stat(path) then
+    if vim.uv.fs_stat(path) then
+        local now = os.time()
+        vim.uv.fs_utime(path, now, now)
+    else
         local ok, err = write_file(path, text)
         if not ok then
             return nil, err
@@ -253,7 +306,8 @@ function M.get_snapshot(dir, sha)
 end
 
 --- Deletes the snapshot files that no thread in `threads` names. Only files named as parley names snapshots, a sha256
---- in hex, are touched.
+--- in hex, are touched, and only once they are `SNAPSHOT_GRACE_S` old: a snapshot is written before the thread file
+--- that names it, possibly by another process.
 function M.gc_snapshots(dir, threads)
     local folder = vim.fs.joinpath(dir, "snapshots")
     if vim.fn.isdirectory(folder) == 0 then
@@ -265,9 +319,14 @@ function M.gc_snapshots(dir, threads)
             keep[thread.base.snapshot .. ".txt"] = true
         end
     end
+    local now = os.time()
     for name, kind in vim.fs.dir(folder) do
         if kind == "file" and name:match("^" .. ("%x"):rep(64) .. "%.txt$") and not keep[name] then
-            vim.uv.fs_unlink(vim.fs.joinpath(folder, name))
+            local path = vim.fs.joinpath(folder, name)
+            local stat = vim.uv.fs_stat(path)
+            if stat and now - stat.mtime.sec >= SNAPSHOT_GRACE_S then
+                vim.uv.fs_unlink(path)
+            end
         end
     end
 end

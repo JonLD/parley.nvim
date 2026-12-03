@@ -25,6 +25,7 @@ local M = {}
 ---@field dir string the thread folder
 ---@field collapsed boolean
 ---@field saved_outdated? string|false `outdated` as the file has it, which what a buffer shows can go beyond
+---@field disk? string the thread file's text as last read or written
 
 local THREAD_ORDER =
     { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
@@ -130,13 +131,31 @@ local function encode_object(obj, order, skip)
     return (("{" .. table.concat(parts, ",") .. "}"):gsub("%-%->", "--\\u003e"))
 end
 
-local function decode_object(json)
-    local ok, value = pcall(vim.json.decode, json, { luanil = { object = true, array = true } })
+--- `value` with every JSON null in it made nil.
+local function drop_nulls(value)
+    if value == vim.NIL then
+        return nil
+    end
+    if type(value) == "table" then
+        for k, v in pairs(value) do
+            value[k] = drop_nulls(v)
+        end
+    end
+    return value
+end
+
+--- Decodes a marker's object. A JSON null is kept as `vim.NIL`, which encodes as null again, except in the keys of
+--- `known`, which read a null as absent.
+local function decode_object(json, known)
+    local ok, value = pcall(vim.json.decode, json)
     if not ok then
         return nil, value
     end
     if type(value) ~= "table" or vim.islist(value) and next(value) ~= nil then
         return nil, "not a JSON object"
+    end
+    for _, key in ipairs(known) do
+        value[key] = drop_nulls(value[key])
     end
     return value
 end
@@ -224,7 +243,7 @@ function M.parse(text)
     if not json then
         return nil, "line 1 is not a thread marker"
     end
-    local thread, err = decode_object(json)
+    local thread, err = decode_object(json, THREAD_ORDER)
     if not thread then
         return nil, "thread marker: " .. err
     end
@@ -261,7 +280,7 @@ function M.parse(text)
                 local cjson = line:match("^<!%-%- comment (.*) %-%->$")
                 local comment, cerr
                 if cjson then
-                    comment, cerr = decode_object(cjson)
+                    comment, cerr = decode_object(cjson, COMMENT_ORDER)
                 else
                     cerr = "unterminated marker"
                 end

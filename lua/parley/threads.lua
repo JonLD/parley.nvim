@@ -34,14 +34,6 @@ local function emit(event, thread, buf)
     end
 end
 
-local function buf_text(buf)
-    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    if #lines == 1 and lines[1] == "" then
-        return ""
-    end
-    return table.concat(lines, "\n") .. "\n"
-end
-
 local function load(dir)
     local folder = folders[dir]
     if folder then
@@ -116,20 +108,16 @@ local function pending_entry(thread)
     return pending[k]
 end
 
---- Lines `first..last` of the text the thread is based on, or nil when that text is missing.
-local function quote(thread)
-    local text = Store.get_snapshot(thread.rt.dir, thread.base.snapshot)
-    if not text then
-        return nil
-    end
-    return vim.list_slice(vim.split(text, "\n", { plain = true }), thread.first, thread.last)
-end
-
----@return true|nil ok, string|nil err
+--- Writes the thread's file, and keeps the text written as `rt.disk`.
+---@return string|nil text, string|nil err
 local function write(thread)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.outdated = thread.rt.saved_outdated or false
-    return Store.save(thread.rt.dir, copy, quote(thread))
+    local text, err = Store.save(thread.rt.dir, copy, Store.quote(thread.rt.dir, thread))
+    if text then
+        thread.rt.disk = text
+    end
+    return text, err
 end
 
 --- Writes the thread's file. A write that fails is reported, once until one works again, and stays pending.
@@ -233,7 +221,7 @@ function M.attach(buf)
     local folder = load(info.dir)
     vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
     attached[buf] = {}
-    local text = buf_text(buf)
+    local text = Carry.text_of(buf)
     local ids = vim.tbl_keys(folder.threads)
     table.sort(ids)
     for _, id in ipairs(ids) do
@@ -327,7 +315,7 @@ function M.create(buf, kind, first, last)
     end
     local info = assert(Pane.of(buf))
     local folder = load(info.dir)
-    local snapshot, err = Store.put_snapshot(info.dir, buf_text(buf))
+    local snapshot, err = Store.put_snapshot(info.dir, Carry.text_of(buf))
     local thread = {
         id = Store.new_id(),
         kind = kind,
@@ -432,7 +420,7 @@ function M.rebase(buf)
     if not info then
         return
     end
-    local text = buf_text(buf)
+    local text = Carry.text_of(buf)
     -- dir -> the written text's snapshot there, or false when it could not be stored
     local shas = {}
     for _, thread in ipairs(M.for_buf(buf)) do

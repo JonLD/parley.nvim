@@ -21,6 +21,11 @@ end
 local function files(dir)
     return vim.fn.readdir(dir)
 end
+-- Sets the snapshot's mtime 11 minutes back, past the grace period that keeps a new snapshot from being collected.
+local function age(dir, sha)
+    local past = os.time() - 11 * 60
+    assert(vim.uv.fs_utime(dir .. "/snapshots/" .. sha .. ".txt", past, past))
+end
 
 return {
     {
@@ -112,8 +117,63 @@ return {
             local loaded, problems = Store.load(dir)
             H.eq(problems, {})
             H.eq(loaded[1].reply, { "hi" })
-            H.eq(loaded[1].rt, { dir = dir, collapsed = false })
+            local text = table.concat(H.read(dir .. "/20261202T164700Z-0001.md"), "\n") .. "\n"
+            H.eq(loaded[1].rt, { dir = dir, collapsed = false, disk = text })
             H.eq(t.rt, nil)
+        end,
+    },
+    {
+        "save returns the text it wrote",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-0004")
+            local text = Store.save(dir, t, nil)
+            H.eq(text, table.concat(H.read(dir .. "/" .. t.id .. ".md"), "\n") .. "\n")
+        end,
+    },
+    {
+        "read returns the thread, its text, and nil for a missing file",
+        function()
+            local p = H.project({ ["a.lua"] = { "one", "two" } })
+            local t = H.seed(p, { path = "a.lua", first = 2 })
+            local path = t.rt.dir .. "/" .. t.id .. ".md"
+            local bytes = table.concat(H.read(path), "\n") .. "\n"
+            local thread, text, err = Store.read(t.rt.dir, t.id)
+            H.eq(thread.id, t.id)
+            H.eq({ text, err }, { bytes, nil })
+            H.eq(thread.rt, { dir = t.rt.dir, collapsed = false, disk = bytes })
+            H.eq({ Store.read(t.rt.dir, "nope") }, {})
+            H.write(path, { "not a thread" })
+            local bad, bad_text, bad_err = Store.read(t.rt.dir, t.id)
+            H.eq({ bad, bad_text }, { nil, "not a thread\n" })
+            H.ok(type(bad_err) == "string")
+        end,
+    },
+    {
+        "a file whose name is not its thread's id is reported and not loaded",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-0005")
+            Store.save(dir, t)
+            vim.uv.fs_copyfile(dir .. "/" .. t.id .. ".md", dir .. "/other.md")
+            local loaded, problems = Store.load(dir)
+            H.eq(#loaded, 1)
+            H.eq(loaded[1].id, t.id)
+            H.eq(#problems, 1)
+            H.has(problems[1].err, "other")
+            H.has(problems[1].err, t.id)
+        end,
+    },
+    {
+        "Store.quote gives lines first..last of the thread's snapshot, or nil without one",
+        function()
+            local dir = H.tmpdir()
+            local t = sample()
+            t.base = { snapshot = Store.put_snapshot(dir, "a\nb\nc\nd\n") }
+            t.first, t.last = 2, 3
+            H.eq(Store.quote(dir, t), { "b", "c" })
+            t.base = { snapshot = "missing" }
+            H.eq(Store.quote(dir, t), nil)
         end,
     },
     {
@@ -156,8 +216,25 @@ return {
             H.eq(Store.get_snapshot(dir, "missing"), nil)
             local t = sample()
             t.base = { snapshot = b }
+            age(dir, a)
             Store.gc_snapshots(dir, { t })
             H.eq(files(dir .. "/snapshots"), { b .. ".txt" })
+        end,
+    },
+    {
+        "gc keeps a snapshot younger than the grace period",
+        function()
+            local dir = H.tmpdir()
+            local a = Store.put_snapshot(dir, "one\n")
+            Store.gc_snapshots(dir, {})
+            H.eq(files(dir .. "/snapshots"), { a .. ".txt" })
+            age(dir, a)
+            H.eq(Store.put_snapshot(dir, "one\n"), a)
+            Store.gc_snapshots(dir, {})
+            H.eq(files(dir .. "/snapshots"), { a .. ".txt" })
+            age(dir, a)
+            Store.gc_snapshots(dir, {})
+            H.eq(files(dir .. "/snapshots"), {})
         end,
     },
     {
@@ -167,6 +244,7 @@ return {
             local a = Store.put_snapshot(dir, "one\n")
             H.write(dir .. "/snapshots/notes.txt", { "mine" })
             H.write(dir .. "/snapshots/" .. ("a"):rep(63) .. ".txt", { "mine" })
+            age(dir, a)
             Store.gc_snapshots(dir, {})
             H.eq(files(dir .. "/snapshots"), { ("a"):rep(63) .. ".txt", "notes.txt" })
             H.eq(vim.uv.fs_stat(dir .. "/snapshots/" .. a .. ".txt"), nil)

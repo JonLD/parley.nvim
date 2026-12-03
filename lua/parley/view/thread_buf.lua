@@ -346,13 +346,14 @@ function M.setup()
     end
 end
 
---- The thread's buffer object, or nil when it has none or its buffer is gone.
+--- The thread's buffer object, or nil when it has none or its buffer is gone. A buffer that was unloaded, as by
+--- `:bdelete`, has lost its text and counts as gone: it is wiped, so a new one can take its name.
 ---@param thread parley.Thread
 ---@return parley.ThreadBuf|nil
 local function find(thread)
     local tb = bufs[key_of(thread)]
-    if tb and not api.nvim_buf_is_valid(tb.buf) then
-        unregister(tb)
+    if tb and not api.nvim_buf_is_loaded(tb.buf) then
+        tb:close()
         return nil
     end
     return tb
@@ -380,7 +381,7 @@ end
 --- thread's. A reply that has not changed may be behind its thread, and is left alone.
 function M.push_all()
     for _, tb in ipairs(vim.tbl_values(bufs)) do
-        local thread = api.nvim_buf_is_valid(tb.buf) and tb:thread()
+        local thread = api.nvim_buf_is_loaded(tb.buf) and tb:thread()
         if thread and not vim.deep_equal(tb:reply_lines(), tb.matched) then
             tb:push(thread)
         end
