@@ -1,5 +1,19 @@
 local M = {}
 
+--- What `setup` takes: any of the options, each merged over its default.
+---@class parley.Opts
+---@field dir? string|fun(info: parley.FolderInfo): string
+---@field save_delay_ms? integer
+---@field bars? "kind"|"author"
+---@field keys? parley.KeysOpts
+
+---@class parley.KeysOpts
+---@field down? string|false
+---@field up? string|false
+---@field fold_toggle? string|false
+---@field fold_open? string|false
+---@field fold_close? string|false
+
 ---@class parley.Keys
 ---@field down string|false
 ---@field up string|false
@@ -41,9 +55,9 @@ local defaults = {
 M.options = vim.deepcopy(defaults)
 
 --- Deep-merges `opts` over the defaults and replaces the settings.
----@param opts? parley.Config
+---@param opts? parley.Opts
 function M.setup(opts)
-    M.options = vim.tbl_deep_extend("force", {}, defaults, opts or {})
+    M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), opts or {})
 end
 
 return M
