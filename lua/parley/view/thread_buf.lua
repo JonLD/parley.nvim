@@ -124,12 +124,14 @@ local function decorate(view, thread)
     end
 end
 
---- Hands the reply in the buffer to the thread when it differs from what the thread holds.
+--- Hands the reply in the buffer to the thread when it differs from what the thread holds. The thread then holds
+--- all the buffer has, and saves it, so the buffer is not left modified for quitting to stop at.
 local function push(view, thread)
     local lines = reply_lines(view)
     if not vim.deep_equal(lines, thread.reply) then
         threads.set_reply(thread, lines)
     end
+    vim.bo[view.buf].modified = false
 end
 
 -- Puts the sent comments back if an edit touched them, keeping whatever has been typed as the reply.

@@ -213,6 +213,20 @@ vim.list_extend(tests, {
         end,
     },
     {
+        "a typed reply does not keep :qall from quitting, and is saved",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            H.seed(p, { path = "a.lua", first = 5, comments = TWO })
+            local child = start(p, { save_delay_ms = 60000 })
+            edit(child, p)
+            child:keys("]r<leader>irhello<Esc>")
+            local err = select(2, pcall(child.cmd, child, "qall"))
+            local exited = vim.fn.jobwait({ child.job }, 3000)[1] ~= -1
+            H.ok(exited, "the child is still running: " .. tostring(err))
+            H.eq(saved(p)[1].reply, { "hello" })
+        end,
+    },
+    {
         "a thread made over unsaved edits lands right when they are thrown away",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
