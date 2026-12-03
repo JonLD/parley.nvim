@@ -207,7 +207,8 @@ To move existing threads, move the folders to where the new `dir` puts them, the
 ## Health
 
 `:checkhealth parley` reports whether `setup()` was called, the Neovim and git versions, the current buffer's repo,
-branch and thread folder (or why it has none) and whether the folder can be written, thread files that could not be
+branch and thread folder (or why it has none) and whether the folder can be written (tried by making and removing a
+temporary probe file), thread files that could not be
 read, checkouts whose branch changes could not be watched, and default keys that a buffer-local map of yours keeps
 parley from mapping in the current buffer.
 
@@ -226,8 +227,15 @@ To run the screen tests under your own Neovim config instead of a minimal one, s
 PARLEY_TEST_INIT=real nvim --clean --headless -l tests/run.lua screen
 ```
 
-For a look by eye, open a file in a git repo, put the cursor on a line with a dozen lines below it, and run
-`:luafile tests/demo.lua` from the repo root. It adds four sample threads; delete them like any other.
+In nushell:
+
+```nu
+with-env { PARLEY_TEST_INIT: real } { nvim --clean --headless -l tests/run.lua screen }
+```
+
+For a look by eye, with `setup()` done, open a file in a git repo, put the cursor on a line with a dozen lines below
+it, and run `:luafile C:/dev/parley.nvim/tests/demo.lua` (in general, `:luafile <path to parley>/tests/demo.lua`). It
+adds four sample threads; delete them like any other.
 
 ## Not yet
 
