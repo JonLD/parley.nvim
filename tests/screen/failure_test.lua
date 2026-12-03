@@ -74,7 +74,7 @@ return {
             H.has(errs[1][1], t1.id)
             H.eq(vim.fn.delete(file, "d"), 0)
             pcall(child.cmd, child, "qall!")
-            vim.uv.sleep(300)
+            H.ok(vim.fn.jobwait({ child.job }, 5000)[1] ~= -1, "the child did not quit")
             H.eq(reply_on_disk(t1), { "reply 1" })
         end,
     },

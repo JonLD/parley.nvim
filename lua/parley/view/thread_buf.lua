@@ -17,7 +17,7 @@ local reply_ns = api.nvim_create_namespace("parley_reply")
 local names_ns = api.nvim_create_namespace("parley_names")
 
 -- dir .. "/" .. id -> { dir = string, id = string, buf = integer, mark = extmark id|nil,
---     rows = { [lnum] = { key = author key, shade = "a"|"b" } } }
+--     rows = { [lnum] = { key = author key, shade = "a"|"b" } }, matched = the reply when it last matched the thread's }
 local views = {}
 -- buf -> key of `views`
 local by_buf = {}
@@ -134,6 +134,7 @@ local function push(view, thread)
         threads.set_reply(thread, lines)
     end
     vim.bo[view.buf].modified = false
+    view.matched = vim.deepcopy(lines)
 end
 
 -- Puts the sent comments back if an edit touched them, keeping whatever has been typed as the reply.
@@ -336,6 +337,7 @@ function M.ensure(thread)
     vim.bo[buf].buftype = "acwrite"
     vim.bo[buf].filetype = "markdown"
     vim.bo[buf].modified = false
+    view.matched = reply_lines(view)
     return buf
 end
 
@@ -346,11 +348,12 @@ function M.thread_of(buf)
     return view and live(view) or nil
 end
 
---- Hands the reply in every thread buffer to its thread, as an edit would.
+--- Hands the reply in each thread buffer to its thread, as an edit would, when it changed since it last matched the
+--- thread's. A reply that has not changed may be behind its thread, and is left alone.
 function M.push_all()
     for _, view in ipairs(vim.tbl_values(views)) do
         local thread = api.nvim_buf_is_valid(view.buf) and live(view)
-        if thread then
+        if thread and not vim.deep_equal(reply_lines(view), view.matched) then
             push(view, thread)
         end
     end
@@ -401,6 +404,7 @@ function M.sync(thread)
     else
         clear_reply_mark(view)
     end
+    view.matched = reply_lines(view)
     decorate(view, thread)
     redrawn(view, thread)
 end
