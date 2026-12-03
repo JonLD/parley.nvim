@@ -71,6 +71,14 @@ local function count_merges(child)
         end)
     ]])
 end
+-- Settles the child until `cond()` holds, for up to `ms`, as file events can be slow to arrive.
+local function settle_until(child, cond, ms)
+    local deadline = vim.uv.hrtime() + (ms or 5000) * 1e6
+    while not cond() and vim.uv.hrtime() < deadline do
+        child:settle(50)
+    end
+    return cond()
+end
 -- Where the first thread of the current buffer is shown.
 local function shown_at(child)
     return child:lua([[
@@ -317,6 +325,51 @@ return {
             child:settle(EVENT_MS)
             H.eq(live(child, t), { 12, 12, true, true })
             H.has(child:screen()[code + 1], "▸ AI")
+        end,
+    },
+    {
+        "threads written into a folder that did not exist show up",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local child = start(p)
+            local dir = child:lua([[return require("parley.pane").of(0).dir]])
+            H.eq(vim.fn.isdirectory(dir), 0)
+            H.eq(child:lua([[return require("parley.watch").folders()]]), {})
+            H.seed(p, { path = "a.lua", first = 12, comments = { { "Claude", "spotted this" } } })
+            H.ok(
+                settle_until(child, function()
+                    return child:row("spotted this") ~= nil
+                end),
+                "the thread written into the new folder is not shown"
+            )
+            local code = assert(child:row("line 12"))
+            H.has(child:screen()[code + 1], "unread")
+            H.eq(child:lua([[return require("parley.watch").folders()]]), { dir })
+        end,
+    },
+    {
+        "a thread folder deleted and made again is watched again",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            H.ok(child:row("is this right?"), "the thread is not shown")
+            H.eq(vim.fn.delete(t.rt.dir, "rf"), 0)
+            H.ok(
+                settle_until(child, function()
+                    return child:row("is this right?") == nil
+                end),
+                "the thread of the deleted folder is still shown"
+            )
+            H.eq(child:lua([[return require("parley.watch").folders()]]), {})
+            H.seed(p, { path = "a.lua", first = 12, comments = { { "Claude", "back again" } } })
+            H.ok(
+                settle_until(child, function()
+                    return child:row("back again") ~= nil
+                end),
+                "the thread written into the folder made again is not shown"
+            )
+            H.eq(child:lua([[return require("parley.watch").folders()]]), { t.rt.dir })
         end,
     },
     {

@@ -11,8 +11,10 @@ local DEBOUNCE_MS = 100
 local watched = {}
 -- buf -> the gitdir it is tracked under
 local tracked = {}
--- thread folder -> { handle = uv fs_event, timer = uv timer|nil, names = { [file name] = true }, all = boolean }:
--- the thread files changed since the folder was last synced, or `all` when an event did not name its file
+-- thread folder -> { path = string, handle = uv fs_event, timer = uv timer|nil, names = { [file name] = true },
+-- all = boolean }. `path` is the folder itself, or, while the folder does not exist, the nearest folder above it that
+-- does. `names` are the thread files changed since the folder was last synced; `all` is set when an event did not
+-- name its file.
 local folders = {}
 local did_subscribe = false
 
@@ -126,29 +128,67 @@ function M.watched()
     return list
 end
 
---- Watches thread folder `dir` while Neovim runs, when it exists. The thread files an event names (a `.tmp` file
---- written beside one is not a thread file) are synced together once the folder has been quiet for `DEBOUNCE_MS`;
---- an event that names no file syncs the whole folder.
-function M.folder(dir)
-    if folders[dir] or vim.fn.isdirectory(dir) == 0 then
-        return
+--- The nearest folder above `dir` that exists, or nil.
+local function nearest(dir)
+    local path = dir
+    repeat
+        local parent = vim.fs.dirname(path)
+        if parent == path then
+            return nil
+        end
+        path = parent
+    until vim.fn.isdirectory(path) == 1
+    return path
+end
+
+local watch_folder
+
+--- Whether an fs_event of `entry`, on a folder named `base`, is about the folder itself rather than a file in it: an
+--- error, or a name that is the folder's own (Linux, for a deleted folder) or a path (Windows, which repeats it for as
+--- long as the deleted folder is watched). The watch is stopped at once then, so such events cannot keep its timer from firing, and is
+--- started again or moved once that timer has fired.
+local function about_itself(entry, base, e, filename)
+    if e or (filename and (filename == base or filename:find("[/\\]"))) then
+        entry.stopped = true
+        entry.handle:stop()
+        return true
     end
-    local entry = { names = {}, all = false }
+    return false
+end
+
+-- Watches thread folder `dir` itself. The thread files an event names (a `.tmp` file written beside one is not a
+-- thread file) are synced together once the folder has been quiet for `DEBOUNCE_MS`; an event that names no file
+-- syncs the whole folder. A folder found gone then is synced as a whole, which drops its threads, and watched for.
+local function start_folder(dir)
+    local entry = { path = dir, names = {}, all = false }
+    local base = vim.fs.basename(dir)
     entry.handle = open(dir, "for changes to its thread files", function(e, filename)
-        if e or not filename then
+        if entry.stopped then
+            return
+        end
+        if about_itself(entry, base, e, filename) or not filename then
             entry.all = true
         elseif vim.endswith(filename, ".md") then
             entry.names[filename] = true
-        else
-            return
         end
         debounce(entry, function()
             if folders[dir] ~= entry then
                 return
             end
-            local names = not entry.all and entry.names or nil
+            local Threads = require("parley.threads")
+            local names, all = entry.names, entry.all
             entry.names, entry.all = {}, false
-            require("parley.threads").sync_dir(dir, names)
+            local exists = vim.fn.isdirectory(dir) == 1
+            if not exists then
+                Threads.sync_dir(dir, nil)
+            end
+            if not exists or entry.stopped then
+                watch_folder(dir, entry)
+            elseif all then
+                Threads.sync_dir(dir, nil)
+            elseif next(names) then
+                Threads.sync_dir(dir, names)
+            end
         end)
     end)
     if entry.handle then
@@ -156,10 +196,72 @@ function M.folder(dir)
     end
 end
 
---- The thread folders being watched, sorted.
+-- Watches `path`, the nearest folder above thread folder `dir` that exists, so `dir` is tried again on any change
+-- there. Only `path` is watched: libuv cannot watch a folder's subfolders on every platform.
+local function start_above(dir, path)
+    local entry = { path = path }
+    local base = vim.fs.basename(path)
+    entry.handle = open(path, ("for the thread folder %s to be made"):format(dir), function(e, filename)
+        if entry.stopped then
+            return
+        end
+        about_itself(entry, base, e, filename)
+        debounce(entry, function()
+            if folders[dir] == entry then
+                watch_folder(dir, entry)
+            end
+        end)
+    end)
+    if entry.handle then
+        folders[dir] = entry
+    end
+end
+
+--- Watches thread folder `dir`, or the nearest folder above it while it does not exist, replacing `current`, the
+--- watch it had. A folder that has just come to exist is synced as a whole: threads may have been written into it
+--- before its watch started.
+watch_folder = function(dir, current)
+    if vim.fn.isdirectory(dir) == 0 then
+        local path = nearest(dir)
+        if current and current.path == path and not current.stopped then
+            return
+        end
+        if current then
+            close(current)
+            folders[dir] = nil
+        end
+        if path then
+            start_above(dir, path)
+        end
+        return
+    end
+    if current then
+        close(current)
+        folders[dir] = nil
+    end
+    start_folder(dir)
+    if current and folders[dir] then
+        require("parley.threads").sync_dir(dir, nil)
+    end
+end
+
+--- Watches thread folder `dir` while Neovim runs. While it does not exist, the nearest folder above it is watched
+--- instead, and `dir` is watched once it is made; a watched folder that is deleted is watched for in the same way.
+function M.folder(dir)
+    if not folders[dir] then
+        watch_folder(dir)
+    end
+end
+
+--- The thread folders being watched themselves, sorted; not those only watched for.
 ---@return string[]
 function M.folders()
-    local list = vim.tbl_keys(folders)
+    local list = {}
+    for dir, entry in pairs(folders) do
+        if entry.path == dir then
+            table.insert(list, dir)
+        end
+    end
     table.sort(list)
     return list
 end
