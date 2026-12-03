@@ -19,19 +19,24 @@ end
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
 vim.opt.rtp:prepend(root)
 
-local Cli = require("parley.cli")
-
-local code = Cli.main(arg, {
-    stdin = function()
-        return io.stdin:read("*a")
-    end,
-    out = function(s)
-        io.stdout:write(s)
-    end,
-    err = function(s)
-        io.stderr:write(s)
-    end,
-})
+-- Anything that goes wrong is one "parley: " line and exit 1, never a traceback.
+local ran, code = pcall(function()
+    return require("parley.cli").main(arg, {
+        stdin = function()
+            return io.stdin:read("*a")
+        end,
+        out = function(s)
+            io.stdout:write(s)
+        end,
+        err = function(s)
+            io.stderr:write(s)
+        end,
+    })
+end)
+if not ran then
+    io.stderr:write("parley: " .. (tostring(code):gsub("\n", " ")) .. "\n")
+    code = 1
+end
 io.stdout:flush()
 io.stderr:flush()
 os.exit(code)

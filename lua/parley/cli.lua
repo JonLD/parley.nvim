@@ -64,6 +64,8 @@ local function read_code(path)
     end
     local buf = vim.fn.bufadd(path)
     vim.bo[buf].swapfile = false
+    -- A modeline cannot change the lines read, so the text still matches the editor's; it is not the tool's to run.
+    vim.bo[buf].modeline = false
     vim.fn.bufload(buf)
     local text = Carry.text_of(buf)
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)

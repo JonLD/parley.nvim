@@ -113,6 +113,17 @@ return {
         end,
     },
     {
+        "a modeline in a code file is not run",
+        function()
+            local lines = { "l1", "l2", "l3", "-- vim: set nosuchopt:" }
+            local p = H.project({ ["a.lua"] = lines })
+            local t = H.seed(p, { path = "a.lua", first = 2 })
+
+            H.has(heads(ok_run(p, "list"))[1], t.id .. " ai a.lua:2  -")
+            H.has(ok_run(p, "show", t.id), "    2 | l2\n")
+        end,
+    },
+    {
         "show prints the code lines and the comments",
         function()
             local p = H.project({ ["a.lua"] = LINES })
