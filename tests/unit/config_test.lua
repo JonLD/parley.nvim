@@ -31,6 +31,24 @@ return {
         end,
     },
     {
+        "the known Neovim workarounds are only in view/workarounds.lua",
+        function()
+            local found = {}
+            for _, path in ipairs(vim.fn.glob(H.root .. "/lua/parley/**/*.lua", false, true)) do
+                local rel = vim.fs.normalize(path):sub(#H.root + 2)
+                if rel ~= "lua/parley/view/workarounds.lua" then
+                    local text = read(rel)
+                    for _, pattern in ipairs({ "nvim__", "virtualedit", "vim%.v%.char" }) do
+                        if text:find(pattern) then
+                            table.insert(found, rel .. ": " .. pattern)
+                        end
+                    end
+                end
+            end
+            H.eq(found, {})
+        end,
+    },
+    {
         "setup merges options over the defaults",
         function()
             config.setup({ save_delay_ms = 20, keys = { down = false } })

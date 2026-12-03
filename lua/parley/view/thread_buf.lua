@@ -211,14 +211,7 @@ local function to_reply(view, thread)
     end
     local last = api.nvim_buf_line_count(view.buf)
     local text = api.nvim_buf_get_lines(view.buf, last - 1, last, false)[1]
-    -- Insert mode has not started yet, so Neovim would pull the cursor back onto the last character. A
-    -- window-local 'virtualedit' lets it sit after the text. Emptying the local value hands back to the global
-    -- setting without Neovim checking the cursor again, which any other value would.
-    vim.wo[win].virtualedit = "onemore"
-    api.nvim_win_set_cursor(win, { last, #text })
-    vim.wo[win].virtualedit = ""
-    -- Neovim puts the cursor back after InsertEnter unless v:char is set.
-    vim.v.char = "x"
+    require("parley.view.workarounds").insert_at(win, last, #text)
 end
 
 -- A reply that was started and left empty goes away again, unless it is all the thread has.
