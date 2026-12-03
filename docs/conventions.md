@@ -1,34 +1,94 @@
 # parley.nvim plugin conventions, drawn from folke's plugins
 
 This is the house style for parley.nvim. It is drawn from reading the source of folke's Neovim plugins:
-persistence.nvim, ts-comments.nvim, flash.nvim and todo-comments.nvim (weighted most, as they are closest to
-parley's size), lazydev.nvim, trouble.nvim and which-key.nvim (middle-sized), and snacks.nvim, lazy.nvim and
-noice.nvim (used only to check that a pattern holds across the set). tokyonight.nvim was checked for the shared
-tool configuration only.
+sidekick.nvim (folke's newest, and about parley's size, so weighted most), persistence.nvim, ts-comments.nvim,
+flash.nvim and todo-comments.nvim (small, close to parley's size), lazydev.nvim, trouble.nvim and which-key.nvim
+(middle-sized), and snacks.nvim (folke's newest large one), lazy.nvim and noice.nvim (used to check that a pattern
+holds across the set). tokyonight.nvim was checked for the shared tool configuration only.
 
-Use it as a checklist when writing or reviewing a module. Each section gives the convention, why it exists, and a
-short real example with its file path. Where folke's plugins disagree, the section says which do which. Statements
-marked *(inference)* are my reading of intent; everything else was seen in source.
+Use it as a checklist when writing or reviewing a module, and as the map of which folke plugin to read for a
+concern ("Where to look", below). Each section gives the convention, why it exists, and a short real example with
+its file path. Where folke's plugins disagree, the section says which do which. Statements marked *(inference)* are
+my reading of intent; everything else was seen in source.
+
+Where parley departs from folke on purpose, the section says so under **Parley's ruling**, and "Parley's rulings"
+near the end lists every one. A ruling wins over what folke does.
+
+Paths are relative to each plugin's repository. The installed plugins are under the lazy.nvim data folder
+(`stdpath("data") .. "/lazy/"`); sidekick.nvim is read from `https://github.com/folke/sidekick.nvim`.
 
 ## Principles
 
-1. **`setup(opts)` is the only entry point that changes Neovim.** Requiring a module defines functions and
-   tables; calling `setup()` creates autocommands, commands and highlights. Lazy loading is the plugin manager's
-   job, not the plugin's.
-2. **Defaults are one documented Lua table.** Every option is in it, with a comment beside it. The README's
-   configuration block is that table, copied verbatim.
-3. **Small modules, thin `init.lua`.** `init.lua` holds `setup` and the public API (or forwards to it).
-   `config.lua` owns options. Everything else is a feature module that requires `config` and reads options when
-   it runs.
-4. **The user owns global keys.** A plugin maps keys only inside its own surfaces (its windows and buffers),
-   from a `keys` table where `false` turns one off. Global keys are suggested in the README as a lazy.nvim `keys`
-   spec.
-5. **Respect the colourscheme.** Highlight groups are `<Name><Thing>`, defined with `default = true`, usually as
+folke's design principles, as parley applies them:
+
+1. **`setup(opts)` is the only entry point that changes Neovim.** Requiring a module defines functions, tables
+   and namespaces; calling `setup()` creates autocommands, highlights and keys. `plugin/parley.lua` only defines
+   `:Parley`, whose body requires parley when run. Lazy loading is the plugin manager's job, not the plugin's. A
+   module used before `setup` sets itself up on first use (`Config`, `ThreadBuf`), as flash and trouble do.
+2. **Options are read when used.** `Config.x` is read at the moment a module needs it, never captured at require
+   time, so a second `setup` takes effect everywhere. Defaults are one documented Lua table, every option commented,
+   and the README's configuration block is that table, copied verbatim. Wrong options are reported and replaced by
+   their defaults.
+3. **One owner per piece of state.** Each table of state is written by one module. Other modules read it, or
+   change it through the owner's functions or methods; only plain records, such as a thread, are written by their
+   users (section 15).
+4. **Classes for things with a lifetime.** Anything with several live instances, each with its own data,
+   resources and lifetime (a code window's threads, a thread's buffer), is a class with a registry. A single store
+   or service for the whole of Neovim (the threads, the git watches) is a module with local tables.
+5. **Groups per module or object.** Each module that makes autocommands owns one augroup, `parley.<module path>`,
+   created with `clear = true` where its autocommands are made, so calling its `setup` again replaces them.
+6. **Hacks are quarantined.** Code that works around Neovim's gaps lives in one module named for it
+   (`flash/hacks.lua`, `noice/util/hacks.lua`); in parley, `lua/parley/view/workarounds.lua`, and nowhere else.
+7. **User mistakes notify.** A wrong option, a bad command or a failure in the environment (no git, an unreadable
+   file) is a notification through `lua/parley/util.lua`, never a Lua traceback. `error()` is for bugs.
+8. **The user owns global keys.** A plugin maps keys only inside its own surfaces (its windows and buffers, and
+   for parley the attached code buffers), from a `keys` table where `false` turns one off. Global keys are
+   suggested in the README as a lazy.nvim `keys` spec.
+9. **Respect the colourscheme.** Highlight groups are `<Name><Thing>`, defined with `default = true`, usually as
    links, and re-derived on `ColorScheme` when computed.
-6. **One formatter configuration, everywhere.** The same `stylua.toml`, `selene.toml`, `vim.yml` and
-   `.editorconfig` are identical across all eleven plugins checked.
-7. **Hacks are quarantined.** Code that works around Neovim internals lives in a module named for it
-   (`flash/hacks.lua`, `noice/util/hacks.lua`), not scattered through features.
+10. **One formatter configuration, everywhere.** folke's `stylua.toml`, `selene.toml`, `vim.yml` and
+    `.editorconfig` are identical across all twelve plugins checked; parley keeps its own `stylua.toml` (4 spaces,
+    a ruling).
+
+## Where to look
+
+Before designing a part of parley, open the folke file named here for its concern and follow its pattern. Name
+the pattern a structural choice follows, or say that folke has none.
+
+- **Overall shape of a plugin of parley's size:** sidekick, `lua/sidekick/init.lua`, `lua/sidekick/config.lua`,
+  `lua/sidekick/util.lua`, `lua/sidekick/health.lua`.
+- **Options (defaults, the metatable, `setup`):** sidekick `lua/sidekick/config.lua`, flash `lua/flash/config.lua`,
+  lazydev `lua/lazydev/config.lua` (section 2).
+- **Checking options:** sidekick `lua/sidekick/config.lua` (`M.validate`), which-key `lua/which-key/config.lua`
+  (`M.issues`, `M.validate`) (section 2).
+- **Thin `init.lua` forwarding to an API module:** flash `lua/flash/init.lua`, trouble `lua/trouble/init.lua`
+  (section 3).
+- **Objects with a lifetime (a class, its registry, its `close`):** sidekick `lua/sidekick/cli/terminal.lua`,
+  snacks `lua/snacks/scroll.lua` (`State`) (section 15).
+- **Several views of one model:** trouble `lua/trouble/view/init.lua`, `lua/trouble/view/window.lua`,
+  `lua/trouble/sources/init.lua`.
+- **State read by a view:** flash `lua/flash/state.lua`, `lua/flash/highlight.lua`.
+- **A single store or service as a module:** sidekick `lua/sidekick/nes/init.lua`, `lua/sidekick/cli/watch.lua`
+  (section 15).
+- **Enable and disable, a group per feature:** snacks `lua/snacks/indent.lua`, `lua/snacks/words.lua` (section 8).
+- **Lazy self-setup guarded by `did_setup`:** trouble `lua/trouble/view/treesitter.lua` (section 8).
+- **Workarounds for Neovim gaps:** flash `lua/flash/hacks.lua`, noice `lua/noice/util/hacks.lua`.
+- **A `:Name` command with subcommands:** lazydev `lua/lazydev/cmd.lua` (section 6).
+- **Notifications:** lazydev `lua/lazydev/util.lua`, sidekick `lua/sidekick/util.lua` (section 9).
+- **Highlights:** which-key `lua/which-key/colors.lua` (section 7).
+- **`:checkhealth`:** which-key `lua/which-key/health.lua` (section 13).
+- **The smallest complete plugin:** persistence `lua/persistence/init.lua`, `lua/persistence/config.lua`.
+
+Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
+
+- **Per-window namespaces.** No folke plugin scopes extmarks to one window. parley takes a namespace per code
+  window from a free list and binds it with `nvim__ns_set` (section 15).
+- **The test runner.** folke's tests run busted-style specs in the Neovim under test (section 12). parley's
+  `tests/run.lua` runs its own tests, and its screen tests drive a second Neovim over RPC (`tests/harness.lua`).
+- **Timers per key.** folke's `Util.debounce` (sidekick `lua/sidekick/util.lua`) keeps one timer per function;
+  parley debounces each thread's save and each checkout's watch separately, with timers it makes itself.
+- **What the workarounds do.** The module is folke's pattern; floats laid over reserved virtual lines are
+  parley's own.
 
 ## 1. Repository layout
 
@@ -54,6 +114,7 @@ What each plugin actually has:
 
 | Plugin | `plugin/` | `tests/` | `scripts/` | `health.lua` | `util.lua` |
 | --- | --- | --- | --- | --- | --- |
+| sidekick | no | yes | test, docs | yes | yes |
 | persistence | no | no | no | no | no (2 files: init, config) |
 | ts-comments | no | yes | test | no | no (3 files) |
 | flash | no | yes | test, docs | no | yes, plus `hacks.lua` |
@@ -66,6 +127,12 @@ What each plugin actually has:
 
 Why: the split mirrors responsibilities, so a reader can guess the file before searching. Small plugins skip what
 they do not need; persistence.nvim is two files and is still a complete folke plugin.
+
+parley: `init.lua` (`setup`, forwarding to `actions.lua`), `config.lua`, `util.lua`, `health.lua`, `attach.lua`
+(the autocommands that attach code buffers to their threads), one module per store or service (`threads`, `pane`,
+`store`, `watch`, `carry`, `format`), `keys.lua`, `command.lua` (`:Parley`), and `view/` for drawing:
+`view/init.lua` (the autocommands that keep threads drawn), `view/code_win.lua` and `view/thread_buf.lua` (the
+classes of section 15), `view/layout.lua`, `view/render.lua`, `view/highlights.lua` and `view/workarounds.lua`.
 
 No folke plugin has a `.luarc.json`. flash, ts-comments and todo-comments carry a `.neoconf.json` (an older
 mechanism); the newer approach is that lazydev.nvim supplies the workspace libraries *(inference from the absence
@@ -80,11 +147,17 @@ Convention:
 - `local defaults = { ... }` is private to `config.lua`, annotated with `---@class <name>.Config`, and every
   option carries a comment on the same line or the line above.
 - `setup(opts)` deep-merges: `vim.tbl_deep_extend("force", {}, defaults, opts or {})`. The leading `{}` makes the
-  result a fresh table so `defaults` is never mutated.
-- The merged table is stored and read in one of two ways (the plugins disagree):
-  - `M.options` field, read as `Config.options.dir`: persistence, todo-comments, ts-comments, which-key.
-  - Private `local options` plus a metatable `__index`, read as `Config.dir`: flash, lazydev, trouble. The
-    metatable also calls `setup()` on first access, so the plugin works when the user never called it.
+  result a fresh table so `defaults` is never mutated. sidekick merges `vim.deepcopy(defaults)`, so no table of the
+  defaults is shared with the result either.
+- The merged table is read as `Config.dir` through a metatable on the module. This is the dominant style: flash,
+  lazydev, trouble, which-key and sidekick.
+  - flash, lazydev and trouble keep a private `local options`, and `__index` calls `setup()` on first access, so
+    the plugin works when the user never called it. which-key does the same with `M.options`.
+  - sidekick starts from a copy of the defaults (`local config = vim.deepcopy(defaults)`), so reading needs no
+    setup.
+  - The older style is a `M.options` field read as `Config.options.dir`: persistence, todo-comments, ts-comments.
+- The module is annotated as a class extending the options (sidekick `---@class sidekick.config: sidekick.Config`,
+  lazydev `---@class lazydev.Config.mod: lazydev.Config`), so `Config.x` is typed.
 - `init.lua`'s `setup` just calls `require("<name>.config").setup(opts)`, then starts the plugin.
 
 Example, persistence.nvim `lua/persistence/config.lua` (the whole file):
@@ -126,6 +199,56 @@ return setmetatable(M, {
 })
 ```
 
+parley follows lazydev and adds a `__newindex`, as snacks' `Snacks.config` has, so `:Parley bars` can set
+`Config.bars`. `lua/parley/config.lua`:
+
+```lua
+---@class parley.config: parley.Config
+local M = {}
+...
+setmetatable(M, {
+    __index = function(_, key)
+        options = options or M.setup()
+        return options[key]
+    end,
+    __newindex = function(_, key, value)
+        options = options or M.setup()
+        options[key] = value
+    end,
+})
+```
+
+Every module reads `Config.x` when it runs; nothing reads `Config.options`, and nothing keeps an option in a local
+at require time. `local defaults = { ... }` stays a table literal ending in `}` on a line of its own, as the README
+and vimdoc tests extract it with `\nlocal defaults = ({.-\n})\n` (flash's `docs.lua` pattern, section 14).
+
+### Checking options
+
+No folke plugin uses `vim.validate` on options. Two check them by hand after merging:
+
+- sidekick's `Config.validate(key, allowed)` checks one option against a type or a list of values, reports with
+  `Util.error`, and is called once per option at the end of `setup`. `lua/sidekick/config.lua`:
+
+  ```lua
+  if type(t) == "table" then
+    if not vim.tbl_contains(t, value) then
+      err = ("Invalid value for option `opts.%s`\n- found: `%s`\n- expected: `%s`"):format(
+  ```
+
+- which-key collects what it finds in `Config.issues`, a list of `{ opt, msg }`, warns once that there are
+  issues, and lists them in `:checkhealth which-key` as `` `opts.<opt>`: <msg> ``. `lua/which-key/config.lua`:
+
+  ```lua
+  ---@type {opt:string, msg:string}[]
+  M.issues = {}
+  ```
+
+parley combines the two. A private `check()` in `config.lua` runs on every `setup`, after the merge. Each wrong
+value is replaced by its default, so parley keeps working and no later Lua error follows, and is recorded in
+`Config.issues` (a list of `{ key, msg }`, emptied by each `setup`). `setup` reports them in one `Util.error`
+notification, each as `opts.<key>: expected ..., got ...`, and `:checkhealth parley` lists them as warnings
+(`lua/parley/health.lua`). Unknown keys are not reported.
+
 Idempotence: every plugin studied lets `setup()` run again and simply re-applies. persistence re-creates its
 augroup with `clear = true`; todo-comments' `highlight.start()` calls `stop()` first; trouble re-creates its
 command. The one exception is snacks.nvim, which refuses a second call:
@@ -138,17 +261,23 @@ end
 M.did_setup = true
 ```
 
+parley re-applies: a second `setup` replaces its settings, keys and autocommands, and reloads the threads when
+`dir` changed. `require("parley").did_setup` only records that the user called `setup`, for `:checkhealth`; the
+metatable's own setup on first access does not count.
+
 Neovim version check: trouble, lazydev and snacks check `vim.fn.has("nvim-0.x")` at the top of `setup` and
-report with `vim.notify_once(..., ERROR, { title = ... })` followed by `error(msg)`.
+report with `vim.notify_once(..., ERROR, { title = ... })` followed by `error(msg)`. parley notifies the same way
+and returns, without `error(msg)`, so the user sees no traceback.
 
 Deferring work to after startup: todo-comments, which-key and noice check `vim.v.vim_did_enter` and run the heavy
 part on `VimEnter` (or `vim.schedule`) if startup is not finished. lazydev schedules its buffer setup with
-`vim.schedule`.
+`vim.schedule`, and sidekick schedules all of its `setup` after the merge.
 
 Checklist:
-- [ ] Defaults private, one table, `---@class <name>.Config`, every option commented.
-- [ ] `vim.tbl_deep_extend("force", {}, defaults, opts or {})`.
-- [ ] One way to read options, used everywhere.
+- [ ] Defaults private, one table literal, `---@class <name>.Config`, every option commented.
+- [ ] `vim.tbl_deep_extend("force", {}, vim.deepcopy(defaults), opts or {})`.
+- [ ] Options read as `Config.x` through the metatable, when used, everywhere.
+- [ ] Every option checked in `check()`; a wrong value is replaced by its default and recorded in `Config.issues`.
 - [ ] `setup()` safe to call twice.
 - [ ] Minimum Neovim version checked once, in `setup`.
 
@@ -176,7 +305,12 @@ return setmetatable(M, {
 ```
 
 trouble.nvim `lua/trouble/init.lua` is the same shape, forwarding to `trouble.api`. ts-comments' `init.lua` is only
-`setup`.
+`setup`. sidekick's `init.lua` holds `setup` and a few API functions that call into their modules.
+
+parley's `lua/parley/init.lua` is flash's shape: `did_setup`, `setup`, and a metatable forwarding every other key
+to `parley.actions`. `setup` checks the Neovim version, calls `Config.setup`, then each module's `setup` in a fixed
+order, and attaches the buffers already loaded (`Attach.all()`) last. The autocommands that attach code buffers
+live in `lua/parley/attach.lua` (`Attach.setup`), not in `init.lua`.
 
 ## 4. `plugin/` and lazy loading
 
@@ -402,21 +536,76 @@ Group names are not consistent across the plugins:
 
 Of the 29 `nvim_create_augroup` calls in persistence, todo-comments, flash, lazydev, trouble, which-key, noice and
 lazy, 27 pass `clear = true`; the other two (trouble `view/window.lua`, lazy `view/float.lua`) take `clear` as a
-parameter for per-window groups. Splitting by concern (one group per module) is what makes clearing safe.
+parameter for per-window groups. sidekick's three all pass `clear = true`. Splitting by concern (one group per
+module) is what makes clearing safe.
+
+**One group per module or per object.** A module owns the group its autocommands go in (snacks `indent.lua` has
+`snacks_indent`, `words.lua` has `snacks_words`, sidekick `cli/watch.lua` has `sidekick.watch`). An object with a
+lifetime owns a group named with its id, made when it is made and deleted when it closes (sidekick
+`cli/terminal.lua`, `"sidekick_cli_" .. self.id`; trouble `view/window.lua`, `"trouble.window." .. self.id`).
+
+**A module that sets itself up lazily guards with `did_setup`**, so a second use does not set it up again. trouble
+`lua/trouble/view/treesitter.lua`:
+
+```lua
+M.did_setup = false
+function M.setup()
+  if M.did_setup then
+    return
+  end
+  M.did_setup = true
+```
+
+parley:
+
+- Each module that makes autocommands creates its own group with `clear = true` in its `setup`, every time `setup`
+  runs, named `parley.<module path>` (the dotted style of trouble and sidekick):
+
+  | module | group |
+  | --- | --- |
+  | `lua/parley/attach.lua` | `parley.attach` |
+  | `lua/parley/view/init.lua` | `parley.view` |
+  | `lua/parley/view/highlights.lua` | `parley.view.highlights` |
+  | `lua/parley/view/thread_buf.lua` | `parley.view.thread_buf` |
+
+- Order matters where two groups handle one event: autocommands run in the order they were made. The thread
+  buffers' handlers run before the view's, so `View.setup` calls `ThreadBuf.setup` before making its own.
+- `ThreadBuf` also sets itself up on first use (`ThreadBuf.ensure`), guarded by a module-local `did_setup`, so
+  making a thread buffer never makes its handlers again after the view's.
+- A subscription that must happen once (`Threads.on_change`, `ThreadBuf.on_redraw`,
+  `Workarounds.on_textoff_change`) is guarded by a module-local `did_subscribe`.
+- `desc` on every autocommand says whose it is (`"parley: view"`); nothing searches by it.
+- parley has no disable, so no group is ever deleted.
+
+**Parley's ruling:** `setup` re-creates its groups with `clear = true` on every call, as persistence's `start()`
+does, rather than returning early behind a run-once guard as snacks' `enable()` (`if M.enabled then return end`)
+and sidekick's `nes` `setup()` (`if M.did_setup then return end`) do. Calling `setup` again replaces parley's
+autocommands, and brings back a group a user cleared. `did_setup` is only for a module that sets itself up on
+first use.
 
 Plugin events for users: persistence fires `User` autocommands named `Persistence<Event>`:
 
 ```lua
 function M.fire(event)
-  vim.api.nvim_exec_autocmds("User", { pattern = "Persistence" .. event })
+  vim.api.nvim_exec_autocmds("User", {
+    pattern = "Persistence" .. event,
+  })
 end
 ```
 
-and lists them in the README ("Events": `PersistenceLoadPre`, `PersistenceSavePost`, ...).
+and lists them in the README ("Events": `PersistenceLoadPre`, `PersistenceSavePost`, ...). sidekick does the same
+through `Util.emit(event, data)` in `lua/sidekick/util.lua` (`SidekickCliAttach`, `SidekickNesDone`, ...).
+
+**Parley's ruling:** parley's modules tell each other about changes through listener lists, not `User` events:
+`Threads.on_change(fn)` and `ThreadBuf.on_redraw(fn)` add `fn` to a list, and `Workarounds.on_textoff_change(fn)`
+takes the one callback the view gives it. No user needs a parley event yet; when one does, it is a `User` event
+named `Parley<Event>`, listed in the README.
 
 Checklist:
-- [ ] `clear = true` where the group is made; one group per concern if several modules add autocommands.
-- [ ] Disable/stop deletes the group with `pcall`.
+- [ ] One group per module (or per object), `parley.<module path>`, made with `clear = true` in `setup`.
+- [ ] A module that sets itself up on first use guards that with `did_setup`; `setup` itself has no run-once guard.
+- [ ] Groups that handle the same event are made in the order their handlers must run.
+- [ ] Disable/stop (if any) deletes the group with `pcall`.
 - [ ] Any `User` events are `<Name><Event>` and listed in the README.
 
 ## 9. Errors and notifications
@@ -454,6 +643,10 @@ User-facing conditions (no results, bad command, bad config) are notifications. 
 `vim.notify_once` (flash: `"flash: \`opts.highlight.label\` is deprecated, use \`opts.label\` instead"`; note the
 prefix there, as flash has no title wrapper).
 
+**Parley's ruling:** parley's messages start with `parley: ` as well as carrying the title `parley.nvim`, as plain
+`vim.notify` drops the title and only a notifier plugin draws it. `lua/parley/util.lua` has `notify`, `warn`,
+`error` and `error_once`; every user-facing message goes through it.
+
 Checklist:
 - [ ] One notify helper; `title` is the plugin name.
 - [ ] Users see notifications, never a Lua traceback, for anything they can cause.
@@ -473,7 +666,11 @@ Convention: LuaLS annotations, applied where they help rather than on every func
 Class naming differs by age *(inference: from which plugins are newer)*:
 - older: `TodoOptions`, `TSCommentsOptions`, `NoiceConfig`
 - PascalCase namespace: `Persistence.Config`, `Flash.Config`, `Flash.State`
-- lower-case namespace (newest): `lazydev.Config`, `trouble.Config`, `snacks.win.Config`, `wk.Opts`
+- lower-case namespace (newest): `lazydev.Config`, `trouble.Config`, `snacks.win.Config`, `wk.Opts`,
+  `sidekick.cli.Terminal`
+
+parley uses the newest: `parley.Config` on the defaults, `parley.Opts` for what `setup` takes, `parley.config` on
+the module, and `parley.CodeWin`, `parley.ThreadBuf`, `parley.Thread` for its classes and records.
 
 Checklist:
 - [ ] `<name>.Config` on defaults; `<name>.<Thing>` for each data shape, declared once where it is owned.
@@ -511,17 +708,32 @@ Other habits seen throughout:
 - Double quotes for strings (stylua's default).
 - `local M = {}` ... `return M`.
 - Requires at the top, sorted (stylua sorts them), bound to PascalCase locals: `local Config = require(...)`,
-  `local Util`, `local Repeat`, `local Workspace`. todo-comments' `init.lua` is the exception
-  (`local config = require("todo-comments.config")`).
+  `local Util`, `local Repeat`, `local Workspace`. The newer plugins are near uniform: of the locals bound to one of
+  the plugin's own modules, trouble has about 75 PascalCase and none lower-case, which-key about 46 to 2 (both
+  `local wk = require("which-key")`), and sidekick about 67 to 1. A require inside a function follows the same rule
+  (sidekick `local Nes = require("sidekick.nes")`). Older code mixes the two (todo-comments' `init.lua` has
+  `local config = require("todo-comments.config")`); it is not a model.
 - Private helpers are `local function name()`; constants are rare and lower-case tables, upper-case only for true
   constants (flash `Util.ESC`).
 - Short aliases at the top for repeated namespaces: `local uv = vim.uv or vim.loop`, `local e = vim.fn.fnameescape`
   (persistence). Most code writes `vim.api.` in full.
 - `-- stylua: ignore` above hand-aligned tables (trouble highlight table, flash suggested keys).
 
+parley:
+
+- Every required parley module is bound to a PascalCase local named for the module: `Config`, `Util`, `Threads`,
+  `Pane`, `Store`, `Carry`, `Format`, `Watch`, `Keys`, `View`, `Layout`, `Render`, `Highlights`, `CodeWin`,
+  `ThreadBuf`, `Workarounds`. Tests follow the same rule. A local holding one function or value from a module is
+  named for that value (`local carry = require("parley.carry").carry`, `local info = require("parley.pane").of(buf)`).
+- Aliases of Neovim's own namespaces stay lower-case: `local api = vim.api`, `local fn = vim.fn`.
+- Inside a class's own file the class table has a short upper-case name (`CW` in `code_win.lua`, `TB` in
+  `thread_buf.lua`); the file returns it, and other files bind it as `CodeWin`.
+
+**Parley's ruling:** 4-space indent, 120 columns (`stylua.toml` in the repo), where folke uses 2 spaces.
+
 Checklist:
 - [ ] `stylua --check` passes with the repo's `stylua.toml`.
-- [ ] Requires sorted, module locals PascalCase.
+- [ ] Requires sorted, module locals PascalCase, Neovim aliases lower-case.
 
 ## 12. Tests
 
@@ -585,10 +797,16 @@ jobs:
 *(inference: that shared workflow runs the tests, checks formatting and generates the vimdoc; it is not
 installed locally to confirm)*
 
+parley's tests have no folke pattern. `tests/run.lua` runs every `tests/unit/*_test.lua` and
+`tests/screen/*_test.lua` file (or those whose path contains its argument) in `nvim --clean --headless -l`. Screen
+tests start a second Neovim and drive it over RPC (`tests/harness.lua`), so they see what a user sees. Tests guard
+conventions too: `tests/unit/config_test.lua` fails if a known Neovim workaround appears outside
+`lua/parley/view/workarounds.lua`.
+
 ## 13. Health checks
 
-Convention: only the bigger plugins have one (which-key, noice, snacks, lazy). It exposes `M.check()` and reports
-through `vim.health.start/ok/warn/error/info`, falling back to the old `report_*` names:
+Convention: the bigger plugins have one (which-key, noice, snacks, lazy), and so does sidekick. It exposes
+`M.check()` and reports through `vim.health.start/ok/warn/error/info`, falling back to the old `report_*` names:
 
 ```lua
 -- which-key.nvim lua/which-key/health.lua
@@ -605,6 +823,10 @@ What they report:
 
 noice runs its health checks at `setup` too, routed to notifications instead of the health buffer, and refuses to
 start if they fail.
+
+parley's `lua/parley/health.lua` follows which-key: it first says whether `setup()` was called and lists each of
+`Config.issues` as a warning, `opts.<key>: <msg>`, then reports the Neovim and git versions, what parley sees of
+the buffer `:checkhealth` was run from, its thread files and the git watches.
 
 ## 14. README and vimdoc
 
@@ -647,16 +869,129 @@ So the README can never drift from the defaults.
 `doc/<name>.nvim.txt` is generated from README.md by panvimdoc (its footer reads "Generated by panvimdoc"). It is
 committed; `doc/tags` is git-ignored.
 
+## 15. State: classes and stores
+
+Convention: anything with several live instances, each with its own data, resources and lifetime, is a class. A
+single store or service for the whole of Neovim is a module with local tables.
+
+**A class** is a table that is its own `__index`, with a registry of the live objects in the module, functions on
+the class to find or make one, methods (`:`) for everything done to one, and a `close` that frees what it holds
+and removes it from the registry. sidekick `lua/sidekick/cli/terminal.lua` (one terminal per session):
+
+```lua
+local M = {}
+M.__index = M
+...
+M.terminals = {} ---@type table<string, sidekick.cli.Terminal>
+...
+function M:close()
+  if self.closed then
+    return self
+  end
+  self.closed = true
+
+  M.terminals[self.id] = nil
+```
+
+snacks `lua/snacks/scroll.lua` keeps a `State` per window in a private registry, and `State.get(win)` makes one,
+or makes a new one when the old one is no longer valid for the window:
+
+```lua
+local State = {}
+State.__index = State
+...
+local states = {} ---@type table<number, snacks.scroll.State>
+...
+  local ret = states[win]
+  if not (ret and ret:valid()) then
+    if ret then
+      ret:stop()
+    end
+    ret = setmetatable({}, State)
+```
+
+trouble's views (`lua/trouble/view/init.lua`, `M._views`) and windows (`lua/trouble/view/window.lua`) and flash's
+`State` (`lua/flash/state.lua`, `M._states`) have the same shape.
+
+**A store** is a module whose state is in local tables, with functions to read and change it: sidekick
+`lua/sidekick/nes/init.lua` (the edits suggested now) and `lua/sidekick/cli/watch.lua` (the file watches).
+
+parley:
+
+- `parley.CodeWin` (`lua/parley/view/code_win.lua`) is the threads shown in one code window: its namespace, the
+  floats over the rows reserved for them, their last config, where each sits, and the extmarks that reserve the
+  rows. The class table is `CW`; the registry is the module-local `wins`, keyed by window. `CW.get(win)` finds
+  one, `CW.ensure(win)` makes one or resets it when the window shows another buffer (snacks' `State.get`),
+  `CW.all()` lists them, `CW.of_float(float)` finds the one a float belongs to, `CW.sweep()` closes those whose
+  window is gone, and `:close()` closes its floats, clears its extmarks, gives back its namespace and leaves the
+  registry.
+- `parley.ThreadBuf` (`lua/parley/view/thread_buf.lua`) is one thread's buffer: the extmark where the reply
+  starts, who wrote each line, and the reply when it last matched the thread's. The class table is `TB`, private
+  to the module; the registry is keyed by `dir .. "/" .. id` and by buffer. The module's interface (`ensure`,
+  `thread_of`, `sync`, `wipe`, ...) works on threads and buffers, and its autocommand handlers call the object's
+  methods.
+- `threads`, `pane`, `store`, `watch`, `carry` and `format` are modules, each one store or service for the whole
+  of Neovim.
+
+Who may change what:
+
+- **Reads are free; writes go through the methods.** Any module may read a `CodeWin`'s fields; only `code_win.lua`
+  writes them. Other modules change an object through its methods (`code_win:configure(id, float, cfg)`,
+  `code_win:set_textoff(n)`).
+- **Plain records are writable by their users.** A thread is a plain record that `threads` owns, not a class
+  instance, and its users set its fields: `actions` and `threads` write `thread.rt.collapsed`. folke does the same
+  with records (flash's `lua/flash/labeler.lua` sets `m.label = label` on a match, which-key's
+  `lua/which-key/view.lua` sets `state.filter.expand = true`).
+
+Per-window namespaces have no folke pattern: folke's plugins use one namespace per plugin or feature, shown in
+every window. A `CodeWin` needs extmarks shown in its own window only, so one buffer in two windows of different
+widths can reserve different rows. `Workarounds.take_namespace(win)` takes one from a free list (or makes
+`parley_win_<n>`) and binds it to the window with `nvim__ns_set`; `Workarounds.give_namespace(ns)` puts it back
+from `CodeWin:close()`, as Neovim cannot free a namespace. It lives in `workarounds.lua` because scoping extmarks
+to a window works around a Neovim gap.
+
+Checklist:
+- [ ] Several live things of one kind, each with its own resources and lifetime: a class with a registry, find or
+  make functions, methods, and a `close` that frees everything and leaves the registry.
+- [ ] One store for all of Neovim: a module with local tables.
+- [ ] Fields of a class instance are written only in its own file; other modules call its methods.
+- [ ] Each piece of state has one owner.
+
+## Parley's rulings
+
+Where parley departs from folke on purpose. Each is also stated where it applies; these win over what folke does.
+
+- **4-space indent, 120 columns** (section 11), where folke uses 2 spaces.
+- **`setup` re-creates each module's group with `clear = true` on every call**, with no run-once guard (section 8).
+  folke's `enable()` functions and sidekick's `nes` `setup()` return early when already done.
+- **Listener lists, not `User` events,** between parley's own modules (section 8), until a user needs an event.
+- **One workarounds module.** Every workaround for a Neovim gap is in `lua/parley/view/workarounds.lua` and nowhere
+  else, guarded by `tests/unit/config_test.lua`. folke names the module `hacks.lua` and has no test that keeps
+  hacks out of other modules.
+- **Nothing but namespaces is created at require time.** sidekick creates its augroup when `config.lua` is
+  required; parley creates groups only in `setup`.
+- **The `parley: ` prefix** on messages, besides the title (section 9).
+- **The version check notifies and returns**, without `error()` (section 2).
+- **Hand-made timers per key** for saving each thread and watching each checkout, where folke's `Util.debounce`
+  keeps one timer per function ("Where to look").
+- **parley's own test runner** (section 12).
+
 ## Review checklist
 
+- [ ] Each structural choice names the folke pattern it follows ("Where to look"), or says folke has none.
 - [ ] Module does one thing; name says what.
-- [ ] Requires sorted at the top; heavy or cyclic ones inside functions.
-- [ ] Options read from `config`, never captured at require time.
-- [ ] Nothing changes Neovim state at require time (no autocommands, maps, commands).
-- [ ] Autocommands in a group created with `clear = true`.
+- [ ] Requires sorted at the top, bound to PascalCase locals; heavy or cyclic ones inside functions.
+- [ ] Options read as `Config.x` when used, never captured at require time.
+- [ ] A new option has a default with a comment, and a rule in `check()`.
+- [ ] Nothing changes Neovim state at require time (no autocommands, maps, commands; namespaces only).
+- [ ] Autocommands in the module's own group, `parley.<module path>`, created with `clear = true` in `setup`.
+- [ ] Lazy self-setup guarded by `did_setup`; one-time subscriptions by `did_subscribe`.
+- [ ] Several live things with a lifetime: a class with a registry and `close`; one store: a module.
+- [ ] A class instance's fields written only in its own file; others call its methods.
 - [ ] Keys from `config.keys`, `false` skips, buffer-local, `desc` set, existing user maps respected.
 - [ ] Highlights `Parley<PascalCase>`, `default = true`, re-derived on `ColorScheme` when computed.
-- [ ] User-facing problems are notifications with a title; `error()` only for bugs.
+- [ ] User-facing problems are notifications through `lua/parley/util.lua`; `error()` only for bugs.
 - [ ] Data shapes declared once as `---@class parley.<Thing>`.
 - [ ] `stylua --check` clean.
-- [ ] Neovim API gaps handled only in the workarounds module.
+- [ ] Neovim API gaps handled only in `lua/parley/view/workarounds.lua`.
+- [ ] Any departure from folke is one of "Parley's rulings", or Jon has ruled on it and it is added there.
