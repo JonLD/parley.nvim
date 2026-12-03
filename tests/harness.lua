@@ -57,6 +57,23 @@ function H.read(path)
     return lines
 end
 
+--- Copies the repo's `claude/` folder into a new temporary folder outside the repo, as Claude Code copies a plugin
+--- into its cache at install, and returns the copy's path.
+---@return string
+function H.install_claude_plugin()
+    local to = H.tmpdir() .. "/parley"
+    local from = H.root .. "/claude"
+    vim.fn.mkdir(to, "p")
+    for name, type in vim.fs.dir(from, { depth = math.huge }) do
+        if type == "directory" then
+            vim.fn.mkdir(to .. "/" .. name, "p")
+        else
+            assert(vim.uv.fs_copyfile(from .. "/" .. name, to .. "/" .. name))
+        end
+    end
+    return to
+end
+
 function H.git(root, ...)
     local res = vim.system({ "git", "-C", root, ... }, { text = true }):wait()
     if res.code ~= 0 then

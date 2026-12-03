@@ -109,13 +109,14 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   the side that changed it, and Neovim's side wins when both did.
 - **The command-line tool.** No folke plugin ships one. `lua/parley/cli.lua` is a module of commands
   (`M.commands`, a name to function table, as lazydev's `cmd.lua` has for `:LazyDev`), writing through `Store.save`
-  as Neovim does. Its entry script, `claude/skills/parley/parley.lua`, sets up `package.path` and the runtimepath
-  before requiring it, as folke's `tests/minit.lua` does for `nvim -l`; it prints `parley: <message>` on stderr and
-  exits 1 where Neovim would notify.
+  as Neovim does. Its entry script, `claude/skills/parley/parley.lua`, finds parley.nvim's Lua code (its own
+  checkout, `$PARLEY_NVIM`, the Neovim at `$NVIM`, lazy.nvim's folder) and sets up `package.path` and the
+  runtimepath before requiring it, as folke's `tests/minit.lua` does for `nvim -l`; it prints `parley: <message>`
+  on stderr and exits 1 where Neovim would notify.
 - **The Claude Code plugin.** sidekick drives agents through terminals and has no hooks or skills. `claude/` is a
   Claude Code plugin (`.claude-plugin/plugin.json`, the `parley` skill, a `Stop` hook running the tool's `stop`),
-  and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace, so it is installed from
-  the checkout in place.
+  and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace. Claude Code copies the
+  plugin into its cache at install, so the entry script finds parley's code from outside the checkout.
 
 ## 1. Repository layout
 

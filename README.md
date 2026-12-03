@@ -178,7 +178,21 @@ write threads, and a `Stop` hook. To install it, in Claude Code:
 /plugin install parley@parley
 ```
 
-The plugin runs from that folder as it is, so it always matches the checkout's parley.
+At install, Claude Code copies the plugin (the skill and the hook) into its plugin cache, so they run from there
+and not from your checkout. The tool still runs parley.nvim's own Lua code, so the editor and the tool agree. It
+takes that code from the first of these that holds it:
+
+1. the parley.nvim checkout the tool sits in, when it is run from one;
+2. `$PARLEY_NVIM`, a parley.nvim folder;
+3. the parley loaded in the Neovim that `$NVIM` names, which is the Neovim whose terminal Claude runs in;
+4. lazy.nvim's install folder, `stdpath("data")/lazy/parley.nvim`.
+
+Set `$PARLEY_NVIM` when neither Neovim nor lazy.nvim's folder can supply it. Without any of them, the tool says so
+and the `Stop` hook does nothing.
+
+After the skill or the hook changes, refresh Claude's copy with `/plugin marketplace update parley` in Claude Code,
+then update the plugin (`claude plugin update parley@parley` in a shell). A cached copy is replaced only when the
+plugin's `version` in `claude/.claude-plugin/plugin.json` changes.
 
 Start Claude in Neovim with claudecode.nvim (`:ClaudeCode`), then send it threads. `:Parley send` sends the AI thread
 under the cursor, waiting or not; `:Parley send all` sends every AI thread of the current buffer's thread folder that

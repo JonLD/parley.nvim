@@ -1,18 +1,67 @@
 -- parley's command-line tool: nvim -l parley.lua <command> [args] [--dir <base folder>]
--- It runs the modules of the checkout it sits in, found by walking up from this file.
+-- It runs parley.nvim's Lua code from the first of these folders that holds it: the checkout this file sits in;
+-- $PARLEY_NVIM; the parley that the Neovim named by $NVIM runs; lazy.nvim's default install folder. Claude Code runs
+-- this file from its plugin cache, outside any checkout, so the later ones are how an installed plugin finds parley.
 
-local source = debug.getinfo(1, "S").source:sub(2)
-local here = vim.fs.normalize(assert(vim.uv.fs_realpath(source)))
+local function has_parley(dir)
+    return dir ~= nil and vim.uv.fs_stat(vim.fs.joinpath(dir, "lua", "parley", "cli.lua")) ~= nil
+end
+
+--- Each returns a folder that may hold parley.nvim, or nil.
+local finders = {
+    function()
+        local source = debug.getinfo(1, "S").source:sub(2)
+        local here = vim.uv.fs_realpath(source)
+        for dir in vim.fs.parents(vim.fs.normalize(here or source)) do
+            if has_parley(dir) then
+                return dir
+            end
+        end
+    end,
+    function()
+        local dir = vim.env.PARLEY_NVIM
+        return dir ~= "" and dir or nil
+    end,
+    function()
+        local addr = vim.env.NVIM
+        if not addr or addr == "" then
+            return nil
+        end
+        local ok, chan = pcall(vim.fn.sockconnect, "pipe", addr, { rpc = true })
+        if not ok or chan <= 0 then
+            return nil
+        end
+        local found, files = pcall(vim.rpcrequest, chan, "nvim_get_runtime_file", "lua/parley/cli.lua", false)
+        pcall(vim.fn.chanclose, chan)
+        if found and type(files) == "table" and type(files[1]) == "string" then
+            -- lua/parley/cli.lua, three names up to the folder that holds lua/
+            return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(files[1]))))
+        end
+    end,
+    function()
+        return vim.fs.joinpath(vim.fn.stdpath("data"), "lazy", "parley.nvim")
+    end,
+}
 
 local root
-for dir in vim.fs.parents(here) do
-    if vim.uv.fs_stat(vim.fs.joinpath(dir, "lua", "parley", "cli.lua")) then
-        root = dir
+for _, find in ipairs(finders) do
+    local dir = find()
+    if has_parley(dir) then
+        root = vim.fs.normalize(dir)
         break
     end
 end
 if not root then
-    io.stderr:write("parley: could not find the parley.nvim checkout above " .. here .. "\n")
+    -- The command is the first argument that is not --dir or its folder.
+    local i = 1
+    while arg[i] == "--dir" do
+        i = i + 2
+    end
+    -- The Stop hook runs wherever Claude does; without parley there is nothing for it to do.
+    if arg[i] == "stop" then
+        os.exit(0)
+    end
+    io.stderr:write("parley: could not find parley.nvim; set $PARLEY_NVIM to its folder\n")
     os.exit(1)
 end
 

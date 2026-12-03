@@ -11,7 +11,51 @@ local function exists(rel)
     return vim.uv.fs_stat(H.root .. "/" .. rel) ~= nil
 end
 
+--- Runs `parley.lua` from a copy of `claude/` outside the repo, as Claude Code's plugin cache holds it, with
+--- environment variables `env`.
+---@return vim.SystemCompleted
+local function installed_tool(cwd, env, ...)
+    local plugin = H.install_claude_plugin()
+    local cmd = { vim.v.progpath, "--clean", "-l", plugin .. "/skills/parley/parley.lua", ... }
+    return vim.system(cmd, { cwd = cwd, text = true, env = env }):wait()
+end
+
+--- Environment in which nothing points the installed tool at parley: no $PARLEY_NVIM, no $NVIM, and a data folder
+--- with no lazy.nvim plugins in it.
+local function nowhere()
+    local data = H.tmpdir()
+    return { PARLEY_NVIM = "", NVIM = "", XDG_DATA_HOME = data, LOCALAPPDATA = data }
+end
+
 return {
+    {
+        "the installed tool finds parley through PARLEY_NVIM",
+        function()
+            local p = H.project({ ["a.lua"] = { "one", "two" } })
+            local thread = H.seed(p, { path = "a.lua", first = 1, comments = { { "You", "why?" } } })
+            local env = { PARLEY_NVIM = H.root, NVIM = "" }
+            local res = installed_tool(p.root, env, "list", "--dir", p.base)
+            H.eq({ res.code, res.stderr }, { 0, "" })
+            H.has(res.stdout, thread.id)
+        end,
+    },
+    {
+        "the installed tool says where to point it",
+        function()
+            local res = installed_tool(H.tmpdir(), nowhere(), "list")
+            H.eq(
+                { res.code, res.stderr },
+                { 1, "parley: could not find parley.nvim; set $PARLEY_NVIM to its folder\n" }
+            )
+        end,
+    },
+    {
+        "the installed hook stays quiet without parley",
+        function()
+            local res = installed_tool(H.tmpdir(), nowhere(), "stop")
+            H.eq({ res.code, res.stdout, res.stderr }, { 0, "", "" })
+        end,
+    },
     {
         "the marketplace, plugin and hooks files are valid JSON",
         function()

@@ -255,4 +255,23 @@ return {
             H.ok(not with_claude(child), "the header still says with Claude: " .. header(child))
         end,
     },
+    {
+        "the installed tool finds parley through the Neovim it runs in",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            H.seed(p, { path = "a.lua", first = 5, comments = { { "You", "is this right?" } } })
+            local child = start(p)
+            send_line(child, 5)
+            H.ok(with_claude(child), "the header does not say with Claude: " .. header(child))
+            local tool = H.install_claude_plugin() .. "/skills/parley/parley.lua"
+            local cmd = { vim.v.progpath, "--clean", "-l", tool, "stop" }
+            -- A data folder without lazy.nvim's parley, so only the Neovim at $NVIM can supply it.
+            local data = H.tmpdir()
+            local env = { NVIM = child.addr, PARLEY_NVIM = "", XDG_DATA_HOME = data, LOCALAPPDATA = data }
+            local res = vim.system(cmd, { cwd = p.root, text = true, env = env }):wait()
+            H.eq({ res.code, res.stdout, res.stderr }, { 0, "", "" })
+            child:settle()
+            H.ok(not with_claude(child), "the header still says with Claude: " .. header(child))
+        end,
+    },
 }
