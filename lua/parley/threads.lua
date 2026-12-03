@@ -475,10 +475,11 @@ function M.flush()
     end
 end
 
---- Forgets loaded folders and panes, then attaches every attached buffer again.
+--- Forgets loaded folders, panes and checkouts, then attaches every attached buffer again.
 function M.reload()
     M.flush()
     folders = {}
+    store.forget()
     pane.forget_all()
     local bufs = vim.tbl_keys(attached)
     table.sort(bufs)

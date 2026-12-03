@@ -86,8 +86,16 @@ end
 ---@field branch string the current branch, or "@detached"
 ---@field dir string the thread folder
 
----@return parley.Repo|nil, string|nil err
-function M.locate(start_dir)
+-- folder -> { root, toplevel, gitdir } of the checkout it is in. Which checkout a folder is in does not change with
+-- the branch, so git is asked once per folder; `forget` asks again.
+local repos = {}
+
+---@return { root: string, toplevel: string, gitdir: string }|nil, string|nil err
+local function find_repo(start_dir)
+    local hit = repos[start_dir]
+    if hit then
+        return hit
+    end
     local out, err, ran = git(
         start_dir,
         "rev-parse",
@@ -120,15 +128,41 @@ function M.locate(start_dir)
             root = common
         end
     end
-    local branch_out = git(start_dir, "branch", "--show-current")
-    local branch = vim.trim(branch_out or "")
-    if branch == "" then
-        branch = "@detached"
+    repos[start_dir] = { root = root, toplevel = toplevel, gitdir = gitdir }
+    return repos[start_dir]
+end
+
+--- The branch checked out in `gitdir`, or "@detached". It is read from the HEAD file, so a checkout is seen at once
+--- and no git runs; only a HEAD kept elsewhere, as by the reftable format, is asked of git.
+local function branch_of(gitdir, start_dir)
+    local head = read_file(vim.fs.joinpath(gitdir, "HEAD"))
+    if head and not head:match("^ref: ") then
+        return "@detached"
     end
+    local ref = head and head:match("^ref: refs/heads/(.-)%s*$")
+    if ref and ref ~= ".invalid" then
+        return ref
+    end
+    local branch = vim.trim(git(start_dir, "branch", "--show-current") or "")
+    return branch ~= "" and branch or "@detached"
+end
+
+--- Forgets which checkout each folder is in.
+function M.forget()
+    repos = {}
+end
+
+---@return parley.Repo|nil, string|nil err
+function M.locate(start_dir)
+    local repo, err = find_repo(start_dir)
+    if not repo then
+        return nil, err
+    end
+    local branch = branch_of(repo.gitdir, start_dir)
     local info = {
-        root = root,
-        toplevel = toplevel,
-        gitdir = gitdir,
+        root = repo.root,
+        toplevel = repo.toplevel,
+        gitdir = repo.gitdir,
         branch = branch,
     }
     local repo_slug, branch_slug = M.slug(info.root), M.slug(branch)

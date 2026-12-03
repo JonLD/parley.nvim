@@ -191,6 +191,44 @@ return {
         end,
     },
     {
+        "git runs once for the files of one folder, and not at all for a branch change",
+        function()
+            local files = {}
+            for i = 1, 4 do
+                files["f" .. i .. ".lua"] = LINES
+            end
+            local p = H.project(files)
+            local child = H.child()
+            -- Only parley's runs count: under a full config other plugins run git too.
+            child:lua([[
+                _G.git_runs = 0
+                local system = vim.system
+                vim.system = function(cmd, ...)
+                    if cmd[1] == "git" and debug.traceback():find("parley[/\\]store%.lua") then
+                        _G.git_runs = _G.git_runs + 1
+                    end
+                    return system(cmd, ...)
+                end
+            ]])
+            child:lua([[require("parley").setup({ dir = ..., save_delay_ms = 20 })]], p.base)
+            for i = 1, 4 do
+                child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/f" .. i .. ".lua"))
+            end
+            child:settle()
+            H.eq(child:lua([[return _G.git_runs]]), 1)
+            H.git(p.root, "switch", "-q", "-c", "other")
+            child:settle(600)
+            H.eq(child:lua([[return _G.git_runs]]), 1)
+            H.eq(
+                child:lua([[
+                    local pane = require("parley.pane")
+                    return { pane.of(0).branch, pane.of(vim.fn.bufnr("f1.lua")).branch }
+                ]]),
+                { "other", "other" }
+            )
+        end,
+    },
+    {
         "get finds the live thread by folder and id, and nothing once it is deleted",
         function()
             local p = H.project({ ["a.lua"] = LINES })
