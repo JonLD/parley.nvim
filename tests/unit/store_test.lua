@@ -173,6 +173,18 @@ return {
         end,
     },
     {
+        "new ids leave math.random's sequence alone",
+        function()
+            math.randomseed(42)
+            local expected = { math.random(), math.random() }
+            math.randomseed(42)
+            local got = { math.random() }
+            store.new_id()
+            got[2] = math.random()
+            H.eq(got, expected)
+        end,
+    },
+    {
         "seed writes a thread the store can load",
         function()
             local p = H.project({ ["a.lua"] = { "one", "two", "three" } })

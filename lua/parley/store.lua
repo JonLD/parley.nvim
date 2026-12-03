@@ -211,7 +211,6 @@ function M.gc_snapshots(dir, threads)
 end
 
 local last = nil ---@type { time: integer, hex: integer, id: string }|nil
-local seeded = false
 
 local function make_id(time, hex)
     return { time = time, hex = hex, id = os.date("!%Y%m%dT%H%M%SZ", time) .. "-" .. ("%04x"):format(hex) }
@@ -220,11 +219,8 @@ end
 --- Each id sorts after the one before it in this Neovim: when a fresh id would not, the previous id's hex plus
 --- one is used, moving on to the next second when the hex is already "ffff".
 function M.new_id()
-    if not seeded then
-        math.randomseed(vim.uv.hrtime() % 0x7fffffff)
-        seeded = true
-    end
-    local next_id = make_id(os.time(), math.random(0, 0xffff))
+    local bytes = assert(vim.uv.random(2))
+    local next_id = make_id(os.time(), bytes:byte(1) * 0x100 + bytes:byte(2))
     if last and next_id.id <= last.id then
         if last.hex < 0xffff then
             next_id = make_id(last.time, last.hex + 1)
