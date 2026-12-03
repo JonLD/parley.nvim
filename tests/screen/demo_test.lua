@@ -1,0 +1,49 @@
+local H = require("tests.harness")
+
+local function numbered(n)
+    local out = {}
+    for i = 1, n do
+        out[i] = "line " .. i
+    end
+    return out
+end
+
+local function summary(child)
+    return child:lua([[
+        local T = require("parley.threads")
+        local out = {}
+        for _, t in ipairs(T.for_buf(0)) do
+            local first, last = T.range(0, t)
+            table.insert(out, { t.kind, first, last, #t.comments, t.reply ~= nil, t.resolved })
+        end
+        return out
+    ]])
+end
+
+return {
+    {
+        "the demo adds its four threads once",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local child = H.child()
+            child:lua([[require("parley").setup({ dir = ..., save_delay_ms = 20 })]], p.base)
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:keys("10G")
+            child:settle()
+            local demo = vim.fn.fnameescape(H.root .. "/tests/demo.lua")
+            child:cmd("luafile " .. demo)
+            child:settle()
+            local expected = {
+                { "ai", 10, 10, 3, true, false },
+                { "gl", 10, 10, 0, true, false },
+                { "ai", 15, 15, 2, false, true },
+                { "gl", 19, 22, 3, false, false },
+            }
+            H.eq(summary(child), expected)
+            child:cmd("luafile " .. demo)
+            child:settle()
+            H.eq(summary(child), expected)
+            H.ok(child:row("╭─ AI you and Claude") ~= nil)
+        end,
+    },
+}
