@@ -1,0 +1,205 @@
+local H = require("tests.harness")
+local store = require("parley.store")
+
+local DIFFVIEW = vim.env.PARLEY_TEST_DIFFVIEW or (vim.fn.stdpath("data") .. "/lazy/diffview.nvim")
+local have = vim.fn.isdirectory(DIFFVIEW) == 1
+
+local function numbered(n)
+    local out = {}
+    for i = 1, n do
+        out[i] = "line " .. i
+    end
+    return out
+end
+local TWO = { { "Claude", "first" }, { "You", "second" } }
+
+-- A repo with two commits of a.lua and one uncommitted change on top.
+local function project()
+    local p = H.project({ ["a.lua"] = numbered(40) })
+    local second = numbered(40)
+    second[20] = "line 20 in the second commit"
+    H.write(p.root .. "/a.lua", second)
+    H.git(
+        p.root,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-am",
+        "second"
+    )
+    local working = vim.deepcopy(second)
+    working[30] = "line 30 in the working tree"
+    H.write(p.root .. "/a.lua", working)
+    return p
+end
+local function open(p, args)
+    local child = H.child({ columns = 160 })
+    child:lua(
+        [[
+            local diffview, opts = ...
+            vim.opt.rtp:prepend(diffview)
+            -- The runtime path is set after startup, so diffview's plugin file, which makes its commands, is
+            -- sourced here.
+            vim.cmd("runtime plugin/diffview.lua")
+            require("diffview").setup({ use_icons = false })
+            require("parley").setup(opts)
+        ]],
+        DIFFVIEW,
+        { dir = p.base, save_delay_ms = 20 }
+    )
+    H.map_action_keys(child)
+    child:cmd("cd " .. vim.fn.fnameescape(p.root))
+    child:cmd("DiffviewOpen " .. (args or ""))
+    child:settle(1500)
+    return child
+end
+-- { old = bufnr, new = bufnr } for the two diff panes of the current tab.
+local function panes(child)
+    return child:lua([[
+        local out = {}
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+            local buf = vim.api.nvim_win_get_buf(win)
+            local pane = vim.wo[win].diff and require("parley.pane").of(buf)
+            if pane and pane.path == "a.lua" then
+                out[pane.side] = buf
+            end
+        end
+        return out
+    ]])
+end
+local function focus(child, buf)
+    child:lua(
+        [[
+            for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+                if vim.api.nvim_win_get_buf(win) == ... then
+                    vim.api.nvim_set_current_win(win)
+                end
+            end
+        ]],
+        buf
+    )
+end
+local function count(child, text)
+    local n = 0
+    for _, row in ipairs(child:screen()) do
+        local _, c = row:gsub(vim.pesc(text), "")
+        n = n + c
+    end
+    return n
+end
+local function saved(p)
+    require("parley.config").setup({ dir = p.base })
+    return store.load(store.locate(p.root).dir)
+end
+
+local tests = {
+    {
+        "both panes of a working-tree diff are known",
+        function()
+            local child = open(project())
+            local got = panes(child)
+            H.ok(got.old and got.new and got.old ~= got.new)
+            H.eq(child:lua([[return vim.bo[...].buftype]], got.new), "")
+        end,
+    },
+    {
+        "a new-side thread shows once, in the right pane, and the left stays aligned",
+        function()
+            local p = project()
+            H.seed(p, { path = "a.lua", first = 28, comments = TWO })
+            local child = open(p)
+            H.eq(count(child, "╭─ AI you and Claude"), 1)
+            local row = child:row("line 29")
+            local _, both = child:screen()[row]:gsub("line 29%f[%D]", "")
+            H.eq(both, 2)
+        end,
+    },
+    {
+        "a thread made in the left pane is an old-side thread and shows only there",
+        function()
+            local p = project()
+            local child = open(p)
+            focus(child, panes(child).old)
+            child:keys("28G<leader>inold side<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.side, t.path, t.first }, { "old", "a.lua", 28 })
+            H.eq(count(child, "You (draft)  old side"), 1)
+            child:cmd("DiffviewClose")
+            child:cmd("edit a.lua")
+            child:settle()
+            H.eq(count(child, "old side"), 0)
+        end,
+    },
+    {
+        "a new-side thread shows in a commit pane, carried to that commit's text",
+        function()
+            local p = project()
+            H.seed(p, { path = "a.lua", first = 22, comments = TWO })
+            local child = open(p, "HEAD~1..HEAD")
+            H.eq(count(child, "╭─ AI you and Claude"), 1)
+            local got = panes(child)
+            H.ok(child:lua([[return vim.bo[...].buftype]], got.new) ~= "")
+        end,
+    },
+    {
+        "a commit pane never saves where it carried a thread, nor its text as the thread's base",
+        function()
+            local p = project()
+            -- Made against text with three lines after line 23 that no commit has.
+            local text = numbered(40)
+            table.insert(text, 24, "extra 3")
+            table.insert(text, 24, "extra 2")
+            table.insert(text, 24, "extra 1")
+            local seeded = H.seed(p, { path = "a.lua", first = 24, last = 26, comments = TWO, text = text })
+            local child = open(p, "HEAD~1..HEAD")
+            local buf = panes(child).new
+            focus(child, buf)
+            local first = child:lua(
+                [[
+                    local threads = require("parley.threads")
+                    local thread = threads.for_buf(...)[1]
+                    local first = threads.range(..., thread)
+                    vim.api.nvim_win_set_cursor(0, { first, 0 })
+                    require("parley").resolve()
+                    vim.api.nvim_exec_autocmds("BufWritePost", { buffer = ... })
+                    threads.flush()
+                    return first
+                ]],
+                buf
+            )
+            H.eq(first, 23)
+            child:settle()
+            local t = saved(p)[1]
+            H.eq(
+                { t.resolved, t.first, t.last, t.outdated, t.base.snapshot },
+                { true, 24, 26, false, seeded.base.snapshot }
+            )
+        end,
+    },
+    {
+        "closing diffview leaves the file's threads in place",
+        function()
+            local p = project()
+            H.seed(p, { path = "a.lua", first = 5, comments = TWO })
+            local child = open(p)
+            child:cmd("DiffviewClose")
+            -- The buffer keeps the cursor diffview left on the change at line 30.
+            child:cmd("edit a.lua")
+            child:cmd("normal! gg")
+            child:settle()
+            H.eq(count(child, "╭─ AI you and Claude"), 1)
+        end,
+    },
+}
+if not have then
+    for _, t in ipairs(tests) do
+        t[1], t[2] = t[1] .. " (skipped: no diffview)", function() end
+    end
+end
+return tests

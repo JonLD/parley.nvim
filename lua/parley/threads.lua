@@ -351,10 +351,11 @@ local function collect(dir)
     store.gc_snapshots(dir, keep)
 end
 
---- Call after `buf` was written: every attached thread is carried to the written text and saved against it.
+--- Call after `buf` was written: every attached thread is carried to the written text and saved against it. Only a
+--- file buffer is rebased: the text of any other, such as a revision diffview shows, is not the file's.
 function M.rebase(buf)
     buf = bufnr(buf)
-    if not valid_attached(buf) then
+    if not valid_attached(buf) or vim.bo[buf].buftype ~= "" then
         return
     end
     local info = pane.of(buf)
