@@ -154,16 +154,30 @@ end
 
 local DESC = "parley: highlights"
 
---- Defines the groups, and again whenever the colourscheme changes.
+--- Defines the groups, and again whenever the colourscheme changes. Under the default colourscheme a change of
+--- 'background', such as the one Neovim makes once the terminal reports its colour, changes the colours without a
+--- ColorScheme event. Called during startup, it defines them once more when startup is over, as neither event fires
+--- for a 'background' set before VimEnter or a colourscheme loaded by a VimEnter autocommand that is not nested.
 function M.setup()
     define()
     local group = api.nvim_create_augroup("Parley", { clear = false })
-    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group, event = "ColorScheme" })) do
+    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
         if autocmd.desc == DESC then
             api.nvim_del_autocmd(autocmd.id)
         end
     end
     api.nvim_create_autocmd("ColorScheme", { group = group, desc = DESC, callback = define })
+    api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", desc = DESC, callback = define })
+    if vim.v.vim_did_enter == 0 then
+        api.nvim_create_autocmd("VimEnter", {
+            group = group,
+            desc = DESC,
+            once = true,
+            callback = function()
+                vim.schedule(define)
+            end,
+        })
+    end
 end
 
 return M

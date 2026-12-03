@@ -271,6 +271,49 @@ return {
         end,
     },
     {
+        "the groups follow a change of background under the default colourscheme",
+        function()
+            local child = H.child()
+            local bgs = child:lua([[
+                require("parley.view.highlights").setup()
+                vim.o.background = vim.o.background == "dark" and "light" or "dark"
+                return {
+                    vim.api.nvim_get_hl(0, { name = "Normal" }).bg,
+                    vim.api.nvim_get_hl(0, { name = "ParleyBody" }).bg,
+                }
+            ]])
+            H.eq(bgs[2], bgs[1])
+        end,
+    },
+    {
+        "groups set up during startup follow a background set later in startup",
+        function()
+            local init = H.tmpdir() .. "/init.lua"
+            H.write(init, {
+                ("vim.opt.rtp:prepend(%q)"):format(H.root),
+                "vim.o.termguicolors = true",
+                'require("parley.view.highlights").setup()',
+                'vim.o.background = vim.o.background == "dark" and "light" or "dark"',
+            })
+            local probe = [[
+                vim.defer_fn(function()
+                    local function bg(name) return vim.api.nvim_get_hl(0, { name = name }).bg end
+                    io.stdout:write(tostring(bg("ParleyBody") == bg("Normal")))
+                    vim.cmd("qa!")
+                end, 100)
+            ]]
+            local res = vim.system({
+                vim.v.progpath,
+                "--clean",
+                "--headless",
+                "-u",
+                init,
+                "+lua " .. probe:gsub("\n", " "),
+            }, { text = true }):wait(10000)
+            H.eq(res.stdout, "true")
+        end,
+    },
+    {
         "the groups follow a colourscheme that does not clear, and keep the ones it sets",
         function()
             local rtp = H.tmpdir()
