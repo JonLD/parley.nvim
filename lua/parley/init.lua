@@ -2,78 +2,12 @@ local M = {}
 
 local DESC = "parley: buffers"
 
--- gitdir -> fs_event handle watching it for a change of HEAD
-local watchers = {}
-local reload_timer
-local subscribed = false
-
-local function reload_soon()
-    reload_timer = reload_timer or assert(vim.uv.new_timer())
-    reload_timer:stop()
-    reload_timer:start(
-        100,
-        0,
-        vim.schedule_wrap(function()
-            require("parley.threads").reload()
-        end)
-    )
-end
-
--- Git replaces HEAD by renaming a new file over it, so the folder is watched rather than the file.
-local function watch(gitdir)
-    if watchers[gitdir] then
-        return
-    end
-    local handle = vim.uv.new_fs_event()
-    if not handle then
-        return
-    end
-    local ok = handle:start(gitdir, {}, function(err, filename)
-        if not err and filename == "HEAD" then
-            reload_soon()
-        end
-    end)
-    if ok then
-        watchers[gitdir] = handle
-    else
-        handle:close()
-    end
-end
-
-local function unwatch_all()
-    for _, handle in pairs(watchers) do
-        handle:stop()
-        handle:close()
-    end
-    watchers = {}
-    if reload_timer then
-        reload_timer:stop()
-        reload_timer:close()
-        reload_timer = nil
-    end
-end
-
--- Watches the git folder of every buffer that gets threads placed, so a change of branch reloads them.
-local function watch_heads()
-    if subscribed then
-        return
-    end
-    subscribed = true
-    require("parley.threads").on_change(function(event, _, buf)
-        if event ~= "placed" or not buf then
-            return
-        end
-        local info = require("parley.pane").of(buf)
-        if info then
-            watch(info.gitdir)
-        end
-    end)
-end
-
 -- The autocommands that attach code buffers and keep their threads saved, replacing any made before.
 local function autocommands()
     local api = vim.api
+    local pane = require("parley.pane")
     local threads = require("parley.threads")
+    local watch = require("parley.watch")
     local group = api.nvim_create_augroup("Parley", { clear = false })
     for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
         if autocmd.desc == DESC then
@@ -84,6 +18,8 @@ local function autocommands()
         api.nvim_create_autocmd(event, { group = group, desc = DESC, callback = callback })
     end
     on("BufReadPost", function(ev)
+        -- The checkout may have moved to another branch since the buffer's pane was last resolved.
+        pane.forget(ev.buf)
         threads.attach(ev.buf)
     end)
     on("BufWinEnter", function(ev)
@@ -96,10 +32,11 @@ local function autocommands()
     end)
     on("BufWipeout", function(ev)
         threads.detach(ev.buf)
-        require("parley.pane").forget(ev.buf)
+        pane.forget(ev.buf)
+        watch.release(ev.buf)
     end)
     on("VimLeavePre", function()
-        unwatch_all()
+        watch.stop_all()
         threads.flush()
     end)
 end
@@ -119,7 +56,7 @@ function M.setup(opts)
     config.setup(opts)
     require("parley.view").setup()
     autocommands()
-    watch_heads()
+    require("parley.watch").setup()
     require("parley.keys").setup()
     if config.options.dir ~= dir then
         threads.reload()

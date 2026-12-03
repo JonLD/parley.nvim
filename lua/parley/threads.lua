@@ -47,6 +47,7 @@ local function load(dir)
     local list, problems = store.load(dir)
     folder = { threads = {}, problems = #problems > 0 }
     for _, thread in ipairs(list) do
+        thread.rt.saved_outdated = thread.outdated
         folder.threads[thread.id] = thread
     end
     for _, problem in ipairs(problems) do
@@ -95,7 +96,9 @@ end
 
 local function save(thread)
     cancel(thread)
-    store.save(thread.rt.dir, thread, quote(thread))
+    local copy = vim.tbl_extend("force", {}, thread)
+    copy.outdated = thread.rt.saved_outdated or false
+    store.save(thread.rt.dir, copy, quote(thread))
 end
 
 local function save_later(thread)
@@ -146,7 +149,9 @@ local function set_marks(buf, thread, first, last)
     attached[buf][thread.id] = marks
 end
 
---- Puts `thread` where its lines are now in `buf`, from its snapshot and `text`.
+--- Puts `thread` where its lines are now in `buf`, from its snapshot and `text`. The text may be unsaved, or the
+--- file of another branch for a moment during a checkout, so what carrying finds is only shown; `rebase` saves it.
+--- A missing snapshot is saved, as it does not depend on the text.
 local function place(buf, thread, text)
     local snapshot = store.get_snapshot(thread.rt.dir, thread.base.snapshot)
     local first, last, outdated
@@ -156,12 +161,13 @@ local function place(buf, thread, text)
         outdated = carried.outdated and "lines removed" or false
     else
         first, last, outdated = thread.first, thread.last, "position unsure"
+        if not thread.rt.saved_outdated then
+            thread.rt.saved_outdated = outdated
+            save(thread)
+        end
     end
     set_marks(buf, thread, first, last)
-    if outdated and not thread.outdated then
-        thread.outdated = outdated
-        save(thread)
-    end
+    thread.outdated = thread.rt.saved_outdated or outdated
 end
 
 local function valid_attached(buf)
@@ -278,7 +284,7 @@ function M.create(buf, kind, first, last)
         outdated = false,
         comments = {},
         reply = { "" },
-        rt = { dir = info.dir, collapsed = false },
+        rt = { dir = info.dir, collapsed = false, saved_outdated = false },
     }
     save(thread)
     folder.threads[thread.id] = thread
@@ -356,7 +362,6 @@ function M.rebase(buf)
         return
     end
     local text = buf_text(buf)
-    local sha = store.put_snapshot(info.dir, text)
     for _, thread in ipairs(M.for_buf(buf)) do
         local snapshot = store.get_snapshot(thread.rt.dir, thread.base.snapshot)
         local first, last, outdated
@@ -369,8 +374,9 @@ function M.rebase(buf)
             outdated = "position unsure"
         end
         thread.first, thread.last = first, last
-        thread.base = { snapshot = sha }
-        thread.outdated = thread.outdated or outdated
+        thread.base = { snapshot = store.put_snapshot(thread.rt.dir, text) }
+        thread.rt.saved_outdated = thread.rt.saved_outdated or outdated
+        thread.outdated = thread.rt.saved_outdated
         save(thread)
         set_marks(buf, thread, first, last)
     end
@@ -396,6 +402,29 @@ function M.reload()
     for _, buf in ipairs(bufs) do
         if vim.api.nvim_buf_is_valid(buf) and not M.attach(buf) then
             vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+        end
+    end
+end
+
+--- Call after the HEAD of the checkout with git folder `gitdir` changed. Each attached buffer of that checkout whose
+--- thread folder changed with it is read again from disk when it has no unsaved changes (as `:checktime` does, so
+--- 'autoread' applies), then attached to the threads of its new folder. Other buffers are left as they are.
+function M.head_changed(gitdir)
+    local bufs = vim.tbl_keys(attached)
+    table.sort(bufs)
+    for _, buf in ipairs(bufs) do
+        local old = valid_attached(buf) and pane.of(buf)
+        if old and old.gitdir == gitdir then
+            pane.forget(buf)
+            local new = pane.of(buf)
+            if not new or new.dir ~= old.dir then
+                if not vim.bo[buf].modified then
+                    vim.cmd.checktime(buf)
+                end
+                if not M.attach(buf) then
+                    M.detach(buf)
+                end
+            end
         end
     end
 end

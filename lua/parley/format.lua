@@ -14,12 +14,17 @@ local M = {}
 ---@field last integer
 ---@field base { snapshot: string } sha256 of the text the lines refer to
 ---@field resolved boolean
----@field outdated string|false "lines removed", "position unsure" or false
+---@field outdated string|false "lines removed", "position unsure" or false; in a live thread, as shown
 ---@field title string|nil
 ---@field severity string|nil
 ---@field comments parley.Comment[]
 ---@field reply string[]|nil the unsent reply; nil when there is none
----@field rt { dir: string, collapsed: boolean } runtime state, never written to the file
+---@field rt parley.ThreadRuntime runtime state, never written to the file
+
+---@class parley.ThreadRuntime
+---@field dir string the thread folder
+---@field collapsed boolean
+---@field saved_outdated? string|false `outdated` as the file has it, which a live thread's `outdated` can go beyond
 
 local THREAD_ORDER =
     { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }

@@ -69,6 +69,60 @@ local function shown_range(child)
     ]])
 end
 
+-- Each branch has two lines of its own, with a thread on them, so carrying a thread onto the other branch's text
+-- finds its lines removed.
+local MAIN, OTHER = numbered(40), numbered(40)
+table.insert(MAIN, 10, "main a")
+table.insert(MAIN, 11, "main b")
+table.insert(OTHER, 21, "other a")
+table.insert(OTHER, 22, "other b")
+local function two_branches()
+    local p = H.project({ ["a.lua"] = MAIN })
+    local main_t = H.seed(p, { path = "a.lua", first = 10, last = 11, comments = TWO })
+    H.git(p.root, "switch", "-q", "-c", "other")
+    H.write(p.root .. "/a.lua", OTHER)
+    H.git(p.root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-am", "o")
+    local other_t = H.seed(p, { path = "a.lua", first = 21, last = 22, comments = TWO })
+    H.git(p.root, "switch", "-q", "main")
+    return p, main_t, other_t
+end
+local function on_disk(t)
+    for _, saved_t in ipairs(store.load(t.rt.dir)) do
+        if saved_t.id == t.id then
+            return saved_t
+        end
+    end
+end
+local function outdated_on_disk(...)
+    local out = {}
+    for _, t in ipairs({ ... }) do
+        table.insert(out, on_disk(t).outdated)
+    end
+    return out
+end
+local function header_says_current(child)
+    local _, last = unpack(child:lua([[
+        local T = require("parley.threads")
+        return { T.range(0, T.for_buf(0)[1]) }
+    ]]))
+    child:keys(last .. "Gzz")
+    child:settle()
+    local row = child:row("╭─ AI you and Claude")
+    H.ok(row ~= nil, "no thread header on screen")
+    H.eq(child:screen()[row]:find("lines removed", 1, true), nil, "header says lines removed")
+end
+local function switch(child, p, branch)
+    -- File systems that keep modification times in whole seconds need it to move for :checktime to notice.
+    vim.uv.sleep(1100)
+    H.git(p.root, "switch", "-q", branch)
+    child:settle(600)
+    child:cmd("checktime")
+    child:settle()
+end
+local function collapsed(child, t)
+    return child:lua([[return require("parley.threads").get(...).rt.collapsed]], t.rt.dir, t.id)
+end
+
 local tests = {}
 for _, r in ipairs(REWRITES) do
     table.insert(tests, {
@@ -199,6 +253,133 @@ vim.list_extend(tests, {
             H.eq(notes[1][2], vim.log.levels.WARN)
             H.eq(H.read(t.rt.dir .. "/broken.md"), { "not a thread" })
             H.ok(child:row("╭─ AI you and Claude") ~= nil)
+        end,
+    },
+    {
+        "a checkout seen before the buffer is read again shows the branch's threads on their lines",
+        function()
+            local p, main_t, other_t = two_branches()
+            local child = start(p)
+            edit(child, p)
+            H.eq(shown_range(child), { 10, 11, false })
+            switch(child, p, "other")
+            H.eq(shown_range(child), { 21, 22, false })
+            header_says_current(child)
+            H.eq(outdated_on_disk(main_t, other_t), { false, false })
+        end,
+    },
+    {
+        "a checkout whose file is read again before its HEAD is seen shows the branch's threads on their lines",
+        function()
+            local p, main_t, other_t = two_branches()
+            local child = start(p)
+            edit(child, p)
+            vim.uv.sleep(1100)
+            child:lua(
+                [[
+                    vim.fn.system({ "git", "-C", ..., "switch", "-q", "other" })
+                    vim.cmd("checktime")
+                ]],
+                p.root
+            )
+            child:settle(600)
+            H.eq(shown_range(child), { 21, 22, false })
+            header_says_current(child)
+            H.eq(outdated_on_disk(main_t, other_t), { false, false })
+        end,
+    },
+    {
+        "switching back shows the first branch's threads on their lines",
+        function()
+            local p, main_t, other_t = two_branches()
+            local child = start(p)
+            edit(child, p)
+            switch(child, p, "other")
+            switch(child, p, "main")
+            H.eq(shown_range(child), { 10, 11, false })
+            header_says_current(child)
+            H.eq(outdated_on_disk(main_t, other_t), { false, false })
+        end,
+    },
+    {
+        "a checkout over unsaved edits saves nothing carried against them",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local main_t = H.seed(p, { path = "a.lua", first = 10, last = 11, comments = TWO })
+            H.git(p.root, "switch", "-q", "-c", "other")
+            local other_t = H.seed(p, { path = "a.lua", first = 10, last = 11, comments = TWO })
+            H.git(p.root, "switch", "-q", "main")
+            local child = start(p)
+            edit(child, p)
+            child:lua([[vim.api.nvim_buf_set_lines(0, 9, 11, false, {})]])
+            H.git(p.root, "switch", "-q", "other")
+            child:settle(600)
+            H.eq(shown_range(child), { 9, 9, "lines removed" })
+            H.eq(outdated_on_disk(main_t, other_t), { false, false })
+        end,
+    },
+    {
+        "a checkout in one repo leaves another repo's threads alone",
+        function()
+            local a = H.project({ ["a.lua"] = numbered(40) })
+            local b = H.project({ ["a.lua"] = numbered(40) })
+            b.base = a.base
+            local ta = H.seed(a, { path = "a.lua", first = 5, comments = TWO })
+            H.seed(b, { path = "a.lua", first = 5, comments = TWO })
+            local child = start(a)
+            edit(child, a)
+            child:keys("5G")
+            child:lua([[require("parley").fold("close")]])
+            edit(child, b)
+            H.eq(collapsed(child, ta), true)
+            local file = ta.rt.dir .. "/" .. ta.id .. ".md"
+            local text, mtime = H.read(file), vim.uv.fs_stat(file).mtime
+            vim.uv.sleep(20)
+            H.git(b.root, "switch", "-q", "-c", "other")
+            child:settle(600)
+            H.eq(collapsed(child, ta), true)
+            H.eq(H.read(file), text)
+            H.eq(vim.uv.fs_stat(file).mtime, mtime)
+        end,
+    },
+    {
+        "the last buffer of a repo wiped out stops watching it",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local child = start(p)
+            edit(child, p)
+            child:cmd("bwipeout")
+            child:settle()
+            local moved = p.root .. "-moved"
+            local ok, err = vim.uv.fs_rename(p.root, moved)
+            H.ok(ok, ("the repo folder could not be moved: %s"):format(err))
+            H.eq(child:lua([[return require("parley.watch").watched()]]), {})
+        end,
+    },
+    {
+        "a git folder that cannot be watched is reported once and kept for :checkhealth",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local child = start(p)
+            local missing = H.tmpdir() .. "/missing"
+            local notes = child:lua(
+                [[
+                    local notes = {}
+                    vim.notify = function(msg, level) table.insert(notes, { msg, level }) end
+                    local W = require("parley.watch")
+                    W.track(1001, ...)
+                    W.track(1002, ...)
+                    return notes
+                ]],
+                missing
+            )
+            H.eq(#notes, 1)
+            H.has(notes[1][1], missing)
+            H.eq(notes[1][2], vim.log.levels.WARN)
+            local failures = child:lua([[return require("parley.watch").failures]])
+            H.eq(#failures, 1)
+            H.eq(failures[1].gitdir, missing)
+            H.eq(child:lua([[return require("parley.watch").watched()]]), {})
         end,
     },
 })
