@@ -34,7 +34,8 @@ folke's design principles, as parley applies them:
    users (section 15).
 4. **Classes for things with a lifetime.** Anything with several live instances, each with its own data,
    resources and lifetime (a code window's threads, a thread's buffer), is a class with a registry. A single store
-   or service for the whole of Neovim (the threads, the git watches) is a module with local tables.
+   or service for the whole of Neovim (the threads, the git watches) is a module; parley keeps its state in local
+   tables.
 5. **Groups per module or object.** Each module that makes autocommands owns one augroup, `parley.<module path>`,
    created with `clear = true` where its autocommands are made, so calling its `setup` again replaces them.
 6. **Hacks are quarantined.** Code that works around Neovim's gaps lives in one module named for it
@@ -69,7 +70,7 @@ the pattern a structural choice follows, or say that folke has none.
   `lua/trouble/sources/init.lua`.
 - **State read by a view:** flash `lua/flash/state.lua`, `lua/flash/highlight.lua`.
 - **A single store or service as a module:** sidekick `lua/sidekick/nes/init.lua`, `lua/sidekick/cli/watch.lua`
-  (section 15).
+  (state on `M`); snacks `lua/snacks/scroll.lua` (state in module locals, `local states`) (section 15).
 - **Enable and disable, a group per feature:** snacks `lua/snacks/indent.lua`, `lua/snacks/words.lua` (section 8).
 - **Lazy self-setup guarded by `did_setup`:** trouble `lua/trouble/view/treesitter.lua` (section 8).
 - **Workarounds for Neovim gaps:** flash `lua/flash/hacks.lua`, noice `lua/noice/util/hacks.lua`.
@@ -727,7 +728,8 @@ parley:
   named for that value (`local carry = require("parley.carry").carry`, `local info = require("parley.pane").of(buf)`).
 - Aliases of Neovim's own namespaces stay lower-case: `local api = vim.api`, `local fn = vim.fn`.
 - Inside a class's own file the class table has a short upper-case name (`CW` in `code_win.lua`, `TB` in
-  `thread_buf.lua`); the file returns it, and other files bind it as `CodeWin`.
+  `thread_buf.lua`). `code_win.lua` returns `CW`, which other files bind as `CodeWin`; `thread_buf.lua` keeps `TB`
+  private and returns its module `M`, which other files bind as `ThreadBuf` (section 15).
 
 **Parley's ruling:** 4-space indent, 120 columns (`stylua.toml` in the repo), where folke uses 2 spaces.
 
@@ -872,7 +874,7 @@ committed; `doc/tags` is git-ignored.
 ## 15. State: classes and stores
 
 Convention: anything with several live instances, each with its own data, resources and lifetime, is a class. A
-single store or service for the whole of Neovim is a module with local tables.
+single store or service for the whole of Neovim is a module.
 
 **A class** is a table that is its own `__index`, with a registry of the live objects in the module, functions on
 the class to find or make one, methods (`:`) for everything done to one, and a `close` that frees what it holds
@@ -913,8 +915,15 @@ local states = {} ---@type table<number, snacks.scroll.State>
 trouble's views (`lua/trouble/view/init.lua`, `M._views`) and windows (`lua/trouble/view/window.lua`) and flash's
 `State` (`lua/flash/state.lua`, `M._states`) have the same shape.
 
-**A store** is a module whose state is in local tables, with functions to read and change it: sidekick
-`lua/sidekick/nes/init.lua` (the edits suggested now) and `lua/sidekick/cli/watch.lua` (the file watches).
+**A store** is a module with functions to read and change its state. folke keeps that state in one of two places:
+
+- on `M`: sidekick `lua/sidekick/nes/init.lua` (`M._edits`, `M._requests`) and `lua/sidekick/cli/watch.lua`
+  (`M.watches`, `M.changes`);
+- in module locals: snacks `lua/snacks/scroll.lua` (`local states`, the registry of its `State` objects).
+
+parley keeps a store's state in module locals, as snacks does (`local folders`, `local pending` in `threads.lua`;
+`local watched` in `watch.lua`), and puts on `M` only what another module reads directly (`Watch.failures`, read
+by `:checkhealth`).
 
 parley:
 
@@ -953,7 +962,7 @@ to a window works around a Neovim gap.
 Checklist:
 - [ ] Several live things of one kind, each with its own resources and lifetime: a class with a registry, find or
   make functions, methods, and a `close` that frees everything and leaves the registry.
-- [ ] One store for all of Neovim: a module with local tables.
+- [ ] One store for all of Neovim: a module, its state in module locals, on `M` only what others read.
 - [ ] Fields of a class instance are written only in its own file; other modules call its methods.
 - [ ] Each piece of state has one owner.
 
