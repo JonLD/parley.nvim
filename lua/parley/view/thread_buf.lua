@@ -100,13 +100,13 @@ local function decorate(view, thread)
     view.rows = {}
     local function block(label, key, shade, first, last)
         api.nvim_buf_set_extmark(buf, names_ns, first, 0, {
-            virt_text = { { label .. "  ", "ParleyLabel" .. key } },
+            virt_text = { { label .. "  ", highlights.label(key) } },
             virt_text_pos = "inline",
             hl_mode = "combine",
             right_gravity = false,
         })
         for row = first, last do
-            api.nvim_buf_set_extmark(buf, names_ns, row, 0, { line_hl_group = "ParleyShade" .. shade })
+            api.nvim_buf_set_extmark(buf, names_ns, row, 0, { line_hl_group = highlights.shade(shade) })
             view.rows[row + 1] = { key = key, shade = shade }
         end
     end
@@ -399,11 +399,11 @@ function M.bar(buf, lnum)
     local view = views[by_buf[buf]]
     local thread = view and live(view)
     if not thread then
-        return "%#ParleyBardrafta#" .. BAR
+        return "%#" .. highlights.bar("draft", "a") .. "#" .. BAR
     end
     local row = view.rows[lnum] or view.rows[#view.rows] or { key = "draft", shade = "a" }
     local key = config.options.bars == "author" and row.key or thread.kind
-    return "%#ParleyBar" .. key .. row.shade .. "#" .. BAR
+    return "%#" .. highlights.bar(key, row.shade) .. "#" .. BAR
 end
 
 function M.wipe(thread)

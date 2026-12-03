@@ -236,6 +236,41 @@ return {
         end,
     },
     {
+        "a group the user set before highlights.setup is kept",
+        function()
+            local child = H.child()
+            H.eq(
+                child:lua([[
+            vim.api.nvim_set_hl(0, "ParleyMeta", { fg = "#123456" })
+            require("parley.view.highlights").setup()
+            return vim.api.nvim_get_hl(0, { name = "ParleyMeta" })
+        ]]),
+                { fg = 0x123456 }
+            )
+        end,
+    },
+    {
+        "the groups follow a new colourscheme",
+        function()
+            local child = H.child()
+            local bgs = child:lua([[
+            require("parley.view.highlights").setup()
+            local function bgs()
+                return {
+                    vim.api.nvim_get_hl(0, { name = "Normal" }).bg,
+                    vim.api.nvim_get_hl(0, { name = "ParleyBody" }).bg,
+                }
+            end
+            local before = bgs()
+            vim.cmd.colorscheme("blue")
+            return { before, bgs() }
+        ]])
+            H.eq(bgs[1][1], bgs[1][2])
+            H.eq(bgs[2][1], bgs[2][2])
+            H.ok(bgs[1][2] ~= bgs[2][2], "the colourscheme should change Normal's background")
+        end,
+    },
+    {
         ":write in a thread saves the reply now",
         function()
             local child = shown({ comments = TWO }, { save_delay_ms = 60000 })

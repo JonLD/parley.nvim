@@ -33,11 +33,36 @@ local function blend(fg, bg, alpha)
     return channel(16) * 0x10000 + channel(8) * 0x100 + channel(0)
 end
 
+--- "other1" becomes "Other1".
+local function part(s)
+    return s:sub(1, 1):upper() .. s:sub(2)
+end
+
 ---@param kind "ai"|"gl"
 ---@return { label: string, hl: string, line_hl: string, sign_hl: string }
 function M.kind(kind)
-    local hl = "Parley" .. kind
+    local hl = "Parley" .. part(kind)
     return { label = KINDS[kind].label, hl = hl, line_hl = hl .. "Line", sign_hl = hl .. "Sign" }
+end
+
+--- The group of an author's name, or of a kind's: `key` is an author key, "draft", "ai" or "gl".
+function M.label(key)
+    return "ParleyLabel" .. part(key)
+end
+
+--- The group of the bar beside a comment: `key` as for `label`, `shade` "a" or "b".
+function M.bar(key, shade)
+    return "ParleyBar" .. part(key) .. part(shade)
+end
+
+--- The background of every second comment: `shade` "a" or "b".
+function M.shade(shade)
+    return "ParleyShade" .. part(shade)
+end
+
+local function set(name, spec)
+    spec.default = true
+    api.nvim_set_hl(0, name, spec)
 end
 
 ---@return string "claude", "you" or "other1" to "other4"
@@ -63,10 +88,10 @@ local function define()
         b = (normal.bg and normal.fg) and blend(normal.fg, normal.bg, 0.05)
             or api.nvim_get_hl(0, { name = "CursorLine", link = false }).bg,
     }
-    api.nvim_set_hl(0, "ParleyBody", { fg = normal.fg, bg = body_bg })
-    api.nvim_set_hl(0, "ParleyMeta", { fg = fg_of("Comment"), bg = body_bg })
+    set("ParleyBody", { fg = normal.fg, bg = body_bg })
+    set("ParleyMeta", { fg = fg_of("Comment"), bg = body_bg })
     for _, shade in ipairs(SHADES) do
-        api.nvim_set_hl(0, "ParleyShade" .. shade, { bg = shades[shade] })
+        set(M.shade(shade), { bg = shades[shade] })
     end
 
     local colours, taken = {}, {}
@@ -86,9 +111,9 @@ local function define()
         colours["other" .. i] = others[(i - 1) % math.max(#others, 1) + 1] or normal.fg
     end
     for key, fg in pairs(colours) do
-        api.nvim_set_hl(0, "ParleyLabel" .. key, { fg = fg, bold = true })
+        set(M.label(key), { fg = fg, bold = true })
         for _, shade in ipairs(SHADES) do
-            api.nvim_set_hl(0, "ParleyBar" .. key .. shade, { fg = fg, bg = shades[shade] })
+            set(M.bar(key, shade), { fg = fg, bg = shades[shade] })
         end
     end
 
@@ -96,19 +121,19 @@ local function define()
     for kind, k in pairs(KINDS) do
         local accent = fg_of(k.accent) or normal.fg
         local names = M.kind(kind)
-        api.nvim_set_hl(0, names.hl, { fg = accent, bg = body_bg, bold = true })
-        api.nvim_set_hl(0, names.line_hl, { fg = accent, bg = body_bg })
-        api.nvim_set_hl(0, names.sign_hl, { fg = accent, bold = true })
-        api.nvim_set_hl(0, "ParleyLabel" .. kind, { fg = accent, bold = true })
+        set(names.hl, { fg = accent, bg = body_bg, bold = true })
+        set(names.line_hl, { fg = accent, bg = body_bg })
+        set(names.sign_hl, { fg = accent, bold = true })
+        set(M.label(kind), { fg = accent, bold = true })
         for _, shade in ipairs(SHADES) do
-            api.nvim_set_hl(0, "ParleyBar" .. kind .. shade, { fg = accent, bg = shades[shade] })
+            set(M.bar(kind, shade), { fg = accent, bg = shades[shade] })
         end
     end
 end
 
 local DESC = "parley: highlights"
 
---- Defines the groups, and again whenever the colourscheme changes.
+--- Defines each group that has no definition yet, and again after each `:colorscheme`, which clears them.
 function M.setup()
     define()
     local group = api.nvim_create_augroup("Parley", { clear = false })
