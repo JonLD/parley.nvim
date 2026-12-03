@@ -5,8 +5,6 @@ local M = {}
 
 local is_windows = vim.fn.has("win32") == 1
 
-math.randomseed(vim.uv.hrtime() % 0x7fffffff)
-
 local function read_file(path)
     local f = io.open(path, "rb")
     if not f then
@@ -59,7 +57,22 @@ function M.slug(s)
     return is_windows and out:lower() or out
 end
 
----@return { root: string, toplevel: string, gitdir: string, branch: string, dir: string }|nil, string|nil err
+--- What a `dir` function is given to choose the thread folder.
+---@class parley.FolderInfo
+---@field root string the main checkout, shared by its linked worktrees
+---@field branch string the current branch, or "@detached"
+---@field repo_slug string `root` as one folder name
+---@field branch_slug string `branch` as one folder name
+
+--- Where a checkout keeps its threads.
+---@class parley.Repo
+---@field root string the main checkout, shared by its linked worktrees
+---@field toplevel string the checkout the folder is in
+---@field gitdir string the checkout's own git folder
+---@field branch string the current branch, or "@detached"
+---@field dir string the thread folder
+
+---@return parley.Repo|nil, string|nil err
 function M.locate(start_dir)
     local out, err = git(
         start_dir,
@@ -198,6 +211,7 @@ function M.gc_snapshots(dir, threads)
 end
 
 local last = nil ---@type { time: integer, hex: integer, id: string }|nil
+local seeded = false
 
 local function make_id(time, hex)
     return { time = time, hex = hex, id = os.date("!%Y%m%dT%H%M%SZ", time) .. "-" .. ("%04x"):format(hex) }
@@ -206,6 +220,10 @@ end
 --- Each id sorts after the one before it in this Neovim: when a fresh id would not, the previous id's hex plus
 --- one is used, moving on to the next second when the hex is already "ffff".
 function M.new_id()
+    if not seeded then
+        math.randomseed(vim.uv.hrtime() % 0x7fffffff)
+        seeded = true
+    end
     local next_id = make_id(os.time(), math.random(0, 0xffff))
     if last and next_id.id <= last.id then
         if last.hex < 0xffff then

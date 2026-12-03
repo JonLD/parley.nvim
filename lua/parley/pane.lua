@@ -51,8 +51,12 @@ local function resolve(buf)
     return info
 end
 
----@return { root: string, toplevel: string, gitdir: string, branch: string, dir: string, path: string,
----    side: "new"|"old" }|nil
+--- A code buffer's place in a repo.
+---@class parley.Pane: parley.Repo
+---@field path string relative to `toplevel`, forward slashes
+---@field side "new"|"old"
+
+---@return parley.Pane|nil
 function M.of(buf)
     if buf == 0 then
         buf = vim.api.nvim_get_current_buf()

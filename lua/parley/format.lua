@@ -1,5 +1,26 @@
 local M = {}
 
+---@class parley.Comment
+---@field author string "You", "Claude", or a reviewer's name
+---@field time string UTC, "2026-12-02T16:47:00Z"
+---@field lines string[]
+
+---@class parley.Thread
+---@field id string "20261202T164700Z-3fa2"; the file is <id>.md
+---@field kind "ai"|"gl"
+---@field path string relative to the repo root, forward slashes
+---@field side "new"|"old"
+---@field first integer 1-based, inclusive, in the text named by `base`
+---@field last integer
+---@field base { snapshot: string } sha256 of the text the lines refer to
+---@field resolved boolean
+---@field outdated string|false "lines removed", "position unsure" or false
+---@field title string|nil
+---@field severity string|nil
+---@field comments parley.Comment[]
+---@field reply string[]|nil the unsent reply; nil when there is none
+---@field rt { dir: string, collapsed: boolean } runtime state, never written to the file
+
 local THREAD_ORDER =
     { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
 local COMMENT_ORDER = { "author", "time" }
