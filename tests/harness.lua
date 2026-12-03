@@ -202,6 +202,8 @@ function Child:start()
         vim.wait(20)
     end
     self:lua("vim.opt.rtp:prepend(...)", H.root)
+    -- The runtime path is set after startup, so the plugin file is sourced here, as startup would.
+    self:cmd("runtime plugin/parley.lua")
 end
 
 function Child:lua(code, ...)

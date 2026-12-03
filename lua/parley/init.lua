@@ -1,0 +1,68 @@
+local M = {}
+
+local DESC = "parley: buffers"
+
+-- The autocommands that attach code buffers and keep their threads saved, replacing any made before.
+local function autocommands()
+    local api = vim.api
+    local threads = require("parley.threads")
+    local group = api.nvim_create_augroup("Parley", { clear = false })
+    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
+        if autocmd.desc == DESC then
+            api.nvim_del_autocmd(autocmd.id)
+        end
+    end
+    local function on(event, callback)
+        api.nvim_create_autocmd(event, { group = group, desc = DESC, callback = callback })
+    end
+    on("BufReadPost", function(ev)
+        threads.attach(ev.buf)
+    end)
+    on("BufWinEnter", function(ev)
+        if not threads.is_attached(ev.buf) then
+            threads.attach(ev.buf)
+        end
+    end)
+    on("BufWritePost", function(ev)
+        threads.rebase(ev.buf)
+    end)
+    on("BufWipeout", function(ev)
+        threads.detach(ev.buf)
+        require("parley.pane").forget(ev.buf)
+    end)
+    on("VimLeavePre", function()
+        threads.flush()
+    end)
+end
+
+--- Sets parley up, or replaces its settings, keys and autocommands when called again.
+---@param opts? parley.Opts
+function M.setup(opts)
+    if vim.fn.has("nvim-0.10") == 0 then
+        vim.notify_once("parley: parley.nvim needs Neovim 0.10 or later", vim.log.levels.ERROR, {
+            title = "parley.nvim",
+        })
+        return
+    end
+    local config = require("parley.config")
+    local threads = require("parley.threads")
+    local dir = config.options.dir
+    config.setup(opts)
+    require("parley.view").setup()
+    autocommands()
+    require("parley.keys").setup()
+    if config.options.dir ~= dir then
+        threads.reload()
+    end
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_loaded(buf) and not threads.is_attached(buf) then
+            threads.attach(buf)
+        end
+    end
+end
+
+return setmetatable(M, {
+    __index = function(_, key)
+        return require("parley.actions")[key]
+    end,
+})

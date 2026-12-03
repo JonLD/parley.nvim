@@ -1,4 +1,5 @@
 local highlights = require("parley.view.highlights")
+local keys = require("parley.keys")
 local render = require("parley.view.render")
 local thread_buf = require("parley.view.thread_buf")
 local threads = require("parley.threads")
@@ -96,7 +97,7 @@ local function ensure_float(view, win, thread)
     for name, value in pairs(options) do
         api.nvim_set_option_value(name, value, { win = float, scope = "local" })
     end
-    workarounds.map_thread(api.nvim_win_get_buf(float), thread)
+    keys.thread(api.nvim_win_get_buf(float))
     view.floats[thread.id] = float
     view.cfg[thread.id] = nil
     return float
@@ -214,8 +215,8 @@ function M.update()
         if not marked[buf] then
             marked[buf] = true
             mark_gutter(buf)
-            if #threads.for_buf(buf) > 0 then
-                workarounds.map_host(buf)
+            if threads.is_attached(buf) then
+                keys.host(buf)
             end
         end
         if M.views[win] or #threads.for_buf(buf) > 0 then

@@ -1,6 +1,7 @@
 local config = require("parley.config")
 local highlights = require("parley.view.highlights")
 local threads = require("parley.threads")
+local util = require("parley.util")
 
 local M = {}
 
@@ -88,7 +89,7 @@ local function redrawn(view, thread)
     for _, fn in ipairs(listeners) do
         local ok, err = pcall(fn, thread, view.buf)
         if not ok then
-            vim.notify(("parley: a redraw listener failed: %s"):format(err), vim.log.levels.ERROR)
+            util.error(("a redraw listener failed: %s"):format(err))
         end
     end
 end

@@ -2,6 +2,7 @@ local highlights = require("parley.view.highlights")
 local layout = require("parley.view.layout")
 local thread_buf = require("parley.view.thread_buf")
 local threads = require("parley.threads")
+local util = require("parley.util")
 local workarounds = require("parley.view.workarounds")
 
 local M = {}
@@ -65,7 +66,7 @@ function M.refresh(full, scrolled)
     end
     if not ok then
         vim.schedule(function()
-            vim.notify("parley: " .. err, vim.log.levels.ERROR)
+            util.error(err)
         end)
     end
 end

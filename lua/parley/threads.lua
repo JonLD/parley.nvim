@@ -2,6 +2,7 @@ local carry = require("parley.carry")
 local config = require("parley.config")
 local pane = require("parley.pane")
 local store = require("parley.store")
+local util = require("parley.util")
 
 local M = {}
 
@@ -25,7 +26,7 @@ local function emit(event, thread, buf)
     for _, fn in ipairs(listeners) do
         local ok, err = pcall(fn, event, thread, buf)
         if not ok then
-            vim.notify(("parley: a change listener failed: %s"):format(err), vim.log.levels.ERROR)
+            util.error(("a change listener failed: %s"):format(err))
         end
     end
 end
@@ -51,10 +52,7 @@ local function load(dir)
     for _, problem in ipairs(problems) do
         if not reported[problem.file] then
             reported[problem.file] = true
-            vim.notify(
-                ("parley: could not read thread file %s: %s"):format(problem.file, problem.err),
-                vim.log.levels.WARN
-            )
+            util.warn(("could not read thread file %s: %s"):format(problem.file, problem.err))
         end
     end
     folders[dir] = folder
@@ -118,7 +116,7 @@ local function save_later(thread)
             end
             local ok, err = pcall(save, entry.thread)
             if not ok then
-                vim.notify(("parley: %s"):format(err), vim.log.levels.ERROR)
+                util.error(tostring(err))
             end
         end)
     )

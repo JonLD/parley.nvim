@@ -1,0 +1,348 @@
+local H = require("tests.harness")
+local store = require("parley.store")
+
+local function numbered(n)
+    local out = {}
+    for i = 1, n do
+        out[i] = "line " .. i
+    end
+    return out
+end
+local TWO = { { "Claude", "first" }, { "You", "second" } }
+-- The action keys a user would map, through the public API.
+local function map_actions(child)
+    child:lua([[
+        local p = require("parley")
+        vim.keymap.set("n", "<leader>in", function() p.new_thread("ai") end)
+        vim.keymap.set("x", "<leader>in", ":Parley new<CR>")
+        vim.keymap.set("n", "<leader>ir", p.reply)
+        vim.keymap.set("n", "<leader>id", p.resolve)
+        vim.keymap.set("n", "<leader>ix", p.delete)
+        vim.keymap.set("n", "]r", function() p.jump(1) end)
+        vim.keymap.set("n", "[r", function() p.jump(-1) end)
+    ]])
+end
+local function open(specs)
+    local p = H.project({ ["a.lua"] = numbered(40) })
+    for _, spec in ipairs(specs or {}) do
+        H.seed(p, vim.tbl_extend("force", { path = "a.lua" }, spec))
+    end
+    local child = H.child()
+    child:lua([[require("parley").setup({ dir = ..., save_delay_ms = 20 })]], p.base)
+    map_actions(child)
+    child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+    child:settle()
+    return child, p
+end
+local function saved(p)
+    require("parley.config").setup({ dir = p.base })
+    return store.load(store.locate(p.root).dir)
+end
+local function in_code(child)
+    return child:lua([[return vim.api.nvim_buf_get_name(0):match("a%.lua$") ~= nil]])
+end
+-- The description of the buffer-local normal mode map of `lhs` in the current buffer, or false.
+local function local_map(child, lhs)
+    return child:lua(
+        [[
+            local m = vim.fn.maparg(..., "n", false, true)
+            return m.buffer == 1 and { desc = m.desc } or false
+        ]],
+        lhs
+    )
+end
+
+return {
+    {
+        "<leader>in makes a thread on the cursor line and starts the reply",
+        function()
+            local child, p = open()
+            child:keys("jj<leader>inhi<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.kind, t.first, t.last, t.reply }, { "ai", 3, 3, { "hi" } })
+            H.has(child:screen()[4], "╭─ AI you and Claude ─")
+            H.has(child:screen()[5], "You (draft)  hi")
+        end,
+    },
+    {
+        "from visual mode the thread covers the selection",
+        function()
+            local child, p = open()
+            child:keys("jVjj<leader>inx<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.first, t.last }, { 2, 4 })
+            H.has(child:screen()[5], "· lines 2-4 ─")
+        end,
+    },
+    {
+        ":Parley new typed from visual mode covers the selection",
+        function()
+            local child, p = open()
+            child:keys("jjVj:Parley new<CR>x<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.first, t.last, t.reply }, { 3, 4, { "x" } })
+        end,
+    },
+    {
+        "new_thread from a visual mode map covers the selection",
+        function()
+            local child, p = open()
+            child:lua([[vim.keymap.set("x", "<leader>ia", function() require("parley").new_thread() end)]])
+            child:keys("jjjVj<leader>iay<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.kind, t.first, t.last, t.reply }, { "ai", 4, 5, { "y" } })
+        end,
+    },
+    {
+        "the Lua API works without any key",
+        function()
+            local child, p = open()
+            child:lua([[
+                vim.api.nvim_win_set_cursor(0, { 3, 0 })
+                require("parley").new_thread()
+            ]])
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.kind, t.first, t.last }, { "ai", 3, 3 })
+        end,
+    },
+    {
+        "inside a thread, the new-thread key opens one below, then reuses it",
+        function()
+            local child, p = open({ { first = 5, last = 7, comments = TWO } })
+            child:keys("]rj<leader>inx<Esc>")
+            child:settle()
+            H.eq(#saved(p), 2)
+            H.eq({ saved(p)[2].first, saved(p)[2].last }, { 5, 7 })
+            child:keys("kk<leader>iny<Esc>")
+            child:settle()
+            local all = saved(p)
+            H.eq(#all, 2)
+            H.eq(all[2].reply, { "xy" })
+        end,
+    },
+    {
+        "]r and [r go round the threads",
+        function()
+            local child = open({ { first = 5, comments = TWO }, { first = 20, comments = TWO } })
+            local function line()
+                return child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]])
+            end
+            child:keys("]r")
+            H.eq(line(), 5)
+            child:keys("]r")
+            H.eq(line(), 20)
+            child:keys("]r")
+            H.eq(line(), 5)
+            child:keys("[r")
+            H.eq(line(), 20)
+        end,
+    },
+    {
+        "za folds and unfolds; zc and zo from inside",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            child:keys("]rza")
+            child:settle()
+            H.has(child:screen()[6], "▸ AI you and Claude · 2 comments")
+            child:keys("zo")
+            child:settle()
+            H.has(child:screen()[6], "╭─ AI")
+            child:keys("jzc")
+            child:settle()
+            H.has(child:screen()[6], "▸ AI")
+            H.eq(in_code(child), true)
+        end,
+    },
+    {
+        "za where there is no thread is the plain key",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            child:cmd("10,12fold")
+            child:keys("10Gza")
+            H.eq(child:lua([[return vim.fn.foldclosed(10)]]), -1)
+        end,
+    },
+    {
+        "<leader>ir starts a reply in the thread on the cursor line",
+        function()
+            local child, p = open({ { first = 5, comments = TWO } })
+            child:keys("]r<leader>irok<Esc>")
+            child:settle()
+            H.eq(saved(p)[1].reply, { "ok" })
+        end,
+    },
+    {
+        "<leader>id resolves and unresolves",
+        function()
+            local child, p = open({ { first = 5, comments = TWO } })
+            child:keys("]r<leader>id")
+            child:settle()
+            H.eq(saved(p)[1].resolved, true)
+            H.has(child:screen()[6], "▸ AI you and Claude · resolved")
+            child:keys("<leader>id")
+            child:settle()
+            H.eq(saved(p)[1].resolved, false)
+            H.has(child:screen()[6], "╭─ AI you and Claude ─")
+        end,
+    },
+    {
+        "resolving from inside a thread goes back to its code line",
+        function()
+            local child, p = open({ { first = 5, comments = TWO } })
+            child:keys("]rj")
+            child:cmd("Parley resolve")
+            child:settle()
+            H.eq(saved(p)[1].resolved, true)
+            H.eq(in_code(child), true)
+            H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]]), 5)
+        end,
+    },
+    {
+        "<leader>ix asks before deleting a thread with text",
+        function()
+            local child, p = open({ { first = 5, comments = TWO } })
+            child:keys("]r<leader>ixn")
+            child:settle()
+            H.eq(#saved(p), 1)
+            child:keys("<leader>ixy")
+            child:settle()
+            H.eq(#saved(p), 0)
+            H.has(child:screen()[6], "line 6")
+        end,
+    },
+    {
+        "<leader>ix deletes an empty new thread without asking",
+        function()
+            local child, p = open()
+            child:keys("<leader>in<Esc>")
+            child:settle()
+            H.eq(#saved(p), 1)
+            child:keys("<leader>ix")
+            child:settle()
+            H.eq(#saved(p), 0)
+        end,
+    },
+    {
+        "threads come back when the file is opened again",
+        function()
+            local child, p = open({ { first = 5, comments = TWO } })
+            child:cmd("enew")
+            child:cmd("bwipeout #")
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:settle()
+            H.has(child:screen()[6], "╭─ AI you and Claude ─")
+        end,
+    },
+    {
+        "writing the code file writes no thread text",
+        function()
+            local child, p = open()
+            child:keys("<leader>insecret<Esc>k")
+            H.eq(in_code(child), true)
+            child:cmd("write")
+            H.eq(H.read(p.root .. "/a.lua"), numbered(40))
+        end,
+    },
+    {
+        ":Parley subcommands",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            child:cmd("Parley next")
+            H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]]), 5)
+            child:cmd("Parley bars")
+            H.eq(child:lua([[return require("parley.config").options.bars]]), "author")
+            H.eq(child:lua([[return pcall(vim.cmd, "Parley nonsense")]]), false)
+            H.eq(child:lua([[return vim.fn.getcompletion("Parley re", "cmdline")]]), { "reload", "reply", "resolve" })
+        end,
+    },
+    {
+        "an action outside a git repository warns and does nothing",
+        function()
+            local child = open()
+            local got = child:lua([[
+                _G.heard = {}
+                vim.notify = function(msg, level)
+                    table.insert(_G.heard, { msg, level })
+                end
+                vim.cmd("enew")
+                local ok = pcall(require("parley").new_thread)
+                return { ok, _G.heard, vim.fn.mode() }
+            ]])
+            H.eq(got[1], true)
+            H.eq(#got[2], 1)
+            H.has(got[2][1][1], "parley: ")
+            H.eq(got[2][1][2], vim.log.levels.WARN)
+            H.eq(got[3], "n")
+        end,
+    },
+    {
+        "a key set to false is not mapped, and setup can run twice",
+        function()
+            local child = open()
+            H.ok(local_map(child, "za"))
+            child:lua([[
+                local dir = require("parley.config").options.dir
+                require("parley").setup({ dir = dir, keys = { fold_toggle = false } })
+            ]])
+            H.eq(local_map(child, "za"), false)
+            H.eq(local_map(child, "zo"), { desc = "Open thread fold (Parley)" })
+        end,
+    },
+    {
+        "a key changed by a second setup moves in attached buffers",
+        function()
+            local child = open()
+            child:lua([[
+                local dir = require("parley.config").options.dir
+                require("parley").setup({ dir = dir, keys = { fold_toggle = "zA" } })
+            ]])
+            H.eq(local_map(child, "za"), false)
+            H.eq(local_map(child, "zA"), { desc = "Toggle thread fold (Parley)" })
+        end,
+    },
+    {
+        "a buffer-local map the user already has is kept",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local child = H.child()
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:lua(
+                [[
+                vim.keymap.set("n", "za", "<Nop>", { buffer = 0, desc = "mine" })
+                require("parley").setup({ dir = ... })
+            ]],
+                p.base
+            )
+            child:settle()
+            H.eq(local_map(child, "za"), { desc = "mine" })
+            H.eq(local_map(child, "zo"), { desc = "Open thread fold (Parley)" })
+        end,
+    },
+    {
+        "setup maps no global keys",
+        function()
+            local child = H.child()
+            local found = child:lua(
+                [[
+                require("parley").setup({ dir = ... })
+                local found = {}
+                for _, mode in ipairs({ "n", "x", "o", "i" }) do
+                    for _, m in ipairs(vim.api.nvim_get_keymap(mode)) do
+                        if (m.desc or ""):find("Parley", 1, true) then
+                            table.insert(found, m.lhs)
+                        end
+                    end
+                end
+                return { found, vim.fn.maparg("<leader>in", "n") }
+            ]],
+                H.tmpdir()
+            )
+            H.eq(found, { {}, "" })
+        end,
+    },
+}

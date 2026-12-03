@@ -1,6 +1,5 @@
 -- The ways around gaps in Neovim that showing a thread inline runs into. A thread is a float laid over virtual
 -- lines reserved for it, and Neovim neither scopes virtual lines to one window nor moves a float with the text.
-local config = require("parley.config")
 local thread_buf = require("parley.view.thread_buf")
 local threads = require("parley.threads")
 
@@ -462,7 +461,8 @@ local function shown_at(line)
     return group
 end
 
-local function host_down()
+--- The expression for the `down` key in a code buffer.
+function M.host_down()
     local line = fn.line(".")
     if vim.v.count == 0 then
         local row, rows = row_in_line()
@@ -473,7 +473,8 @@ local function host_down()
     return plain("j")
 end
 
-local function host_up()
+--- The expression for the `up` key in a code buffer.
+function M.host_up()
     local line = fn.line(".")
     if vim.v.count == 0 and line > 1 and row_in_line() == 1 then
         local group = shown_at(line - 1)
@@ -484,11 +485,13 @@ local function host_up()
     return plain("k")
 end
 
-local function thread_step(dir, id, motion)
+--- The expression for the `down` ("j") or `up` ("k") key in a thread buffer.
+---@param motion "j"|"k"
+function M.thread_step(motion)
     if vim.v.count ~= 0 then
         return motion
     end
-    local thread = threads.get(dir, id)
+    local thread = thread_buf.thread_of(api.nvim_get_current_buf())
     local host = layout().host_of(api.nvim_get_current_win())
     if not (thread and host) then
         return plain(motion)
@@ -522,37 +525,6 @@ local function thread_step(dir, id, motion)
         return leave_cmd(line)
     end
     return plain(motion)
-end
-
--- The mark is a buffer variable so it goes with the maps when `:bdelete` clears both.
-local function map(buf, down, up)
-    if vim.b[buf].parley_keys then
-        return
-    end
-    vim.b[buf].parley_keys = true
-    local keys = config.options.keys
-    local opts = { buffer = buf, expr = true, silent = true }
-    if keys.down then
-        vim.keymap.set("n", keys.down, down, vim.tbl_extend("force", opts, { desc = "parley: down" }))
-    end
-    if keys.up then
-        vim.keymap.set("n", keys.up, up, vim.tbl_extend("force", opts, { desc = "parley: up" }))
-    end
-end
-
---- Maps the `down` and `up` keys in code buffer `buf` so they step into the threads drawn in it.
-function M.map_host(buf)
-    map(buf, host_down, host_up)
-end
-
---- Maps the `down` and `up` keys in thread buffer `buf` so they step out of `thread` at its edges.
-function M.map_thread(buf, thread)
-    local dir, id = thread.rt.dir, thread.id
-    map(buf, function()
-        return thread_step(dir, id, "j")
-    end, function()
-        return thread_step(dir, id, "k")
-    end)
 end
 
 return M
