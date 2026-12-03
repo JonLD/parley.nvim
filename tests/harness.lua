@@ -226,6 +226,20 @@ function Child:parley(project, opts)
     )
 end
 
+--- Maps the action keys a user's lazy.nvim `keys` spec would, through the public API.
+function H.map_action_keys(child)
+    child:lua([[
+        local p = require("parley")
+        vim.keymap.set("n", "<leader>in", function() p.new_thread("ai") end)
+        vim.keymap.set("x", "<leader>in", ":Parley new<CR>")
+        vim.keymap.set("n", "<leader>ir", p.reply)
+        vim.keymap.set("n", "<leader>id", p.resolve)
+        vim.keymap.set("n", "<leader>ix", p.delete)
+        vim.keymap.set("n", "]r", function() p.jump(1) end)
+        vim.keymap.set("n", "[r", function() p.jump(-1) end)
+    ]])
+end
+
 local function split_keys(str)
     local keys = {}
     local i = 1

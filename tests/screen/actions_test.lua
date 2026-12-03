@@ -9,19 +9,6 @@ local function numbered(n)
     return out
 end
 local TWO = { { "Claude", "first" }, { "You", "second" } }
--- The action keys a user would map, through the public API.
-local function map_actions(child)
-    child:lua([[
-        local p = require("parley")
-        vim.keymap.set("n", "<leader>in", function() p.new_thread("ai") end)
-        vim.keymap.set("x", "<leader>in", ":Parley new<CR>")
-        vim.keymap.set("n", "<leader>ir", p.reply)
-        vim.keymap.set("n", "<leader>id", p.resolve)
-        vim.keymap.set("n", "<leader>ix", p.delete)
-        vim.keymap.set("n", "]r", function() p.jump(1) end)
-        vim.keymap.set("n", "[r", function() p.jump(-1) end)
-    ]])
-end
 local function open(specs)
     local p = H.project({ ["a.lua"] = numbered(40) })
     for _, spec in ipairs(specs or {}) do
@@ -29,7 +16,7 @@ local function open(specs)
     end
     local child = H.child()
     child:lua([[require("parley").setup({ dir = ..., save_delay_ms = 20 })]], p.base)
-    map_actions(child)
+    H.map_action_keys(child)
     child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
     child:settle()
     return child, p
