@@ -60,6 +60,14 @@ local function load(dir)
     return folder
 end
 
+--- The thread folders loaded so far, sorted.
+---@return string[]
+function M.dirs()
+    local list = vim.tbl_keys(folders)
+    table.sort(list)
+    return list
+end
+
 --- The live thread with `id` in the loaded folder `dir`, or nil.
 ---@return parley.Thread|nil
 function M.get(dir, id)

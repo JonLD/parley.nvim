@@ -1,5 +1,8 @@
 local M = {}
 
+--- Whether `setup` has run, for :checkhealth.
+M.did_setup = false
+
 local DESC = "parley: buffers"
 
 -- The autocommands that attach code buffers and keep their threads saved, replacing any made before.
@@ -73,6 +76,7 @@ function M.setup(opts)
     local threads = require("parley.threads")
     local dir = config.options.dir
     config.setup(opts)
+    M.did_setup = true
     require("parley.view").setup()
     autocommands()
     require("parley.watch").setup()

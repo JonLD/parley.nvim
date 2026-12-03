@@ -1,0 +1,127 @@
+local H = require("tests.harness")
+
+local function numbered(n)
+    local out = {}
+    for i = 1, n do
+        out[i] = "line " .. i
+    end
+    return out
+end
+
+local function start(p, opts)
+    local child = H.child()
+    if opts ~= false then
+        child:lua(
+            [[require("parley").setup(...)]],
+            vim.tbl_extend("force", { dir = p.base, save_delay_ms = 20 }, opts or {})
+        )
+    end
+    return child
+end
+
+local function edit(child, path)
+    child:cmd("edit " .. vim.fn.fnameescape(path))
+    child:settle()
+end
+
+-- The report of `:checkhealth parley`, as one string.
+local function health(child)
+    child:lua([[vim.notify = function() end]])
+    child:cmd("checkhealth parley")
+    child:settle()
+    return table.concat(child:lua([[return vim.api.nvim_buf_get_lines(0, 0, -1, false)]]), "\n")
+end
+
+-- The lines of `report` that contain `plain`.
+local function lines_with(report, plain)
+    local out = {}
+    for _, line in ipairs(vim.split(report, "\n", { plain = true })) do
+        if line:find(plain, 1, true) then
+            table.insert(out, line)
+        end
+    end
+    return out
+end
+
+return {
+    {
+        "reports setup, Neovim, git and the current buffer's thread folder",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.has(report, "OK setup() was called")
+            H.has(report, "OK Neovim " .. tostring(vim.version()))
+            H.ok(report:match("OK git %d+%.%d+"), "no git version in:\n" .. report)
+            H.has(report, "OK repo: " .. p.root)
+            H.has(report, "OK branch: main")
+            H.has(report, "OK thread folder: " .. vim.fs.joinpath(p.base, require("parley.store").slug(p.root), "main"))
+            H.has(report, "OK the thread folder can be written")
+            H.eq(lines_with(report, "WARNING"), {})
+            H.eq(lines_with(report, "ERROR"), {})
+        end,
+    },
+    {
+        "warns when setup() was not called",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p, false)
+            local report = health(child)
+            H.has(report, "WARNING setup() was not called")
+        end,
+    },
+    {
+        "says why a buffer has no thread folder",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            local outside = H.tmpdir()
+            H.write(outside .. "/b.lua", { "x" })
+            edit(child, outside .. "/b.lua")
+            local report = health(child)
+            H.has(report, "has no thread folder: not in a git repository")
+        end,
+    },
+    {
+        "lists thread files that could not be read",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "Claude", "hi" } } })
+            H.write(t.rt.dir .. "/broken.md", { "not a thread" })
+            local child = start(p)
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.eq(#lines_with(report, "WARNING could not read " .. t.rt.dir .. "/broken.md"), 1)
+        end,
+    },
+    {
+        "reports a default key a buffer-local map keeps parley from mapping",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            child:lua([[
+                vim.api.nvim_create_autocmd("BufReadPre", {
+                    callback = function(ev)
+                        vim.keymap.set("n", "j", "gj", { buffer = ev.buf, desc = "mine" })
+                    end,
+                })
+            ]])
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.eq(#lines_with(report, "WARNING `j` (down) is mapped in this buffer"), 1)
+            H.eq(#lines_with(report, "`k` (up)"), 0)
+        end,
+    },
+    {
+        "reports git folders that could not be watched",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            local missing = H.tmpdir() .. "/missing"
+            child:lua([[vim.notify = function() end; require("parley.watch").track(1001, ...)]], missing)
+            local report = health(child)
+            H.eq(#lines_with(report, "WARNING could not watch " .. missing), 1)
+        end,
+    },
+}

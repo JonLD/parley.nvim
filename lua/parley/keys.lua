@@ -91,6 +91,20 @@ local function apply(buf, role)
     vim.b[buf].parley_keys = { generation = generation, lhs = now }
 end
 
+--- The keys of the settings that a map of `buf`'s own, not parley's, keeps parley from mapping there.
+---@return { name: string, lhs: string, desc: string|nil }[]
+function M.kept(buf)
+    local out = {}
+    for _, key in ipairs(KEYS) do
+        local lhs = config.options.keys[key.name]
+        local map = lhs and local_map(buf, lhs)
+        if map and not OURS[map.desc] then
+            table.insert(out, { name = key.name, lhs = lhs, desc = map.desc })
+        end
+    end
+    return out
+end
+
 --- Maps the keys in code buffer `buf`, unless they are mapped already.
 function M.host(buf)
     apply(buf, "host")

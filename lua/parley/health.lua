@@ -1,0 +1,213 @@
+-- :checkhealth parley
+local M = {}
+
+local api = vim.api
+local fn = vim.fn
+local health = vim.health
+
+local GIT_MIN = { 2, 31, 0 }
+
+local function git_version()
+    if fn.executable("git") == 0 then
+        return nil, "git is not on PATH"
+    end
+    local res = vim.system({ "git", "--version" }, { text = true }):wait()
+    local text = res.code == 0 and (res.stdout or ""):match("%d+%.%d+[%.%d]*") or nil
+    local version = text and vim.version.parse(text, { strict = false })
+    if not version then
+        return nil, ("could not read the version from `git --version`: %s"):format(vim.trim(res.stdout or ""))
+    end
+    return version
+end
+
+local function check_git()
+    local version, err = git_version()
+    if not version then
+        health.error(err, { "parley reads the repo, branch and file history with git " .. table.concat(GIT_MIN, ".") })
+    elseif vim.version.lt(version, GIT_MIN) then
+        health.error(
+            ("git %s is older than %s"):format(tostring(version), table.concat(GIT_MIN, ".")),
+            { "parley uses `git rev-parse --path-format=absolute`, which git 2.31 added" }
+        )
+    else
+        health.ok("git " .. tostring(version))
+    end
+end
+
+local function is_health(buf)
+    return api.nvim_buf_get_name(buf):match("^health://") ~= nil or vim.bo[buf].filetype == "checkhealth"
+end
+
+-- The code buffer :checkhealth was run from. The report is drawn in a buffer of its own, in a new tab or a float,
+-- so that buffer is the one in the window before it. A thread float stands for its code window.
+local function code_buf()
+    local wins = {}
+    local current = api.nvim_get_current_win()
+    if api.nvim_win_get_config(current).relative ~= "" then
+        table.insert(wins, fn.win_getid(fn.winnr("#")))
+    end
+    local previous = fn.tabpagenr("#")
+    if previous > 0 then
+        table.insert(wins, api.nvim_tabpage_get_win(api.nvim_list_tabpages()[previous]))
+    end
+    table.insert(wins, current)
+    local layout = require("parley.view.layout")
+    for _, win in ipairs(wins) do
+        if win ~= 0 and api.nvim_win_is_valid(win) then
+            local buf = api.nvim_win_get_buf(layout.host_of(win) or win)
+            if not is_health(buf) then
+                return buf
+            end
+        end
+    end
+    return nil
+end
+
+local function why_no_folder(buf)
+    if vim.bo[buf].buftype ~= "" then
+        return "it is not a file buffer"
+    end
+    local name = api.nvim_buf_get_name(buf)
+    if name == "" then
+        return "it has no file name"
+    end
+    local _, err = require("parley.store").locate(vim.fs.dirname(vim.fs.normalize(fn.fnamemodify(name, ":p"))))
+    return err or "its file is not in the checkout git names"
+end
+
+-- Whether a file can be made in `dir`, or in the nearest folder above it that exists when it does not exist yet.
+---@return boolean ok, string|nil detail
+local function writable(dir)
+    local probe = dir
+    while not vim.uv.fs_stat(probe) do
+        local parent = vim.fs.dirname(probe)
+        if parent == probe then
+            return false, "no folder above it exists"
+        end
+        probe = parent
+    end
+    local file = vim.fs.joinpath(probe, (".parley-health-%d.tmp"):format(vim.uv.hrtime()))
+    local fd, err = vim.uv.fs_open(file, "wx", tonumber("644", 8))
+    if not fd then
+        return false, err
+    end
+    vim.uv.fs_close(fd)
+    vim.uv.fs_unlink(file)
+    if probe ~= dir then
+        return true, ("it does not exist yet, and will be made in %s"):format(probe)
+    end
+    return true
+end
+
+local function check_keys(buf)
+    local kept = require("parley.keys").kept(buf)
+    if #kept == 0 then
+        health.ok("no map of this buffer's own takes the place of parley's keys")
+        return
+    end
+    for _, key in ipairs(kept) do
+        health.warn(
+            ("`%s` (%s) is mapped in this buffer%s, so parley does not map it here"):format(
+                key.lhs,
+                key.name,
+                key.desc and (" as " .. key.desc) or ""
+            ),
+            { ("Set keys.%s to another key or to false to stop this warning"):format(key.name) }
+        )
+    end
+end
+
+---@return string|nil dir the buffer's thread folder
+local function check_buffer()
+    health.start("parley.nvim: the current buffer")
+    local buf = code_buf()
+    if not buf then
+        health.info("run :checkhealth parley from a code buffer to check its thread folder")
+        return nil
+    end
+    local name = api.nvim_buf_get_name(buf)
+    local label = name ~= "" and fn.fnamemodify(name, ":~:.") or ("buffer " .. buf)
+    local info = require("parley.pane").of(buf)
+    if not info then
+        health.info(("%s has no thread folder: %s"):format(label, why_no_folder(buf)))
+        return nil
+    end
+    health.ok("file: " .. label)
+    health.ok("repo: " .. info.root)
+    health.ok("branch: " .. info.branch)
+    health.ok("thread folder: " .. info.dir)
+    local ok, detail = writable(info.dir)
+    if ok then
+        health.ok("the thread folder can be written" .. (detail and (" (" .. detail .. ")") or ""))
+    else
+        health.error(
+            ("the thread folder cannot be written: %s"):format(detail),
+            { "Set `dir` to a folder you can write" }
+        )
+    end
+    check_keys(buf)
+    return info.dir
+end
+
+local function check_files(current)
+    health.start("parley.nvim: thread files")
+    local dirs = require("parley.threads").dirs()
+    if current and not vim.tbl_contains(dirs, current) then
+        table.insert(dirs, current)
+    end
+    if #dirs == 0 then
+        health.info("no thread folder has been read yet")
+        return
+    end
+    local any = false
+    for _, dir in ipairs(dirs) do
+        local _, problems = require("parley.store").load(dir)
+        for _, problem in ipairs(problems) do
+            any = true
+            health.warn(
+                ("could not read %s: %s"):format(problem.file, problem.err),
+                { "parley leaves the file alone; fix or remove it, then run :Parley reload" }
+            )
+        end
+    end
+    if not any then
+        health.ok(("every thread file could be read, in %d folder%s"):format(#dirs, #dirs == 1 and "" or "s"))
+    end
+end
+
+local function check_watch()
+    health.start("parley.nvim: branch changes")
+    local failures = require("parley.watch").failures
+    if #failures == 0 then
+        health.ok("every checkout with threads shown is watched for branch changes")
+        return
+    end
+    for _, failure in ipairs(failures) do
+        health.warn(
+            ("could not watch %s: %s"):format(failure.gitdir, failure.err),
+            { "Run :Parley reload after switching branch in that checkout" }
+        )
+    end
+end
+
+function M.check()
+    health.start("parley.nvim")
+    if require("parley").did_setup then
+        health.ok("setup() was called")
+    else
+        health.warn("setup() was not called", {
+            'Call require("parley").setup(), or give the lazy.nvim spec `opts = {}`',
+        })
+    end
+    if fn.has("nvim-0.10") == 1 then
+        health.ok("Neovim " .. tostring(vim.version()))
+    else
+        health.error("Neovim " .. tostring(vim.version()) .. " is older than 0.10")
+    end
+    check_git()
+    local dir = check_buffer()
+    check_files(dir)
+    check_watch()
+end
+
+return M
