@@ -37,6 +37,25 @@ local function count_rows(child, plain)
     return n
 end
 
+local function float_count(child)
+    return child:lua([[
+        local code_win = require("parley.view.code_win").get(vim.api.nvim_get_current_win())
+        return code_win and vim.tbl_count(code_win.floats) or 0
+    ]])
+end
+
+local function namespace_names(child)
+    return child:lua([[
+        local names = {}
+        for name in pairs(vim.api.nvim_get_namespaces()) do
+            if vim.startswith(name, "parley_win_") then
+                table.insert(names, name)
+            end
+        end
+        return names
+    ]])
+end
+
 return {
     {
         "a window switched to another buffer and back draws its threads once",
@@ -44,14 +63,12 @@ return {
             local child, p = open({ { first = 5, comments = TWO } })
             child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/b.lua"))
             child:settle()
+            H.eq(count_rows(child, HEADER), 0)
+            H.eq(float_count(child), 0)
             child:cmd("buffer #")
             child:settle()
             H.eq(count_rows(child, HEADER), 1)
-            local floats = child:lua([[
-                local code_win = require("parley.view.code_win").get(vim.api.nvim_get_current_win())
-                return code_win and vim.tbl_count(code_win.floats)
-            ]])
-            H.eq(floats, 1)
+            H.eq(float_count(child), 1)
         end,
     },
     {
@@ -95,16 +112,24 @@ return {
                 child:cmd("close")
                 child:settle()
             end
-            local names = child:lua([[
-                local names = {}
-                for name in pairs(vim.api.nvim_get_namespaces()) do
-                    if vim.startswith(name, "parley_win_") then
-                        table.insert(names, name)
-                    end
-                end
-                return names
+            local names = namespace_names(child)
+            H.eq(#names, 2, "parley_win_ namespaces: " .. vim.inspect(names))
+        end,
+    },
+    {
+        "closing a window's threads twice gives its namespace back once",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            local ns = child:lua([[
+                local CodeWin = require("parley.view.code_win")
+                local win = vim.api.nvim_get_current_win()
+                local code_win = CodeWin.get(win)
+                code_win:close()
+                code_win:close()
+                vim.cmd("noautocmd split")
+                return { CodeWin.ensure(vim.api.nvim_get_current_win()).ns, CodeWin.ensure(win).ns }
             ]])
-            H.ok(#names <= 2, "parley_win_ namespaces: " .. vim.inspect(names))
+            H.ok(ns[1] ~= ns[2], "two windows share namespace " .. ns[1])
         end,
     },
     {
@@ -149,6 +174,8 @@ return {
             for _, win in ipairs(result) do
                 H.eq(win.rows, { win.width })
             end
+            local names = namespace_names(child)
+            H.eq(#names, 2, "parley_win_ namespaces: " .. vim.inspect(names))
         end,
     },
 }

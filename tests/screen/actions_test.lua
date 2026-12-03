@@ -427,12 +427,17 @@ return {
                         table.insert(found, key)
                     end
                 end
-                return { found, leader_in, vim.fn.maparg("<leader>in", "n") }
+                return { found, leader_in, vim.fn.maparg("<leader>in", "n"), vim.tbl_keys(before) }
             ]],
                 H.tmpdir()
             )
             H.eq(found[1], {})
             H.eq(found[3], found[2])
+            -- The user's own config may map parley's keys; without it, sourcing the plugin file maps none either.
+            if child.opts.init ~= "real" then
+                H.eq(found[4], {})
+                H.eq(found[2], "")
+            end
         end,
     },
 }

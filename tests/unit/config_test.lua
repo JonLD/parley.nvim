@@ -110,6 +110,7 @@ return {
                     { down = "j", up = "k", fold_toggle = "za", fold_open = "zo", fold_close = "zc" },
                 },
                 { { keys = { down = 1 } }, "keys.down", "j" },
+                { { keys = { down = "" } }, "keys.down", "j" },
             }
             for _, case in ipairs(cases) do
                 local opts, key, default = case[1], case[2], case[3]
