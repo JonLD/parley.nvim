@@ -26,6 +26,9 @@ local M = {}
 ---@field collapsed boolean
 ---@field saved_outdated? string|false `outdated` as the file has it, which what a buffer shows can go beyond
 ---@field disk? string the thread file's text as last read or written
+---@field with_agent? boolean sent to Claude and not answered yet
+---@field unread? boolean Claude wrote in it since the cursor was last in it
+---@field changed? boolean a GitLab draft whose unsent text Claude changed since the cursor was last in it
 
 local THREAD_ORDER =
     { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }

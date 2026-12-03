@@ -338,9 +338,11 @@ function M.setup()
     })
     if not did_subscribe then
         did_subscribe = true
-        Threads.on_change(function(event)
+        Threads.on_change(function(event, thread)
             if event == "reloaded" then
                 after_reload()
+            elseif event == "merged" then
+                M.sync(thread)
             end
         end)
     end

@@ -1,5 +1,7 @@
 local Carry = require("parley.carry")
 local Config = require("parley.config")
+local Format = require("parley.format")
+local Merge = require("parley.merge")
 local Pane = require("parley.pane")
 local Store = require("parley.store")
 local Util = require("parley.util")
@@ -108,19 +110,88 @@ local function pending_entry(thread)
     return pending[k]
 end
 
---- Writes the thread's file, and keeps the text written as `rt.disk`.
----@return string|nil text, string|nil err
-local function write(thread)
+--- The thread as its file holds it: `outdated` as saved, not as shown.
+---@return parley.Thread
+local function as_saved(thread)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.outdated = thread.rt.saved_outdated or false
-    local text, err = Store.save(thread.rt.dir, copy, Store.quote(thread.rt.dir, thread))
+    return copy
+end
+
+--- Whether the cursor is in `thread`'s float.
+local function focused_on(thread)
+    local win = require("parley.view").focused()
+    return win ~= nil and require("parley.view.thread_buf").thread_of(vim.api.nvim_win_get_buf(win)) == thread
+end
+
+--- Makes the live thread what merging it with its file gave, `disk` being the file's text it was merged with, and
+--- marks what came in.
+---@param result parley.MergeResult
+local function take_in(thread, result, disk)
+    local merged = result.thread
+    for k in pairs(thread) do
+        if k ~= "rt" and merged[k] == nil then
+            thread[k] = nil
+        end
+    end
+    for k, v in pairs(merged) do
+        thread[k] = v
+    end
+    thread.outdated = merged.outdated or false
+    thread.rt.saved_outdated = thread.outdated
+    thread.rt.disk = disk
+    if result.answered then
+        thread.rt.with_agent = nil
+        if not focused_on(thread) then
+            thread.rt.unread = true
+        end
+    end
+    if result.reply_changed and thread.kind == "gl" then
+        thread.rt.changed = true
+    end
+    if result.kept_mine then
+        Util.warn("Claude changed the draft you are typing in; your text was kept")
+    end
+    emit("merged", thread)
+end
+
+--- Takes in what changed in the thread's file since Neovim last read or wrote it, so that writing keeps it. False
+--- when the file was changed into something that cannot be read, which is reported once: it must not be written.
+---@return boolean
+local function merge_file(thread)
+    local disk = thread.rt.disk
+    if not disk then
+        return true
+    end
+    local theirs, text, err = Store.read(thread.rt.dir, thread.id)
+    if text == disk or (not text and not err) then
+        return true
+    end
+    if not theirs then
+        local file = vim.fs.joinpath(thread.rt.dir, thread.id .. ".md")
+        Util.error_once(("could not save %s: the file was changed and cannot be read: %s"):format(file, err))
+        return false
+    end
+    take_in(thread, Merge.merge(assert(Format.parse(disk)), as_saved(thread), theirs), text)
+    return true
+end
+
+--- Writes the thread's file, merged first with any change made to it since, and keeps the text written as
+--- `rt.disk`. Every write of a thread file goes through here. Nil and no error when the file was changed into
+--- something that cannot be read: it is left as it is, and that was reported.
+---@return string|nil text, string|nil err
+local function write(thread)
+    if not merge_file(thread) then
+        return nil
+    end
+    local text, err = Store.save(thread.rt.dir, as_saved(thread), Store.quote(thread.rt.dir, thread))
     if text then
         thread.rt.disk = text
     end
     return text, err
 end
 
---- Writes the thread's file. A write that fails is reported, once until one works again, and stays pending.
+--- Writes the thread's file. A write that fails stays pending, and is reported once until one works again.
 ---@return boolean saved
 local function save(thread)
     local k = key(thread)
@@ -131,7 +202,7 @@ local function save(thread)
         return true
     end
     stop_timer(pending_entry(thread))
-    if not failed[k] then
+    if err and not failed[k] then
         failed[k] = true
         Util.error(err)
     end
@@ -509,7 +580,10 @@ function M.head_changed(gitdir)
     end
 end
 
----@param fn fun(event: "placed"|"created"|"updated"|"deleted"|"reloaded", thread: parley.Thread|nil, buf: integer|nil)
+---@alias parley.ThreadEvent "placed"|"created"|"updated"|"merged"|"deleted"|"reloaded"
+
+--- Calls `fn` after each change; "merged" is a live thread that took in a change made to its file.
+---@param fn fun(event: parley.ThreadEvent, thread: parley.Thread|nil, buf: integer|nil)
 function M.on_change(fn)
     table.insert(listeners, fn)
 end
