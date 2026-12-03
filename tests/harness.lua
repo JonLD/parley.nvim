@@ -57,8 +57,8 @@ function H.read(path)
     return lines
 end
 
---- Copies the repo's `claude/` folder into a new temporary folder outside the repo, as Claude Code copies a plugin
---- into its cache at install, and returns the copy's path.
+--- Copies the repo's `claude/` folder into a new temporary folder outside the repo, like the copy of a plugin that
+--- Claude Code may keep in its plugin cache, and returns the copy's path.
 ---@return string
 function H.install_claude_plugin()
     local to = H.tmpdir() .. "/parley"

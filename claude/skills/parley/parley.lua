@@ -1,7 +1,7 @@
 -- parley's command-line tool: nvim -l parley.lua <command> [args] [--dir <base folder>]
 -- It runs parley.nvim's Lua code from the first of these folders that holds it: the checkout this file sits in;
--- $PARLEY_NVIM; the parley that the Neovim named by $NVIM runs; lazy.nvim's default install folder. Claude Code runs
--- this file from its plugin cache, outside any checkout, so the later ones are how an installed plugin finds parley.
+-- $PARLEY_NVIM; the parley that the Neovim named by $NVIM runs; lazy.nvim's default install folder. Claude Code may run
+-- this file from a copy in its plugin cache, outside any checkout; the later ones find parley from there.
 
 local function has_parley(dir)
     return dir ~= nil and vim.uv.fs_stat(vim.fs.joinpath(dir, "lua", "parley", "cli.lua")) ~= nil

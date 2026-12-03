@@ -115,8 +115,8 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   on stderr and exits 1 where Neovim would notify.
 - **The Claude Code plugin.** sidekick drives agents through terminals and has no hooks or skills. `claude/` is a
   Claude Code plugin (`.claude-plugin/plugin.json`, the `parley` skill, a `Stop` hook running the tool's `stop`),
-  and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace. Claude Code copies the
-  plugin into its cache at install, so the entry script finds parley's code from outside the checkout.
+  and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace. Claude Code may run
+  the plugin from a copy in its plugin cache, so the entry script can find parley's code from outside the checkout.
 
 ## 1. Repository layout
 

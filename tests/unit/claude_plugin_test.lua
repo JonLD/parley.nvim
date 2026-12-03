@@ -11,7 +11,7 @@ local function exists(rel)
     return vim.uv.fs_stat(H.root .. "/" .. rel) ~= nil
 end
 
---- Runs `parley.lua` from a copy of `claude/` outside the repo, as Claude Code's plugin cache holds it, with
+--- Runs `parley.lua` from a copy of `claude/` outside the repo, as Claude Code's plugin cache may hold it, with
 --- environment variables `env`.
 ---@return vim.SystemCompleted
 local function installed_tool(cwd, env, ...)
