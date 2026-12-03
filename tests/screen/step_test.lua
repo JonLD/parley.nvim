@@ -144,6 +144,20 @@ return {
         end,
     },
     {
+        "with no status line, a thread at the bottom does not draw over the command line",
+        function()
+            local child = open({ { first = 21, comments = TWO } })
+            child:cmd("set laststatus=0 cmdheight=1")
+            child:settle()
+            local s = child:screen()
+            local last = child:lua([[return vim.o.lines]])
+            H.has(s[last - 2], "╭─ AI")
+            H.has(s[last - 1], "Claude  first")
+            H.ok(not s[last]:find("You", 1, true), "the thread drew on the command line: " .. s[last])
+            H.ok(not s[last]:find("│", 1, true), "the thread drew on the command line: " .. s[last])
+        end,
+    },
+    {
         "walking down into a thread below the window scrolls it into view",
         function()
             local child = open({ { first = 22, comments = TWO } })
