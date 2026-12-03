@@ -35,13 +35,22 @@ function M.float_options()
     }
 end
 
+-- Namespaces given back, and how many have been made. Neovim cannot free a namespace, so each is kept for reuse.
+local free_namespaces = {} ---@type integer[]
+local namespace_count = 0
+
 --- A namespace whose extmarks show in `win` only, so one buffer in windows of different widths can reserve a
 --- different number of rows in each. Neovim offers this only as the experimental `nvim__ns_set`; without it the
 --- namespace shows in every window, which is reported once.
 ---@return integer
-function M.window_namespace(win)
-    local ns = api.nvim_create_namespace("parley_win_" .. win)
+function M.take_namespace(win)
+    local ns = table.remove(free_namespaces)
+    if not ns then
+        namespace_count = namespace_count + 1
+        ns = api.nvim_create_namespace("parley_win_" .. namespace_count)
+    end
     if api.nvim__ns_set then
+        -- Replaces the windows it was scoped to before.
         api.nvim__ns_set(ns, { wins = { win } })
     else
         Util.error_once(
@@ -49,6 +58,12 @@ function M.window_namespace(win)
         )
     end
     return ns
+end
+
+--- Puts a namespace from `take_namespace` back for reuse. The caller has cleared its extmarks.
+---@param ns integer
+function M.give_namespace(ns)
+    table.insert(free_namespaces, ns)
 end
 
 --- From an InsertEnter autocommand: puts the cursor of `win` at line `lnum`, byte column `col` (0-based), which may be

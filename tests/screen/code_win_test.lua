@@ -85,4 +85,70 @@ return {
             H.eq(result.count, 1)
         end,
     },
+    {
+        "closing and opening splits reuses namespaces",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            for _ = 1, 5 do
+                child:cmd("split")
+                child:settle()
+                child:cmd("close")
+                child:settle()
+            end
+            local names = child:lua([[
+                local names = {}
+                for name in pairs(vim.api.nvim_get_namespaces()) do
+                    if vim.startswith(name, "parley_win_") then
+                        table.insert(names, name)
+                    end
+                end
+                return names
+            ]])
+            H.ok(#names <= 2, "parley_win_ namespaces: " .. vim.inspect(names))
+        end,
+    },
+    {
+        "a reused namespace draws only in its new window",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            child:cmd("vsplit")
+            child:settle()
+            child:cmd("close")
+            child:settle()
+            child:cmd("vsplit")
+            child:cmd("vertical resize 50")
+            child:settle()
+            local result = child:lua(
+                [[
+                    local header = ...
+                    vim.cmd("redraw")
+                    local out = {}
+                    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+                        if vim.api.nvim_win_get_config(win).relative == "" then
+                            local info = vim.fn.getwininfo(win)[1]
+                            local rows = {}
+                            for r = info.winrow, info.winrow + info.height - 1 do
+                                local cells = {}
+                                for c = info.wincol + info.textoff, info.wincol + info.width - 1 do
+                                    cells[#cells + 1] = vim.fn.screenstring(r, c)
+                                end
+                                local text = table.concat(cells):gsub("%s+$", "")
+                                if text:find(header, 1, true) then
+                                    table.insert(rows, vim.fn.strdisplaywidth(text))
+                                end
+                            end
+                            table.insert(out, { width = info.width - info.textoff, rows = rows })
+                        end
+                    end
+                    return out
+                ]],
+                HEADER
+            )
+            H.eq(#result, 2)
+            H.ok(result[1].width ~= result[2].width, "windows of one width: " .. vim.inspect(result))
+            for _, win in ipairs(result) do
+                H.eq(win.rows, { win.width })
+            end
+        end,
+    },
 }

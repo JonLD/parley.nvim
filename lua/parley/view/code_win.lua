@@ -42,7 +42,7 @@ function CW.ensure(win)
         self = setmetatable({
             win = win,
             buf = buf,
-            ns = Workarounds.window_namespace(win),
+            ns = Workarounds.take_namespace(win),
             floats = {},
             cfg = {},
             pos = {},
@@ -99,12 +99,13 @@ function CW:close_floats()
     self.cfg = {}
 end
 
---- Closes its floats, clears its rows and forgets it.
+--- Closes its floats, clears its rows, gives back its namespace and forgets it.
 function CW:close()
     self:close_floats()
     if api.nvim_buf_is_valid(self.buf) then
         api.nvim_buf_clear_namespace(self.buf, self.ns, 0, -1)
     end
+    Workarounds.give_namespace(self.ns)
     wins[self.win] = nil
 end
 
