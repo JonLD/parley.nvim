@@ -89,6 +89,17 @@ function M.clear_undo(buf)
     vim.bo[buf].modified = modified
 end
 
+--- Closes the undo block of `buf`, so the next change to it is undone on its own.
+function M.break_undo(buf)
+    -- Changes made through the API to a buffer that is not current join its last undo block, so undo would take
+    -- back the next change and the one before it together. Neovim has no call that closes the block; setting
+    -- 'undolevels' does (`:h undo-break`). Setting it fires OptionSet for 'undolevels', which nothing of parley's
+    -- listens to.
+    api.nvim_buf_call(buf, function()
+        vim.cmd("let &g:undolevels = &g:undolevels")
+    end)
+end
+
 --- Window-relative row (0-based, can be negative) where the rows reserved under `line` start, or nil when none of
 --- them can be on screen.
 ---@return integer|nil

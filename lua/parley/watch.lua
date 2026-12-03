@@ -145,8 +145,8 @@ local watch_folder
 
 --- Whether an fs_event of `entry`, on a folder named `base`, is about the folder itself rather than a file in it: an
 --- error, or a name that is the folder's own (Linux, for a deleted folder) or a path (Windows, which repeats it for as
---- long as the deleted folder is watched). The watch is stopped at once then, so such events cannot keep its timer from firing, and is
---- started again or moved once that timer has fired.
+--- long as the deleted folder is watched). The watch is stopped at once then, so such events cannot keep its timer
+--- from firing, and is started again or moved once that timer has fired.
 local function about_itself(entry, base, e, filename)
     if e or (filename and (filename == base or filename:find("[/\\]"))) then
         entry.stopped = true

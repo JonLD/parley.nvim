@@ -50,7 +50,7 @@ return {
                 local rel = vim.fs.normalize(path):sub(#H.root + 2)
                 if rel ~= "lua/parley/view/workarounds.lua" then
                     local text = read(rel)
-                    for _, pattern in ipairs({ "nvim__", "virtualedit", "vim%.v%.char" }) do
+                    for _, pattern in ipairs({ "nvim__", "virtualedit", "vim%.v%.char", "undolevels" }) do
                         if text:find(pattern) then
                             table.insert(found, rel .. ": " .. pattern)
                         end

@@ -435,11 +435,8 @@ function M.sync(thread)
     local shown = api.nvim_buf_get_lines(buf, 0, -1, false)
     if not vim.deep_equal(shown, wanted) then
         local modified = vim.bo[buf].modified
-        -- Changes made through the API to a buffer that is not current join its last undo block, so undo would take
-        -- back this change and the one before it together. Setting 'undolevels' closes the block (`:h undo-break`).
-        api.nvim_buf_call(buf, function()
-            vim.cmd("let &g:undolevels = &g:undolevels")
-        end)
+        -- Undo takes this change back on its own.
+        require("parley.view.workarounds").break_undo(buf)
         replace(buf, shown, wanted)
         vim.bo[buf].modified = modified
     end
