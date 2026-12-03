@@ -181,6 +181,16 @@ function M.recheck(buf)
     return true
 end
 
+--- Whether file names `a` and `b` name the same file.
+---@return boolean
+function M.same_file(a, b)
+    local function path(name)
+        return name ~= "" and real_file(vim.fs.normalize(vim.fn.fnamemodify(name, ":p"))) or nil
+    end
+    local pa, pb = path(a), path(b)
+    return pa ~= nil and pb ~= nil and fold(pa) == fold(pb)
+end
+
 function M.forget(buf)
     if buf == 0 then
         buf = vim.api.nvim_get_current_buf()

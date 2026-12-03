@@ -213,6 +213,43 @@ vim.list_extend(tests, {
         end,
     },
     {
+        "writing the buffer to another file saves nothing about its threads",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 10, last = 11, comments = TWO })
+            local child = start(p)
+            edit(child, p)
+            child:lua([[vim.api.nvim_buf_set_lines(0, 9, 11, false, {})]])
+            local shown = shown_range(child)
+            child:cmd("write " .. vim.fn.fnameescape(p.root .. "/copy.lua"))
+            child:settle()
+            local disk = on_disk(t)
+            H.eq({ disk.first, disk.last, disk.outdated }, { 10, 11, false })
+            H.eq(shown_range(child), shown)
+        end,
+    },
+    {
+        ":saveas and :file move the buffer to the threads of its new name",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = TWO })
+            local child = start(p)
+            edit(child, p)
+            H.ok(child:row("╭─ AI you and Claude") ~= nil)
+            child:cmd("saveas " .. vim.fn.fnameescape(p.root .. "/b.lua"))
+            child:settle()
+            H.eq(child:lua([[return #require("parley.threads").for_buf(0)]]), 0)
+            H.eq(child:row("╭─ AI you and Claude"), nil)
+            H.eq({ on_disk(t).path, on_disk(t).first }, { "a.lua", 5 })
+            child:cmd("file " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:settle()
+            H.eq(child:lua([[return #require("parley.threads").for_buf(0)]]), 1)
+            child:cmd("file " .. vim.fn.fnameescape(H.tmpdir() .. "/loose.lua"))
+            child:settle()
+            H.eq(child:lua([[return require("parley.threads").is_attached(0)]]), false)
+        end,
+    },
+    {
         "a typed reply does not keep :qall from quitting, and is saved",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })

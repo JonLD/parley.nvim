@@ -30,8 +30,18 @@ local function autocommands()
             threads.attach(ev.buf)
         end
     end)
+    -- Only a write of the buffer's own file is the text its threads are saved against; `:write other.lua` is not.
     on("BufWritePost", function(ev)
-        threads.rebase(ev.buf)
+        if pane.same_file(ev.match, api.nvim_buf_get_name(ev.buf)) then
+            threads.rebase(ev.buf)
+        end
+    end)
+    -- A buffer given another name (:saveas, :file) shows the threads of that name.
+    on("BufFilePost", function(ev)
+        pane.forget(ev.buf)
+        if not threads.attach(ev.buf) then
+            threads.detach(ev.buf)
+        end
     end)
     -- An unloaded buffer is tracked again when it is read and its threads are placed.
     on({ "BufUnload", "BufDelete" }, function(ev)
