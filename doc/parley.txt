@@ -241,13 +241,14 @@ changes: >
     /plugin marketplace update parley
 <
 in Claude Code, then update the plugin (`claude plugin update parley@parley`
-in a shell). A cached copy is replaced only when the plugin's `version` in
-`claude/.claude-plugin/plugin.json` changes.
+in a shell). Claude Code may replace a cached copy only when the plugin's
+`version` in `claude/.claude-plugin/plugin.json` changes.
 
 Start Claude in Neovim with claudecode.nvim (`:ClaudeCode`), then send it
 threads with |:Parley-send| or |:Parley-send-all|. A thread waits for Claude
-when it is an AI thread, not resolved, with an unsent reply or your comment
-last. Each thread's unsent reply becomes a sent comment, and parley types >
+when it is an AI thread, not resolved, not already with Claude, with an unsent
+reply or your comment last. Each thread's unsent reply becomes a sent
+comment, and parley types >
     Answer parley threads <id> <id> ..., using the parley skill.
 <
 into the Claude terminal and submits it. Without claudecode.nvim, set

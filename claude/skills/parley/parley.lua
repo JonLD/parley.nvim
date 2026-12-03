@@ -68,7 +68,9 @@ end
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
 vim.opt.rtp:prepend(root)
 
--- Anything that goes wrong is one "parley: " line and exit 1, never a traceback.
+-- Anything that goes wrong is one "parley: " line and exit 1, never a traceback. The tool prints every failure it
+-- meets itself; what parley's modules would also notify in Neovim, such as git not running, would print it twice.
+vim.notify = function() end
 local ran, code = pcall(function()
     return require("parley.cli").main(arg, {
         stdin = function()

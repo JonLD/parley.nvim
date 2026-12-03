@@ -113,14 +113,16 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   missing); otherwise read and change it again, a few times at most. There is no lock file.
 - **The command-line tool.** No folke plugin ships one. `lua/parley/cli.lua` is a module of commands
   (`M.commands`, a name to function table, as lazydev's `cmd.lua` has for `:LazyDev`), writing through
-  `Store.update` as Neovim does. Its entry script, `claude/skills/parley/parley.lua`, finds parley.nvim's Lua code (its own
-  checkout, `$PARLEY_NVIM`, the Neovim at `$NVIM`, lazy.nvim's folder) and sets up `package.path` and the
+  `Store.update` as Neovim does. Its entry script, `claude/skills/parley/parley.lua`, finds parley.nvim's Lua code
+  (its own checkout, `$PARLEY_NVIM`, the Neovim at `$NVIM`, lazy.nvim's folder) and sets up `package.path` and the
   runtimepath before requiring it, as folke's `tests/minit.lua` does for `nvim -l`; it prints `parley: <message>`
-  on stderr and exits 1 where Neovim would notify.
+  on stderr and exits 1 where Neovim would notify, and silences `vim.notify`, so a failure is printed once.
 - **The Claude Code plugin.** sidekick drives agents through terminals and has no hooks or skills. `claude/` is a
   Claude Code plugin (`.claude-plugin/plugin.json`, the `parley` skill, a `Stop` hook running the tool's `stop`),
   and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace. Claude Code may run
   the plugin from a copy in its plugin cache, so the entry script can find parley's code from outside the checkout.
+  Any change under `claude/` raises the `version` in `claude/.claude-plugin/plugin.json`, as a cached copy keeps the
+  old skill and hook until the version changes.
 
 ## 1. Repository layout
 
@@ -602,6 +604,7 @@ parley:
 
   | module | group |
   | --- | --- |
+  | `lua/parley/agent.lua` | `parley.agent` |
   | `lua/parley/attach.lua` | `parley.attach` |
   | `lua/parley/view/init.lua` | `parley.view` |
   | `lua/parley/view/highlights.lua` | `parley.view.highlights` |

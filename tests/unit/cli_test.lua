@@ -253,6 +253,25 @@ return {
         end,
     },
     {
+        "without git on PATH the tool says so in one line",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local env = {}
+            for k, v in pairs(vim.fn.environ()) do
+                if k:lower() ~= "path" then
+                    env[k] = v
+                end
+            end
+            env.PATH = H.tmpdir()
+            local cmd = { vim.v.progpath, "--clean", "-l", H.root .. "/claude/skills/parley/parley.lua" }
+            vim.list_extend(cmd, { "list", "--dir", p.base })
+            local res = vim.system(cmd, { cwd = p.root, text = true, env = env, clear_env = true }):wait()
+            H.eq(res.code, 1)
+            H.ok(res.stderr:match("^parley: could not run git: [^\n]*\n$"), res.stderr)
+            H.eq(select(2, res.stderr:gsub("parley:", "")), 1, res.stderr)
+        end,
+    },
+    {
         "unknown command",
         function()
             local p = H.project({ ["a.lua"] = LINES })

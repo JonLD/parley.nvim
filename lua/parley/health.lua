@@ -210,10 +210,9 @@ local function check_agent()
     if buf then
         health.ok(("threads are typed into claudecode.nvim's Claude terminal, buffer %d"):format(buf))
     else
-        health.warn("no Claude terminal is running, so threads cannot be sent", {
-            "Start one with :ClaudeCode, from claudecode.nvim",
-            "Or set agent.send to a function that hands the prompt to another agent",
-        })
+        -- Sending to Claude is optional, so this is not a warning.
+        health.info("no Claude terminal is running, so threads cannot be sent")
+        health.info("start one with :ClaudeCode, from claudecode.nvim, or set agent.send to a function of your own")
     end
 end
 

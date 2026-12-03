@@ -49,8 +49,6 @@ return {
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })
             local child = start(p)
-            -- Without one, the Claude section warns that no Claude terminal is running.
-            child:lua([[require("parley.config").agent.send = function() return true end]])
             edit(child, p.root .. "/a.lua")
             local report = health(child)
             H.has(report, "OK setup() was called")
@@ -65,14 +63,17 @@ return {
         end,
     },
     {
-        "the Claude section names the sender, or warns that no Claude terminal runs",
+        "the Claude section names the sender, or says that no Claude terminal runs",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })
             local child = start(p)
             edit(child, p.root .. "/a.lua")
-            H.eq(lines_with(health(child), "Claude terminal"), {
-                "- ⚠️ WARNING no Claude terminal is running, so threads cannot be sent",
-            })
+            local report = health(child)
+            H.eq(
+                lines_with(report, "Claude terminal"),
+                { "- no Claude terminal is running, so threads cannot be sent" }
+            )
+            H.eq(lines_with(report, "WARNING"), {})
             local buf = child:lua([[
                 local buf = vim.api.nvim_create_buf(false, true)
                 package.loaded["claudecode.terminal"] = {

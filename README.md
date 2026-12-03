@@ -192,13 +192,15 @@ and the `Stop` hook does nothing.
 
 If Claude Code runs a cached copy, refresh it after the skill or the hook changes:
 `/plugin marketplace update parley` in Claude Code, then update the plugin (`claude plugin update parley@parley` in
-a shell). A cached copy is replaced only when the plugin's `version` in `claude/.claude-plugin/plugin.json` changes.
+a shell). Claude Code may replace a cached copy only when the plugin's `version` in
+`claude/.claude-plugin/plugin.json` changes.
 
 Start Claude in Neovim with claudecode.nvim (`:ClaudeCode`), then send it threads. `:Parley send` sends the AI thread
 under the cursor, waiting or not; `:Parley send all` sends every AI thread of the current buffer's thread folder that
-waits for Claude: not resolved, and with an unsent reply or your comment last. Each thread's unsent reply becomes a
-sent comment, and parley types `Answer parley threads <id> <id> ..., using the parley skill.` into the Claude
-terminal and submits it. Without claudecode.nvim, set `agent.send` to a function that hands the prompt to your agent.
+waits for Claude: not resolved, not already with Claude, and with an unsent reply or your comment last. Each
+thread's unsent reply becomes a sent comment, and parley types
+`Answer parley threads <id> <id> ..., using the parley skill.` into the Claude terminal and submits it. Without
+claudecode.nvim, set `agent.send` to a function that hands the prompt to your agent.
 
 Claude writes its answers into the thread files, and parley takes them into the threads on screen. If Claude changes
 an unsent reply you are typing in, your text is kept and you are told. A thread's title line carries marks:

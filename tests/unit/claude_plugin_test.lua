@@ -33,7 +33,8 @@ return {
         function()
             local p = H.project({ ["a.lua"] = { "one", "two" } })
             local thread = H.seed(p, { path = "a.lua", first = 1, comments = { { "You", "why?" } } })
-            local env = { PARLEY_NVIM = H.root, NVIM = "" }
+            -- With an empty data folder, lazy.nvim's folder cannot be where it was found.
+            local env = vim.tbl_extend("force", nowhere(), { PARLEY_NVIM = H.root })
             local res = installed_tool(p.root, env, "list", "--dir", p.base)
             H.eq({ res.code, res.stderr }, { 0, "" })
             H.has(res.stdout, thread.id)
@@ -83,7 +84,10 @@ return {
         function()
             local allowed = { list = true, show = true, reply = true, new = true, draft = true }
             local named, unknown = 0, {}
-            for word in read("claude/skills/parley/SKILL.md"):gmatch("parley%.lua (%S+)") do
+            local skill = read("claude/skills/parley/SKILL.md")
+            -- Unquoted, a Windows path loses its backslashes in Git Bash.
+            H.eq(skill:match('nvim %-l [^"][^\n]*'), nil)
+            for word in skill:gmatch('parley%.lua"? (%S+)') do
                 named = named + 1
                 word = word:gsub("[^%w%-]+$", "")
                 if not allowed[word] then

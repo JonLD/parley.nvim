@@ -9,21 +9,28 @@ parley.nvim keeps review threads on lines of code, one file per thread. The user
 `You`; you read and write them with parley's tool, `parley.lua` in this skill's base directory, run by Neovim:
 
 ```sh
-nvim -l <base directory>/parley.lua list
+nvim -l "<base directory>/parley.lua" list
 ```
 
-Run it from inside the repository the threads are about: it finds their folder from the working directory. Every
-command that takes text reads it from standard input; pass it with a quoted heredoc, so the shell leaves `$` and
-backticks alone:
+Keep the quotes around the path: on Windows the base directory has backslashes, which Git Bash drops from an
+unquoted word.
+
+Run it from inside the checkout the thread's code is in: it finds the thread folder from the working directory. A
+linked worktree on another branch has a thread folder of its own, so for a thread there, run the tool from that
+worktree; `--dir` names the base folder of all thread folders, not a checkout.
+
+Every command that takes text reads it from standard input; pass it with a quoted heredoc, so the shell leaves `$`
+and backticks alone:
 
 ```sh
-nvim -l <base directory>/parley.lua reply 20261203T101500Z-3f9c <<'EOF'
+nvim -l "<base directory>/parley.lua" reply 20261203T101500Z-3f9c <<'EOF'
 Your answer, in Markdown.
 EOF
 ```
 
 A failure is one `parley: ` line on stderr and exit code 1. If the tool finds no threads where the user says there
-are some, theirs live under another base folder: ask for it and pass `--dir <folder>`.
+are some, and you are in the checkout their code is in, theirs live under another base folder: ask for it and pass
+`--dir <folder>`.
 
 ## Commands
 
@@ -63,7 +70,7 @@ user's; the tool has no way to do them.
 Each finding becomes its own thread on the lines it is about:
 
 ```sh
-nvim -l <base directory>/parley.lua new src/store.lua 120 134 --title "Reads the file twice" --severity minor <<'EOF'
+nvim -l "<base directory>/parley.lua" new src/store.lua 120 134 --title "Reads the file twice" --severity minor <<'EOF'
 What is wrong, why it matters, and what you suggest.
 EOF
 ```
