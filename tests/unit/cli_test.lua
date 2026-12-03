@@ -2,12 +2,16 @@ local H = require("tests.harness")
 
 local LINES = { "l1", "l2", "l3", "l4", "l5", "l6" }
 
---- Runs the tool in `cwd` with the thread folders under `base`.
+--- Runs the tool in `cwd` with the thread folders under `base`. A table after the arguments, `{ stdin = text }`, gives
+--- the tool its standard input.
 ---@return vim.SystemCompleted
 local function tool(cwd, base, ...)
-    local cmd = { vim.v.progpath, "--clean", "-l", H.root .. "/claude/skills/parley/parley.lua", ... }
+    local args = { ... }
+    local opts = type(args[#args]) == "table" and table.remove(args) or {}
+    local cmd = { vim.v.progpath, "--clean", "-l", H.root .. "/claude/skills/parley/parley.lua" }
+    vim.list_extend(cmd, args)
     vim.list_extend(cmd, { "--dir", base })
-    return vim.system(cmd, { cwd = cwd, text = true }):wait()
+    return vim.system(cmd, { cwd = cwd, text = true, stdin = opts.stdin }):wait()
 end
 
 --- Runs the tool in `p` and checks it succeeded.
@@ -26,6 +30,26 @@ local function heads(out)
         end
     end
     return list
+end
+
+local function file_of(t)
+    return vim.fs.joinpath(t.rt.dir, t.id .. ".md")
+end
+
+--- The thread `id` as its file has it now.
+local function on_disk(p, id)
+    local Store = require("parley.store")
+    require("parley.config").setup({ dir = p.base })
+    local thread, _, err = Store.read(assert(Store.locate(p.root)).dir, id)
+    return assert(thread, err or ("no thread " .. id))
+end
+
+--- Runs the tool in `p`, checks it refused with `msg` and left the thread file of `t` as it was.
+local function refused(p, t, msg, ...)
+    local before = H.read(file_of(t))
+    local res = tool(p.root, p.base, ...)
+    H.eq({ res.code, res.stderr }, { 1, "parley: " .. msg .. "\n" })
+    H.eq(H.read(file_of(t)), before)
 end
 
 return {
@@ -205,6 +229,153 @@ return {
             local res = tool(p.root, p.base, "resolve", "20260101T000000Z-0001")
             H.eq(res.code, 1)
             H.has(res.stderr, "parley: unknown command resolve, use one of: list, show, reply, new, draft, stop")
+        end,
+    },
+    {
+        "reply adds Claude's comment and keeps the rest",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "why" } }, reply = { "typing" } })
+
+            H.eq(ok_run(p, "reply", t.id, { stdin = "line 1\r\nline 2\n" }), "")
+            local saved = on_disk(p, t.id)
+            H.eq(#saved.comments, 2)
+            H.eq(saved.comments[1].lines, { "why" })
+            local last = saved.comments[2]
+            H.eq({ last.author, last.lines }, { "Claude", { "line 1", "line 2" } })
+            H.ok(last.time:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$"), last.time)
+            H.eq(saved.reply, { "typing" })
+            H.eq({ saved.first, saved.last, saved.resolved }, { 2, 2, false })
+        end,
+    },
+    {
+        "reply refuses a GitLab thread",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "gl", comments = { { "You", "q" } } })
+            refused(p, t, t.id .. " is a GitLab thread; use draft to change its unsent text", "reply", t.id, {
+                stdin = "hi",
+            })
+        end,
+    },
+    {
+        "draft refuses an AI thread",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "q" } } })
+            refused(p, t, t.id .. " is an AI thread; use reply", "draft", t.id, { stdin = "hi" })
+        end,
+    },
+    {
+        "empty text is refused",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "q" } } })
+            refused(p, t, "no text on standard input", "reply", t.id, { stdin = " \r\n\n" })
+            refused(p, t, "no text on standard input", "reply", t.id, { stdin = "" })
+            refused(p, t, "no text on standard input", "new", "a.lua", "1", { stdin = "\n" })
+            H.eq(heads(ok_run(p, "list", "--all")), { t.id .. " ai a.lua:2  waiting  q" })
+        end,
+    },
+    {
+        "a thread file that cannot be read is left alone",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "q" } } })
+            H.write(file_of(t), { "broken" })
+            local res = tool(p.root, p.base, "reply", t.id, { stdin = "hi" })
+            H.eq(res.code, 1)
+            H.ok(vim.startswith(res.stderr, "parley: " .. file_of(t) .. ": "), res.stderr)
+            H.eq(H.read(file_of(t)), { "broken" })
+        end,
+    },
+    {
+        "new creates a thread on the lines it names",
+        function()
+            local p = H.project({ ["src/a.lua"] = LINES })
+            local args = { "new", "src/a.lua", "2", "3", "--title", "Off by one", "--severity", "major" }
+            local out = ok_run(p, unpack(vim.list_extend(args, { { stdin = "check this\n" } })))
+            local id = out:match("^([%w%-]+)\n$")
+            H.ok(id, out)
+            local saved = on_disk(p, id)
+            H.eq(
+                { saved.kind, saved.path, saved.side, saved.first, saved.last, saved.title, saved.severity },
+                { "ai", "src/a.lua", "new", 2, 3, "Off by one", "major" }
+            )
+            H.eq(#saved.comments, 1)
+            H.eq({ saved.comments[1].author, saved.comments[1].lines }, { "Claude", { "check this" } })
+            H.eq({ saved.resolved, saved.outdated }, { false, false })
+            H.eq(heads(ok_run(p, "list")), { id .. " ai src/a.lua:2-3  -  Off by one" })
+            H.has(ok_run(p, "show", id), "    2 | l2\n    3 | l3\n")
+        end,
+    },
+    {
+        "new takes an absolute path, one line, and the folder below",
+        function()
+            local p = H.project({ ["src/a.lua"] = LINES })
+            local id = ok_run(p, "new", p.root .. "/src/a.lua", "6", { stdin = "last line" }):match("^([%w%-]+)\n$")
+            H.eq({ on_disk(p, id).first, on_disk(p, id).last }, { 6, 6 })
+            local res = tool(p.root .. "/src", p.base, "new", "a.lua", "1", { stdin = "first line" })
+            H.eq({ res.code, res.stderr }, { 0, "" })
+            local second = on_disk(p, (res.stdout:match("^([%w%-]+)\n$")))
+            H.eq({ second.path, second.first }, { "src/a.lua", 1 })
+        end,
+    },
+    {
+        "new refuses lines outside the file",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local res = tool(p.root, p.base, "new", "a.lua", "5", "7", { stdin = "x" })
+            H.eq({ res.code, res.stderr }, { 1, "parley: lines 5-7 are not in a.lua, which has 6\n" })
+            res = tool(p.root, p.base, "new", "a.lua", "0", { stdin = "x" })
+            H.eq({ res.code, res.stderr }, { 1, "parley: lines 0-0 are not in a.lua, which has 6\n" })
+            H.eq(ok_run(p, "list", "--all"), "")
+        end,
+    },
+    {
+        "new refuses a file outside the checkout, a missing file and bad flags",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local outside = H.tmpdir() .. "/b.lua"
+            H.write(outside, LINES)
+            local function says(msg, ...)
+                local res = tool(p.root, p.base, "new", ...)
+                H.eq({ res.code, res.stdout, res.stderr }, { 1, "", "parley: " .. msg .. "\n" })
+            end
+            says(outside .. " is not in the checkout " .. p.root, outside, "1", { stdin = "x" })
+            says("no file nope.lua", "nope.lua", "1", { stdin = "x" })
+            says("--title needs a value", "a.lua", "1", "--title")
+            says("new does not take --colour", "a.lua", "1", "--colour", "red")
+            says("new takes <path> <first> [<last>] [--title <t>] [--severity <s>]", "a.lua", "x")
+            says("new takes <path> <first> [<last>] [--title <t>] [--severity <s>]", "a.lua", "1", "2", "3")
+            says("new takes <path> <first> [<last>] [--title <t>] [--severity <s>]", "a.lua", "3", "2")
+            H.eq(ok_run(p, "list", "--all"), "")
+        end,
+    },
+    {
+        "draft replaces the unsent text",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local ask = { { "You", "q" } }
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "gl", comments = ask, reply = { "old" } })
+            H.eq(ok_run(p, "draft", t.id, { stdin = "new one\r\nsecond\n" }), "")
+            local saved = on_disk(p, t.id)
+            H.eq(saved.reply, { "new one", "second" })
+            H.eq(#saved.comments, 1)
+            H.eq({ saved.comments[1].author, saved.comments[1].lines }, { "You", { "q" } })
+        end,
+    },
+    {
+        "reply and draft name a thread that is there",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local res = tool(p.root, p.base, "reply", "../x", { stdin = "hi" })
+            H.eq({ res.code, res.stderr }, { 1, "parley: not a thread id: ../x\n" })
+            res = tool(p.root, p.base, "draft", { stdin = "hi" })
+            H.eq({ res.code, res.stderr }, { 1, "parley: draft takes one thread id\n" })
+            res = tool(p.root, p.base, "reply", "20260101T000000Z-ffff", { stdin = "hi" })
+            H.eq(res.code, 1)
+            H.has(res.stderr, "parley: no thread 20260101T000000Z-ffff in ")
         end,
     },
     {

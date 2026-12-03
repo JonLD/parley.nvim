@@ -27,6 +27,12 @@ local NAMES = { "list", "show", "reply", "new", "draft", "stop" }
 -- The flags a thread can have, in the order they are printed.
 local FLAG_ORDER = { "waiting", "draft", "resolved", "lines removed", "position unsure", "file missing" }
 local SUMMARY_CHARS = 60
+local is_windows = vim.fn.has("win32") == 1
+
+--- Paths as compared: Windows file names ignore case.
+local function fold(s)
+    return is_windows and s:lower() or s
+end
 
 ---@param io parley.CliIO
 ---@return integer
@@ -148,6 +154,19 @@ local function file_of(repo, id)
     return vim.fs.joinpath(repo.dir, id .. ".md")
 end
 
+--- The one thread id command `name` takes in `args`. Only letters, digits and "-" pass, so an id cannot name a path.
+---@return string|nil id, string|nil err
+local function id_in(name, args)
+    local id = args[1]
+    if not id or #args > 1 then
+        return nil, name .. " takes one thread id"
+    end
+    if not id:match("^[%w%-]+$") then
+        return nil, "not a thread id: " .. id
+    end
+    return id
+end
+
 ---@type table<string, fun(run: parley.CliRun, args: string[]): integer>
 M.commands = {}
 
@@ -193,12 +212,9 @@ end
 
 --- Prints one thread: where it is, its code lines, its comments and its unsent reply.
 function M.commands.show(run, args)
-    local id = args[1]
-    if not id or #args > 1 then
-        return fail(run.io, "show takes one thread id")
-    end
-    if not id:match("^[%w%-]+$") then
-        return fail(run.io, "not a thread id: " .. id)
+    local id, bad = id_in("show", args)
+    if not id then
+        return fail(run.io, bad)
     end
     local repo, err = repo_of(run)
     if not repo then
@@ -249,14 +265,161 @@ function M.commands.show(run, args)
     return 0
 end
 
-local function not_available(name)
-    return function(run)
-        return fail(run.io, name .. " is not available in this version")
+--- Standard input as lines: CRLF made LF and one trailing newline dropped. Nil when it holds no text.
+---@param run parley.CliRun
+---@return string[]|nil
+local function text_in(run)
+    local text = (run.io.stdin() or ""):gsub("\r\n", "\n"):gsub("\n$", "")
+    if not text:find("%S") then
+        return nil
     end
+    return vim.split(text, "\n", { plain = true })
 end
-M.commands.reply = not_available("reply")
-M.commands.new = not_available("new")
-M.commands.draft = not_available("draft")
+
+---@return parley.Comment
+local function claude_comment(lines)
+    local time = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]]
+    return { author = "Claude", time = time, lines = lines }
+end
+
+--- Reads thread `args[1]` from its file as it is now, gives it to `change`, and saves it. `change` returns an error
+--- message to leave the file alone.
+---@param run parley.CliRun
+---@param name string the command, for its usage message
+---@param change fun(thread: parley.Thread, lines: string[]): string|nil
+---@return integer
+local function change_thread(run, name, args, change)
+    local id, bad = id_in(name, args)
+    if not id then
+        return fail(run.io, bad)
+    end
+    local lines = text_in(run)
+    if not lines then
+        return fail(run.io, "no text on standard input")
+    end
+    local repo, err = repo_of(run)
+    if not repo then
+        return fail(run.io, err)
+    end
+    local thread, _, read_err = Store.read(repo.dir, id)
+    if read_err then
+        return fail(run.io, ("%s: %s"):format(file_of(repo, id), read_err))
+    elseif not thread then
+        return fail(run.io, ("no thread %s in %s"):format(id, repo.dir))
+    end
+    local refused = change(thread, lines)
+    if refused then
+        return fail(run.io, refused)
+    end
+    local saved, save_err = Store.save(repo.dir, thread, Store.quote(repo.dir, thread))
+    if not saved then
+        return fail(run.io, save_err)
+    end
+    return 0
+end
+
+--- Adds Claude's comment, the text on standard input, to an AI thread.
+function M.commands.reply(run, args)
+    return change_thread(run, "reply", args, function(thread, lines)
+        if thread.kind ~= "ai" then
+            return ("%s is a GitLab thread; use draft to change its unsent text"):format(thread.id)
+        end
+        table.insert(thread.comments, claude_comment(lines))
+    end)
+end
+
+--- Replaces the unsent text of a GitLab thread with the text on standard input.
+function M.commands.draft(run, args)
+    return change_thread(run, "draft", args, function(thread, lines)
+        if thread.kind ~= "gl" then
+            return ("%s is an AI thread; use reply"):format(thread.id)
+        end
+        thread.reply = lines
+    end)
+end
+
+local NEW_USAGE = "new takes <path> <first> [<last>] [--title <t>] [--severity <s>]"
+local NEW_FLAGS = { ["--title"] = "title", ["--severity"] = "severity" }
+
+--- Starts an AI thread on lines of a file in the checkout, with Claude's comment from standard input, and prints its
+--- id.
+function M.commands.new(run, args)
+    local given, opts = {}, {}
+    local i = 1
+    while i <= #args do
+        local a = args[i]
+        if NEW_FLAGS[a] then
+            if not args[i + 1] then
+                return fail(run.io, a .. " needs a value")
+            end
+            opts[NEW_FLAGS[a]] = args[i + 1]
+            i = i + 2
+        elseif vim.startswith(a, "--") then
+            return fail(run.io, "new does not take " .. a)
+        else
+            table.insert(given, a)
+            i = i + 1
+        end
+    end
+    local path, first_arg, last_arg = given[1], given[2], given[3] or given[2]
+    local numbers = first_arg and first_arg:match("^%d+$") and last_arg:match("^%d+$")
+    local first, last = tonumber(first_arg), tonumber(last_arg)
+    if #given < 2 or #given > 3 or not numbers or first > last then
+        return fail(run.io, NEW_USAGE)
+    end
+    local lines = text_in(run)
+    if not lines then
+        return fail(run.io, "no text on standard input")
+    end
+    local repo, err = repo_of(run)
+    if not repo then
+        return fail(run.io, err)
+    end
+
+    local file = vim.uv.fs_realpath(vim.fn.fnamemodify(path, ":p"))
+    local text, code
+    if file then
+        file = vim.fs.normalize(file)
+        text, code = read_code(file)
+    end
+    if not text then
+        return fail(run.io, "no file " .. path)
+    end
+    local prefix = repo.toplevel:gsub("/$", "") .. "/"
+    if fold(file:sub(1, #prefix)) ~= fold(prefix) then
+        return fail(run.io, ("%s is not in the checkout %s"):format(path, repo.toplevel))
+    end
+    if first < 1 or last > #code then
+        return fail(run.io, ("lines %d-%d are not in %s, which has %d"):format(first, last, path, #code))
+    end
+
+    local snapshot, snapshot_err = Store.put_snapshot(repo.dir, text)
+    if not snapshot then
+        return fail(run.io, snapshot_err)
+    end
+    ---@type parley.Thread
+    local thread = {
+        id = Store.new_id(),
+        kind = "ai",
+        path = file:sub(#prefix + 1),
+        side = "new",
+        first = first,
+        last = last,
+        base = { snapshot = snapshot },
+        resolved = false,
+        outdated = false,
+        title = opts.title,
+        severity = opts.severity,
+        comments = { claude_comment(lines) },
+        rt = { dir = repo.dir, collapsed = false },
+    }
+    local saved, save_err = Store.save(repo.dir, thread, vim.list_slice(code, first, last))
+    if not saved then
+        return fail(run.io, save_err)
+    end
+    run.io.out(thread.id .. "\n")
+    return 0
+end
 
 --- Claude's turn ending only matters to a running Neovim, so outside one there is nothing to do.
 function M.commands.stop()

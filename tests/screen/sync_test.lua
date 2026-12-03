@@ -205,6 +205,21 @@ return {
         end,
     },
     {
+        "a reply from the tool shows in a running Neovim",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            local cmd = { vim.v.progpath, "--clean", "-l", H.root .. "/claude/skills/parley/parley.lua" }
+            vim.list_extend(cmd, { "reply", t.id, "--dir", p.base })
+            local res = vim.system(cmd, { cwd = p.root, text = true, stdin = "from the tool\n" }):wait()
+            H.eq({ res.code, res.stderr }, { 0, "" })
+            child:settle(EVENT_MS)
+            H.ok(child:row("from the tool"), "the float does not show the tool's reply")
+            H.has(line_with(child, "AI you and Claude"), "unread")
+        end,
+    },
+    {
         "entering the thread clears unread",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
