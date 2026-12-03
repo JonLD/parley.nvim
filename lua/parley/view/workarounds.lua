@@ -332,6 +332,7 @@ end
 function M.place(win, view, focused)
     local info = fn.getwininfo(win)[1]
     local width = math.max(info.width - info.textoff, 10)
+    view.textoff = info.textoff
     local starts = {}
     for id, pos in pairs(view.pos) do
         local float = view.floats[id]
@@ -364,6 +365,29 @@ function M.place(win, view, focused)
             end
         end
     end
+end
+
+--- Calls `on_change` soon after a redraw that left a code window's text starting at another column than its floats
+--- were placed at. A 'statuscolumn' can change width as it is drawn, which no event tells of.
+function M.on_textoff_change(on_change)
+    local queued = false
+    api.nvim_set_decoration_provider(api.nvim_create_namespace("parley_textoff"), {
+        on_end = function()
+            if queued then
+                return
+            end
+            for win, view in pairs(layout().views) do
+                if view.textoff and api.nvim_win_is_valid(win) and fn.getwininfo(win)[1].textoff ~= view.textoff then
+                    queued = true
+                    vim.schedule(function()
+                        queued = false
+                        on_change()
+                    end)
+                    return
+                end
+            end
+        end,
+    })
 end
 
 --- Scrolls code window `host` so the cursor in its thread float `float` is on screen, and the edge of the box too

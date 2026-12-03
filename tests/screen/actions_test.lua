@@ -149,6 +149,8 @@ return {
         "za where there is no thread is the plain key",
         function()
             local child = open({ { first = 5, comments = TWO } })
+            -- A config may fold by expression, where a fold cannot be made by hand.
+            child:cmd("setlocal foldmethod=manual")
             child:cmd("10,12fold")
             child:keys("10Gza")
             H.eq(child:lua([[return vim.fn.foldclosed(10)]]), -1)

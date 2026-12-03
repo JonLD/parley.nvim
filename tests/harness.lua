@@ -267,6 +267,15 @@ function Child:keys(str)
     end
 end
 
+--- Like `keys`, but each key does what Neovim itself does with it, whatever a config has mapped it to. Each key must
+--- be a whole command: a key that waits for another, such as CTRL-W, leaves the child unable to answer.
+function Child:keys_builtin(str)
+    for _, key in ipairs(split_keys(str)) do
+        self:lua([[vim.api.nvim_feedkeys(vim.keycode(...), "nt", false)]], key)
+        vim.wait(H.key_delay)
+    end
+end
+
 function Child:settle(ms)
     vim.wait(ms or 60)
     self:cmd("redraw")

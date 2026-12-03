@@ -224,6 +224,9 @@ function M.setup()
         thread_buf.on_redraw(function()
             M.refresh(true)
         end)
+        workarounds.on_textoff_change(function()
+            M.refresh(true)
+        end)
     end
 end
 

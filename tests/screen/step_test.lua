@@ -118,7 +118,7 @@ return {
         function()
             local long = ("word "):rep(60):sub(1, -2)
             local child = open({ { first = 3, comments = { { "Claude", long } } } })
-            child:keys("<C-e><C-e><C-e><C-e><C-e><C-e>")
+            child:keys_builtin("<C-e><C-e><C-e><C-e><C-e><C-e>")
             child:settle()
             local s = child:screen()
             H.has(s[1], "│ ")
@@ -133,6 +133,9 @@ return {
         "a thread at the bottom does not draw over the status line",
         function()
             local child = open({ { first = 21, comments = TWO } })
+            -- A config may hide the status line, which this test is about.
+            child:cmd("set laststatus=2")
+            child:settle()
             local s = child:screen()
             H.has(s[21], "line 21")
             H.has(s[22], "╭─ AI")

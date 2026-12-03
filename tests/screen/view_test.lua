@@ -31,9 +31,10 @@ return {
         function()
             local child = open({ { first = 5, last = 7, comments = TWO } })
             local s = child:screen()
-            H.ok(vim.startswith(s[5], "┌ line 5"))
-            H.ok(vim.startswith(s[6], "│ line 6"))
-            H.ok(vim.startswith(s[7], "AIline 7"))
+            -- The gutter mark comes first; line numbers may stand between it and the text.
+            H.ok(s[5]:match("^┌[%s%d]*line 5$"), s[5])
+            H.ok(s[6]:match("^│[%s%d]*line 6$"), s[6])
+            H.ok(s[7]:match("^AI[%s%d]*line 7$"), s[7])
             H.has(s[8], "  ╭─ AI you and Claude · lines 5-7 ─")
             H.has(s[9], "  │ Claude  first")
             H.has(s[10], "  │ You  second")
@@ -104,6 +105,26 @@ return {
             ]])
             H.eq(#rows, 2)
             H.ok(rows[1] < rows[2], "the narrow window needs more rows")
+        end,
+    },
+    {
+        "the floats follow a status column that widens as it is drawn",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            child:lua([[
+                function _G.parley_stc()
+                    return _G.wide and "%l      " or "%l "
+                end
+                vim.wo.statuscolumn = "%!v:lua.parley_stc()"
+            ]])
+            child:settle()
+            child:lua([[_G.wide = true]])
+            child:cmd("redraw!")
+            child:settle(200)
+            local s = child:screen()
+            local header, body = child:row("╭─ AI"), child:row("│ Claude  first")
+            H.ok(header and body, "no thread on screen")
+            H.eq(vim.fn.strdisplaywidth(s[body]:match("^(.-)│")), vim.fn.strdisplaywidth(s[header]:match("^(.-)╭")))
         end,
     },
     {

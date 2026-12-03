@@ -59,7 +59,7 @@ return {
         function()
             local child = open(5)
             for _ = 1, 8 do
-                child:keys("<C-e>")
+                child:keys_builtin("<C-e>")
                 child:settle(30)
                 H.ok(aligned(child))
             end
@@ -69,9 +69,9 @@ return {
         "still aligned when scrolling from the other window",
         function()
             local child = open(5)
-            child:keys("<C-w>h")
+            child:cmd("wincmd h")
             for _ = 1, 8 do
-                child:keys("<C-e>")
+                child:keys_builtin("<C-e>")
                 child:settle(30)
                 H.ok(aligned(child))
             end
@@ -134,13 +134,13 @@ return {
             local right = numbered(60, { [10] = "line 10 " .. ("x"):rep(150) })
             local child = open(5, nil, right)
             child:cmd("windo setlocal wrap")
-            child:keys("<C-w>h")
+            child:cmd("wincmd h")
             -- The cursor on the bottom row stays where it is while the window scrolls.
-            child:keys("L")
+            child:keys_builtin("L")
             child:settle()
             local tops = {}
             for i = 1, 20 do
-                child:keys("<C-e>")
+                child:keys_builtin("<C-e>")
                 child:settle(30)
                 tops[i] = child:lua([[return vim.fn.line("w0")]])
             end
@@ -156,7 +156,7 @@ return {
             child:cmd("windo setlocal wrap")
             child:cmd("set mousescroll=ver:1")
             -- The right window is current, with its cursor on the bottom row so scrolling does not move it.
-            child:keys("L")
+            child:keys_builtin("L")
             child:settle()
             local rows, tops = {}, {}
             for i = 1, 20 do
