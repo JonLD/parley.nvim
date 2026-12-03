@@ -74,13 +74,14 @@ end
 --- Makes `thread`'s float in the current code window the current window, with the cursor on its "top" or
 --- "bottom" edge.
 ---@param edge "top"|"bottom"
+---@return boolean entered false when the thread has no float in that window
 function M.enter(thread, edge)
     local win = api.nvim_get_current_win()
     local host = layout.host_of(win) or win
     local view = layout.views[host]
     local float = layout.float_of(host, thread)
     if not float then
-        return
+        return false
     end
     -- The cursor is set first, so the code window scrolls once, to where it ends up.
     api.nvim_win_call(float, function()
@@ -98,6 +99,7 @@ function M.enter(thread, edge)
     api.nvim_set_current_win(float)
     entered = float
     M.refresh(false)
+    return true
 end
 
 --- From a thread: back to its code window, with the cursor on `line`.

@@ -171,6 +171,25 @@ return {
         end,
     },
     {
+        "when the thread cannot be entered, the reply key warns and leaves the code alone",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            child:lua([[
+                _G.notes = {}
+                vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
+                require("parley.view.layout").float_of = function() return nil end
+            ]])
+            child:keys("]r<leader>ir")
+            child:settle()
+            H.eq(child:lua([[return vim.fn.mode()]]), "n")
+            H.eq(in_code(child), true)
+            H.eq(child:lua([[return vim.api.nvim_buf_get_lines(0, 0, -1, false)]]), numbered(40))
+            local notes = child:lua([[return _G.notes]])
+            H.eq(#notes, 1)
+            H.eq(notes[1][2], vim.log.levels.WARN)
+        end,
+    },
+    {
         "<leader>id resolves and unresolves",
         function()
             local child, p = open({ { first = 5, comments = TWO } })

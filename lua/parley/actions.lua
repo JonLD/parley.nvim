@@ -82,8 +82,11 @@ end
 local function open_and_type(thread)
     thread.rt.collapsed = false
     view.refresh(true)
-    view.enter(thread, "bottom")
-    vim.cmd("startinsert!")
+    if view.enter(thread, "bottom") then
+        vim.cmd("startinsert!")
+    else
+        util.warn("the thread could not be shown here to type in")
+    end
 end
 
 --- Starts a thread of `kind` ("ai" by default) and puts the cursor in its reply, in insert mode. The thread is about
