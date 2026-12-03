@@ -51,10 +51,10 @@ local function code_buf()
         table.insert(wins, api.nvim_tabpage_get_win(api.nvim_list_tabpages()[previous]))
     end
     table.insert(wins, current)
-    local layout = require("parley.view.layout")
+    local Layout = require("parley.view.layout")
     for _, win in ipairs(wins) do
         if win ~= 0 and api.nvim_win_is_valid(win) then
-            local buf = api.nvim_win_get_buf(layout.host_of(win) or win)
+            local buf = api.nvim_win_get_buf(Layout.host_of(win) or win)
             if not is_health(buf) then
                 return buf
             end

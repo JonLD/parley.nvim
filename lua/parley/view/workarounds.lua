@@ -1,8 +1,8 @@
 -- The ways around gaps in Neovim that showing a thread inline runs into. A thread is a float laid over virtual
 -- lines reserved for it, and Neovim neither scopes virtual lines to one window nor moves a float with the text.
-local thread_buf = require("parley.view.thread_buf")
-local threads = require("parley.threads")
-local util = require("parley.util")
+local ThreadBuf = require("parley.view.thread_buf")
+local Threads = require("parley.threads")
+local Util = require("parley.util")
 
 local M = {}
 
@@ -44,7 +44,7 @@ function M.window_namespace(win)
     if api.nvim__ns_set then
         api.nvim__ns_set(ns, { wins = { win } })
     else
-        util.error_once(
+        Util.error_once(
             "this Neovim has no nvim__ns_set, so a buffer shown in two windows of different widths may draw threads wrong"
         )
     end
@@ -415,7 +415,7 @@ end
 --- when the cursor is on the thread's first or last row.
 function M.reveal(float, host)
     local view = layout().views[host]
-    local thread = thread_buf.thread_of(api.nvim_win_get_buf(float))
+    local thread = ThreadBuf.thread_of(api.nvim_win_get_buf(float))
     local pos = view and thread and view.pos[thread.id]
     if not pos then
         return
@@ -450,7 +450,7 @@ end
 -- The open threads under line `line` of `buf`, in the order they are drawn.
 local function open_at(buf, line)
     local out = {}
-    for _, thread in ipairs(threads.by_line(buf)[line] or {}) do
+    for _, thread in ipairs(Threads.by_line(buf)[line] or {}) do
         if not thread.rt.collapsed then
             table.insert(out, thread)
         end
@@ -536,13 +536,13 @@ function M.thread_step(motion)
     if vim.v.count ~= 0 then
         return motion
     end
-    local thread = thread_buf.thread_of(api.nvim_get_current_buf())
+    local thread = ThreadBuf.thread_of(api.nvim_get_current_buf())
     local host = layout().host_of(api.nvim_get_current_win())
     if not (thread and host) then
         return plain(motion)
     end
     local buf = api.nvim_win_get_buf(host)
-    local _, line = threads.range(buf, thread)
+    local _, line = Threads.range(buf, thread)
     if not line then
         return plain(motion)
     end

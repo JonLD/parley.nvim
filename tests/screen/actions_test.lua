@@ -1,5 +1,5 @@
 local H = require("tests.harness")
-local store = require("parley.store")
+local Store = require("parley.store")
 
 local function numbered(n)
     local out = {}
@@ -23,7 +23,7 @@ local function open(specs)
 end
 local function saved(p)
     require("parley.config").setup({ dir = p.base })
-    return store.load(store.locate(p.root).dir)
+    return Store.load(Store.locate(p.root).dir)
 end
 local function in_code(child)
     return child:lua([[return vim.api.nvim_buf_get_name(0):match("a%.lua$") ~= nil]])

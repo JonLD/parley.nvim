@@ -1,4 +1,4 @@
-local highlights = require("parley.view.highlights")
+local Highlights = require("parley.view.highlights")
 
 local M = {}
 
@@ -64,7 +64,7 @@ end
 
 --- `joined`: the thread sits directly under another open one, so its header is the divider between them.
 function M.header(thread, width, joined, first, last, outdated)
-    local k = highlights.kind(thread.kind)
+    local k = Highlights.kind(thread.kind)
     local corner = joined and "├─ " or "╭─ "
     return pad({
         { corner .. k.label .. " ", k.hl },
@@ -73,13 +73,13 @@ function M.header(thread, width, joined, first, last, outdated)
 end
 
 function M.footer(thread, width)
-    local k = highlights.kind(thread.kind)
+    local k = Highlights.kind(thread.kind)
     return pad({ { "╰", k.line_hl } }, width, "─", k.line_hl)
 end
 
 --- One line standing for a folded thread: its title, how many comments, and the latest of them.
 function M.summary(thread, width, first, last, outdated)
-    local k = highlights.kind(thread.kind)
+    local k = Highlights.kind(thread.kind)
     local count, latest = #thread.comments, nil
     if thread.reply then
         count = count + 1

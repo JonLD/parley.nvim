@@ -1,8 +1,8 @@
-local carry = require("parley.carry")
-local config = require("parley.config")
-local pane = require("parley.pane")
-local store = require("parley.store")
-local util = require("parley.util")
+local Carry = require("parley.carry")
+local Config = require("parley.config")
+local Pane = require("parley.pane")
+local Store = require("parley.store")
+local Util = require("parley.util")
 
 local M = {}
 
@@ -29,7 +29,7 @@ local function emit(event, thread, buf)
     for _, fn in ipairs(listeners) do
         local ok, err = pcall(fn, event, thread, buf)
         if not ok then
-            util.error(("a change listener failed: %s"):format(err))
+            Util.error(("a change listener failed: %s"):format(err))
         end
     end
 end
@@ -47,7 +47,7 @@ local function load(dir)
     if folder then
         return folder
     end
-    local list, problems = store.load(dir)
+    local list, problems = Store.load(dir)
     folder = { threads = {}, problems = #problems > 0 }
     for _, thread in ipairs(list) do
         -- A thread whose save failed is newer in memory than in its file.
@@ -62,7 +62,7 @@ local function load(dir)
     for _, problem in ipairs(problems) do
         if not reported[problem.file] then
             reported[problem.file] = true
-            util.warn(("could not read thread file %s: %s"):format(problem.file, problem.err))
+            Util.warn(("could not read thread file %s: %s"):format(problem.file, problem.err))
         end
     end
     folders[dir] = folder
@@ -118,7 +118,7 @@ end
 
 --- Lines `first..last` of the text the thread is based on, or nil when that text is missing.
 local function quote(thread)
-    local text = store.get_snapshot(thread.rt.dir, thread.base.snapshot)
+    local text = Store.get_snapshot(thread.rt.dir, thread.base.snapshot)
     if not text then
         return nil
     end
@@ -129,7 +129,7 @@ end
 local function write(thread)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.outdated = thread.rt.saved_outdated or false
-    return store.save(thread.rt.dir, copy, quote(thread))
+    return Store.save(thread.rt.dir, copy, quote(thread))
 end
 
 --- Writes the thread's file. A write that fails is reported, once until one works again, and stays pending.
@@ -145,7 +145,7 @@ local function save(thread)
     stop_timer(pending_entry(thread))
     if not failed[k] then
         failed[k] = true
-        util.error(err)
+        Util.error(err)
     end
     return false
 end
@@ -156,7 +156,7 @@ local function save_later(thread)
     entry.timer = entry.timer or assert(vim.uv.new_timer())
     entry.timer:stop()
     entry.timer:start(
-        config.options.save_delay_ms,
+        Config.options.save_delay_ms,
         0,
         vim.schedule_wrap(function()
             if pending[k] == entry then
@@ -199,10 +199,10 @@ end
 --- of another branch for a moment during a checkout, or a revision diffview shows, so what carrying finds is only
 --- shown, and only in `buf`; `rebase` saves it. A missing snapshot is saved, as it does not depend on the text.
 local function place(buf, thread, text)
-    local snapshot = store.get_snapshot(thread.rt.dir, thread.base.snapshot)
+    local snapshot = Store.get_snapshot(thread.rt.dir, thread.base.snapshot)
     local first, last, outdated
     if snapshot then
-        local carried = carry.carry(snapshot, text, thread.first, thread.last)
+        local carried = Carry.carry(snapshot, text, thread.first, thread.last)
         first, last = carried.first, carried.last
         outdated = carried.outdated and "lines removed" or false
     else
@@ -226,7 +226,7 @@ end
 ---@return boolean
 function M.attach(buf)
     buf = bufnr(buf)
-    local info = pane.of(buf)
+    local info = Pane.of(buf)
     if not info then
         return false
     end
@@ -325,11 +325,11 @@ function M.create(buf, kind, first, last)
     if not valid_attached(buf) and not M.attach(buf) then
         error("parley: this buffer is not a file in a git repository")
     end
-    local info = assert(pane.of(buf))
+    local info = assert(Pane.of(buf))
     local folder = load(info.dir)
-    local snapshot, err = store.put_snapshot(info.dir, buf_text(buf))
+    local snapshot, err = Store.put_snapshot(info.dir, buf_text(buf))
     local thread = {
-        id = store.new_id(),
+        id = Store.new_id(),
         kind = kind,
         path = info.path,
         side = info.side,
@@ -346,7 +346,7 @@ function M.create(buf, kind, first, last)
         err = select(2, write(thread))
     end
     if err then
-        util.error(err)
+        Util.error(err)
         return nil
     end
     folder.threads[thread.id] = thread
@@ -384,9 +384,9 @@ function M.delete(thread)
     if not thread then
         return false
     end
-    local ok, err = store.remove(thread.rt.dir, thread.id)
+    local ok, err = Store.remove(thread.rt.dir, thread.id)
     if not ok then
-        util.error(err)
+        Util.error(err)
         return false
     end
     cancel(thread)
@@ -412,13 +412,13 @@ local function collect(dir)
     if not folder or folder.problems then
         return
     end
-    local on_disk, problems = store.load(dir)
+    local on_disk, problems = Store.load(dir)
     if #problems > 0 then
         return
     end
     local keep = vim.tbl_values(folder.threads)
     vim.list_extend(keep, on_disk)
-    store.gc_snapshots(dir, keep)
+    Store.gc_snapshots(dir, keep)
 end
 
 --- Call after `buf` was written: every attached thread is carried to the written text and saved against it. Only a
@@ -428,7 +428,7 @@ function M.rebase(buf)
     if not valid_attached(buf) or vim.bo[buf].buftype ~= "" then
         return
     end
-    local info = pane.of(buf)
+    local info = Pane.of(buf)
     if not info then
         return
     end
@@ -438,17 +438,17 @@ function M.rebase(buf)
     for _, thread in ipairs(M.for_buf(buf)) do
         local dir = thread.rt.dir
         if shas[dir] == nil then
-            local sha, err = store.put_snapshot(dir, text)
+            local sha, err = Store.put_snapshot(dir, text)
             if not sha then
-                util.error_once(err)
+                Util.error_once(err)
             end
             shas[dir] = sha or false
         end
         if shas[dir] then
-            local snapshot = store.get_snapshot(dir, thread.base.snapshot)
+            local snapshot = Store.get_snapshot(dir, thread.base.snapshot)
             local first, last, outdated
             if snapshot then
-                local carried = carry.carry(snapshot, text, thread.first, thread.last)
+                local carried = Carry.carry(snapshot, text, thread.first, thread.last)
                 first, last = carried.first, carried.last
                 outdated = carried.outdated and "lines removed" or false
             else
@@ -485,8 +485,8 @@ function M.reload(opts)
         reported = {}
     end
     folders = {}
-    store.forget()
-    pane.forget_all()
+    Store.forget()
+    Pane.forget_all()
     local bufs = vim.tbl_keys(attached)
     table.sort(bufs)
     attached = {}
@@ -505,10 +505,10 @@ function M.head_changed(gitdir)
     local bufs = vim.tbl_keys(attached)
     table.sort(bufs)
     for _, buf in ipairs(bufs) do
-        local old = valid_attached(buf) and pane.of(buf)
+        local old = valid_attached(buf) and Pane.of(buf)
         if old and old.gitdir == gitdir then
-            pane.forget(buf)
-            local new = pane.of(buf)
+            Pane.forget(buf)
+            local new = Pane.of(buf)
             if not new or new.dir ~= old.dir then
                 if not vim.bo[buf].modified then
                     vim.cmd.checktime(buf)

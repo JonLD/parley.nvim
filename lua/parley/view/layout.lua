@@ -1,9 +1,9 @@
-local highlights = require("parley.view.highlights")
-local keys = require("parley.keys")
-local render = require("parley.view.render")
-local thread_buf = require("parley.view.thread_buf")
-local threads = require("parley.threads")
-local workarounds = require("parley.view.workarounds")
+local Highlights = require("parley.view.highlights")
+local Keys = require("parley.keys")
+local Render = require("parley.view.render")
+local ThreadBuf = require("parley.view.thread_buf")
+local Threads = require("parley.threads")
+local Workarounds = require("parley.view.workarounds")
 
 local M = {}
 
@@ -46,7 +46,7 @@ local function view_for(win)
     local buf = api.nvim_win_get_buf(win)
     if not view then
         view = {
-            ns = workarounds.window_namespace(win),
+            ns = Workarounds.window_namespace(win),
             buf = buf,
             floats = {},
             cfg = {},
@@ -70,7 +70,7 @@ local function ensure_float(view, win, thread)
     if float and api.nvim_win_is_valid(float) then
         return float
     end
-    float = api.nvim_open_win(thread_buf.ensure(thread), false, {
+    float = api.nvim_open_win(ThreadBuf.ensure(thread), false, {
         relative = "win",
         win = win,
         row = 0,
@@ -93,11 +93,11 @@ local function ensure_float(view, win, thread)
         winfixbuf = true,
         statuscolumn = STATUSCOLUMN,
         winhighlight = "Normal:ParleyBody,NormalNC:ParleyBody,NormalFloat:ParleyBody,EndOfBuffer:ParleyBody",
-    }, workarounds.float_options())
+    }, Workarounds.float_options())
     for name, value in pairs(options) do
         api.nvim_set_option_value(name, value, { win = float, scope = "local" })
     end
-    keys.thread(api.nvim_win_get_buf(float))
+    Keys.thread(api.nvim_win_get_buf(float))
     view.floats[thread.id] = float
     view.cfg[thread.id] = nil
     return float
@@ -106,9 +106,9 @@ end
 -- The kind's label beside a thread's last line, and a bracket along the lines above it when it is about several.
 local function mark_gutter(buf)
     api.nvim_buf_clear_namespace(buf, signs_ns, 0, -1)
-    for _, thread in ipairs(threads.for_buf(buf)) do
-        local first, last = threads.range(buf, thread)
-        local k = highlights.kind(thread.kind)
+    for _, thread in ipairs(Threads.for_buf(buf)) do
+        local first, last = Threads.range(buf, thread)
+        local k = Highlights.kind(thread.kind)
         api.nvim_buf_set_extmark(
             buf,
             signs_ns,
@@ -129,7 +129,7 @@ end
 -- The virtual lines under each line of `buf` that has threads, as wide as `win`'s text, opening floats for the
 -- open threads and noting where each sits.
 local function blocks_for(win, view)
-    local by_line, lines = threads.by_line(view.buf)
+    local by_line, lines = Threads.by_line(view.buf)
     local info = fn.getwininfo(win)[1]
     local width = math.max(info.width - info.textoff, 10)
     local blocks, shown = {}, {}
@@ -139,20 +139,20 @@ local function blocks_for(win, view)
         -- The open thread whose box still needs its bottom edge.
         local open
         for _, thread in ipairs(by_line[line]) do
-            local first, last = threads.range(view.buf, thread)
-            local outdated = threads.outdated(view.buf, thread)
+            local first, last = Threads.range(view.buf, thread)
+            local outdated = Threads.outdated(view.buf, thread)
             if thread.rt.collapsed then
                 if open then
-                    table.insert(virt, render.footer(open, width))
+                    table.insert(virt, Render.footer(open, width))
                     open = nil
                 end
-                table.insert(virt, render.summary(thread, width, first, last, outdated))
+                table.insert(virt, Render.summary(thread, width, first, last, outdated))
             else
                 local float = ensure_float(view, win, thread)
                 shown[thread.id] = true
                 api.nvim_win_set_config(float, { width = width })
                 local rows = api.nvim_win_text_height(float, {}).all
-                table.insert(virt, render.header(thread, width, open ~= nil, first, last, outdated))
+                table.insert(virt, Render.header(thread, width, open ~= nil, first, last, outdated))
                 view.pos[thread.id] = { line = line, off = #virt, rows = rows }
                 for _ = 1, rows do
                     table.insert(virt, { { (" "):rep(width), "ParleyBody" } })
@@ -161,7 +161,7 @@ local function blocks_for(win, view)
             end
         end
         if open then
-            table.insert(virt, render.footer(open, width))
+            table.insert(virt, Render.footer(open, width))
         end
         blocks[line] = virt
     end
@@ -216,15 +216,15 @@ function M.update()
         if not marked[buf] then
             marked[buf] = true
             mark_gutter(buf)
-            if threads.is_attached(buf) then
-                keys.host(buf)
+            if Threads.is_attached(buf) then
+                Keys.host(buf)
             end
         end
-        if M.views[win] or #threads.for_buf(buf) > 0 then
+        if M.views[win] or #Threads.for_buf(buf) > 0 then
             blocks[win] = blocks_for(win, view_for(win))
         end
     end
-    for win, need in pairs(workarounds.spacers(wins, blocks)) do
+    for win, need in pairs(Workarounds.spacers(wins, blocks)) do
         if next(need) then
             view_for(win)
             blocks[win] = blocks[win] or {}

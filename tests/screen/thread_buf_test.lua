@@ -9,10 +9,10 @@ local function shown(spec, opts)
     child:parley(p, opts)
     child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
     child:lua([[
-        local T = require("parley.threads")
-        T.attach(0)
+        local Threads = require("parley.threads")
+        Threads.attach(0)
         require("parley.view.highlights").setup()
-        _G.t = T.for_buf(0)[1]
+        _G.t = Threads.for_buf(0)[1]
         vim.cmd("sbuffer " .. require("parley.view.thread_buf").ensure(_G.t))
         vim.api.nvim_win_set_cursor(0, { 1, 0 })
     ]])
@@ -203,17 +203,17 @@ return {
         function()
             local child = shown({ comments = TWO, reply = { "abc" } })
             local t = child:lua([[return _G.t]])
-            local store = require("parley.store")
-            local on_disk = store.load(t.rt.dir)[1]
+            local Store = require("parley.store")
+            local on_disk = Store.load(t.rt.dir)[1]
             on_disk.reply = { "xyz" }
-            assert(store.save(t.rt.dir, on_disk))
+            assert(Store.save(t.rt.dir, on_disk))
             child:cmd("Parley reload")
             child:settle()
             H.eq(lines(child), { "first", "second", "xyz" })
             child:keys("AX<Esc>")
             child:lua([[_G.t = require("parley.view.thread_buf").thread_of(0)]])
             H.eq(reply(child), { "xyzX" })
-            H.eq(store.load(t.rt.dir)[1].reply, { "xyzX" })
+            H.eq(Store.load(t.rt.dir)[1].reply, { "xyzX" })
         end,
     },
     {
@@ -267,15 +267,15 @@ return {
             local child = H.child()
             H.eq(
                 child:lua([[
-                    local hl = require("parley.view.highlights")
+                    local Highlights = require("parley.view.highlights")
                     local function count()
                         return #vim.api.nvim_get_autocmds({ group = "Parley", event = "ColorScheme" })
                     end
-                    hl.setup()
-                    hl.setup()
+                    Highlights.setup()
+                    Highlights.setup()
                     local before = count()
                     vim.api.nvim_create_augroup("Parley", { clear = true })
-                    hl.setup()
+                    Highlights.setup()
                     return { before, count() }
                 ]]),
                 { 1, 1 }

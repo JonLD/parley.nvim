@@ -92,8 +92,8 @@ return {
         function()
             local child = open(5)
             child:lua([[
-                local T = require("parley.threads")
-                T.set_resolved(T.for_buf(0)[1], true)
+                local Threads = require("parley.threads")
+                Threads.set_resolved(Threads.for_buf(0)[1], true)
             ]])
             child:settle()
             H.ok(aligned(child))

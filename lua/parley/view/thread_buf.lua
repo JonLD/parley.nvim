@@ -1,7 +1,7 @@
-local config = require("parley.config")
-local highlights = require("parley.view.highlights")
-local threads = require("parley.threads")
-local util = require("parley.util")
+local Config = require("parley.config")
+local Highlights = require("parley.view.highlights")
+local Threads = require("parley.threads")
+local Util = require("parley.util")
 
 local M = {}
 
@@ -31,7 +31,7 @@ end
 
 ---@return parley.Thread|nil
 local function live(view)
-    return threads.get(view.dir, view.id)
+    return Threads.get(view.dir, view.id)
 end
 
 local function history(thread)
@@ -91,7 +91,7 @@ local function redrawn(view, thread)
     for _, fn in ipairs(listeners) do
         local ok, err = pcall(fn, thread, view.buf)
         if not ok then
-            util.error(("a redraw listener failed: %s"):format(err))
+            Util.error(("a redraw listener failed: %s"):format(err))
         end
     end
 end
@@ -103,20 +103,20 @@ local function decorate(view, thread)
     view.rows = {}
     local function block(label, key, shade, first, last)
         api.nvim_buf_set_extmark(buf, names_ns, first, 0, {
-            virt_text = { { label .. "  ", highlights.label(key) } },
+            virt_text = { { label .. "  ", Highlights.label(key) } },
             virt_text_pos = "inline",
             hl_mode = "combine",
             right_gravity = false,
         })
         for row = first, last do
-            api.nvim_buf_set_extmark(buf, names_ns, row, 0, { line_hl_group = highlights.shade(shade) })
+            api.nvim_buf_set_extmark(buf, names_ns, row, 0, { line_hl_group = Highlights.shade(shade) })
             view.rows[row + 1] = { key = key, shade = shade }
         end
     end
     local row = 0
     for i, comment in ipairs(thread.comments) do
         local shade = i % 2 == 1 and "a" or "b"
-        block(comment.author, highlights.author_key(comment.author), shade, row, row + #comment.lines - 1)
+        block(comment.author, Highlights.author_key(comment.author), shade, row, row + #comment.lines - 1)
         row = row + #comment.lines
     end
     local reply = reply_pos(view)
@@ -131,7 +131,7 @@ end
 local function push(view, thread)
     local lines = reply_lines(view)
     if not vim.deep_equal(lines, thread.reply) then
-        threads.set_reply(thread, lines)
+        Threads.set_reply(thread, lines)
     end
     vim.bo[view.buf].modified = false
     view.matched = vim.deepcopy(lines)
@@ -230,7 +230,7 @@ end
 
 local function write(view, thread)
     push(view, thread)
-    threads.flush()
+    Threads.flush()
     vim.bo[view.buf].modified = false
 end
 
@@ -281,7 +281,7 @@ function M.setup()
     end
     if not subscribed then
         subscribed = true
-        threads.on_change(function(event)
+        Threads.on_change(function(event)
             if event == "reloaded" then
                 after_reload()
             end
@@ -319,7 +319,7 @@ function M.ensure(thread)
     if view then
         return view.buf
     end
-    thread = threads.get(thread.rt.dir, thread.id) or thread
+    thread = Threads.get(thread.rt.dir, thread.id) or thread
     local buf = api.nvim_create_buf(false, true)
     view = { dir = thread.rt.dir, id = thread.id, buf = buf, rows = {} }
     views[key_of(thread)] = view
@@ -440,11 +440,11 @@ function M.bar(buf, lnum)
     local view = views[by_buf[buf]]
     local thread = view and live(view)
     if not thread then
-        return "%#" .. highlights.bar("draft", "a") .. "#" .. BAR
+        return "%#" .. Highlights.bar("draft", "a") .. "#" .. BAR
     end
     local row = view.rows[lnum] or view.rows[#view.rows] or { key = "draft", shade = "a" }
-    local key = config.options.bars == "author" and row.key or thread.kind
-    return "%#" .. highlights.bar(key, row.shade) .. "#" .. BAR
+    local key = Config.options.bars == "author" and row.key or thread.kind
+    return "%#" .. Highlights.bar(key, row.shade) .. "#" .. BAR
 end
 
 function M.wipe(thread)

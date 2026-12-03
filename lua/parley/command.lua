@@ -1,5 +1,5 @@
 -- The subcommands of `:Parley`.
-local util = require("parley.util")
+local Util = require("parley.util")
 
 local M = {}
 
@@ -58,7 +58,7 @@ function M.run(cmd)
     end
     local sub = M.commands[name]
     if not sub then
-        util.error(("unknown subcommand %q, use one of: %s"):format(name, table.concat(names(), ", ")))
+        Util.error(("unknown subcommand %q, use one of: %s"):format(name, table.concat(names(), ", ")))
         return
     end
     sub(cmd)

@@ -1,5 +1,5 @@
+local Format = require("parley.format")
 local H = require("tests.harness")
-local format = require("parley.format")
 
 local function thread(extra)
     return vim.tbl_extend("force", {
@@ -25,13 +25,13 @@ return {
         "round trip",
         function()
             local t = thread()
-            H.eq(format.parse(format.serialise(t, { "local x = 1" })), t)
+            H.eq(Format.parse(Format.serialise(t, { "local x = 1" })), t)
         end,
     },
     {
         "first line is the thread marker and the quote is fenced",
         function()
-            local text = format.serialise(thread(), { "local x = 1" })
+            local text = Format.serialise(thread(), { "local x = 1" })
             H.ok(vim.startswith(text, "<!-- thread {"))
             H.has(text, "\n```\nlocal x = 1\n```\n")
             H.ok(vim.endswith(text, "thing\n") and not vim.endswith(text, "\n\n"))
@@ -40,8 +40,8 @@ return {
     {
         "no reply and empty reply are different",
         function()
-            H.eq(format.parse(format.serialise(thread({ reply = false }))).reply, nil)
-            H.eq(format.parse(format.serialise(thread({ reply = { "" } }))).reply, { "" })
+            H.eq(Format.parse(Format.serialise(thread({ reply = false }))).reply, nil)
+            H.eq(Format.parse(Format.serialise(thread({ reply = { "" } }))).reply, { "" })
         end,
     },
     {
@@ -50,7 +50,7 @@ return {
             local lines = { '<!-- comment {"author":"x"} -->', "<!-- reply -->", "\\<!-- thread {} -->" }
             local t = thread({ reply = lines })
             t.comments[1].lines = lines
-            H.eq(format.parse(format.serialise(t, lines)), t)
+            H.eq(Format.parse(Format.serialise(t, lines)), t)
         end,
     },
     {
@@ -58,20 +58,20 @@ return {
         function()
             local t = thread({ gitlab = { discussion = "d1" } })
             t.comments[1].note_id = 42
-            H.eq(format.parse(format.serialise(t)), t)
+            H.eq(Format.parse(Format.serialise(t)), t)
         end,
     },
     {
         "CRLF input reads the same as LF",
         function()
-            local text = format.serialise(thread(), { "q" })
-            H.eq(format.parse((text:gsub("\n", "\r\n"))), thread())
+            local text = Format.serialise(thread(), { "q" })
+            H.eq(Format.parse((text:gsub("\n", "\r\n"))), thread())
         end,
     },
     {
         "defaults for a hand-written minimal file",
         function()
-            local t = format.parse(
+            local t = Format.parse(
                 '<!-- thread {"id":"a","kind":"ai","path":"p","side":"new","first":1,"last":1,"base":{"snapshot":"s"}} -->\n'
             )
             H.eq({ t.resolved, t.outdated, t.comments, t.reply }, { false, false, {}, nil })
@@ -81,7 +81,7 @@ return {
         "bad files give an error and no thread",
         function()
             for _, text in ipairs({ "", "hello\n", "<!-- thread {not json} -->\n", '<!-- thread {"id":"a"} -->\n' }) do
-                local t, err = format.parse(text)
+                local t, err = Format.parse(text)
                 H.eq(t, nil)
                 H.ok(type(err) == "string" and err ~= "")
             end
@@ -119,11 +119,11 @@ return {
                 { comment({ time = false }), "time" },
             }
             for _, case in ipairs(cases) do
-                local t, err = format.parse(case[1])
+                local t, err = Format.parse(case[1])
                 H.eq(t, nil, case[1])
                 H.has(err, case[2])
             end
-            H.ok(format.parse(marker({ first = 2, last = 2, outdated = "lines removed", title = "t" })))
+            H.ok(Format.parse(marker({ first = 2, last = 2, outdated = "lines removed", title = "t" })))
         end,
     },
 }

@@ -100,10 +100,10 @@ local seed_count = 0
 ---@param spec { path: string, first: integer, last?: integer, kind?: string, side?: string,
 ---    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[] }
 function H.seed(project, spec)
-    local config = require("parley.config")
-    local store = require("parley.store")
-    config.setup({ dir = project.base })
-    local info = assert(store.locate(project.root))
+    local Config = require("parley.config")
+    local Store = require("parley.store")
+    Config.setup({ dir = project.base })
+    local info = assert(Store.locate(project.root))
 
     local text
     if spec.text then
@@ -130,14 +130,14 @@ function H.seed(project, spec)
         side = spec.side or "new",
         first = spec.first,
         last = spec.last or spec.first,
-        base = { snapshot = assert(store.put_snapshot(info.dir, text)) },
+        base = { snapshot = assert(Store.put_snapshot(info.dir, text)) },
         resolved = spec.resolved or false,
         outdated = false,
         comments = comments,
         reply = spec.reply,
     }
     local lines = vim.split(text, "\n", { plain = true })
-    assert(store.save(info.dir, thread, vim.list_slice(lines, thread.first, thread.last)))
+    assert(Store.save(info.dir, thread, vim.list_slice(lines, thread.first, thread.last)))
     thread.rt = { dir = info.dir, collapsed = thread.resolved }
     return thread
 end
@@ -229,14 +229,14 @@ end
 --- Maps the action keys a user's lazy.nvim `keys` spec would, through the public API.
 function H.map_action_keys(child)
     child:lua([[
-        local p = require("parley")
-        vim.keymap.set("n", "<leader>in", function() p.new_thread("ai") end)
+        local Parley = require("parley")
+        vim.keymap.set("n", "<leader>in", function() Parley.new_thread("ai") end)
         vim.keymap.set("x", "<leader>in", ":Parley new<CR>")
-        vim.keymap.set("n", "<leader>ir", p.reply)
-        vim.keymap.set("n", "<leader>id", p.resolve)
-        vim.keymap.set("n", "<leader>ix", p.delete)
-        vim.keymap.set("n", "]r", function() p.jump(1) end)
-        vim.keymap.set("n", "[r", function() p.jump(-1) end)
+        vim.keymap.set("n", "<leader>ir", Parley.reply)
+        vim.keymap.set("n", "<leader>id", Parley.resolve)
+        vim.keymap.set("n", "<leader>ix", Parley.delete)
+        vim.keymap.set("n", "]r", function() Parley.jump(1) end)
+        vim.keymap.set("n", "[r", function() Parley.jump(-1) end)
     ]])
 end
 

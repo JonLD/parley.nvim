@@ -8,9 +8,9 @@ local DESC = "parley: buffers"
 -- The autocommands that attach code buffers and keep their threads saved, replacing any made before.
 local function autocommands()
     local api = vim.api
-    local pane = require("parley.pane")
-    local threads = require("parley.threads")
-    local watch = require("parley.watch")
+    local Pane = require("parley.pane")
+    local Threads = require("parley.threads")
+    local Watch = require("parley.watch")
     local group = api.nvim_create_augroup("Parley", { clear = false })
     for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
         if autocmd.desc == DESC then
@@ -22,44 +22,44 @@ local function autocommands()
     end
     on("BufReadPost", function(ev)
         -- The checkout may have moved to another branch since the buffer's pane was last resolved.
-        pane.forget(ev.buf)
-        threads.attach(ev.buf)
+        Pane.forget(ev.buf)
+        Threads.attach(ev.buf)
     end)
     on("BufWinEnter", function(ev)
-        if not threads.is_attached(ev.buf) then
-            threads.attach(ev.buf)
+        if not Threads.is_attached(ev.buf) then
+            Threads.attach(ev.buf)
         end
     end)
     -- Only a write of the buffer's own file is the text its threads are saved against; `:write other.lua` is not.
     on("BufWritePost", function(ev)
-        if pane.same_file(ev.match, api.nvim_buf_get_name(ev.buf)) then
-            threads.rebase(ev.buf)
+        if Pane.same_file(ev.match, api.nvim_buf_get_name(ev.buf)) then
+            Threads.rebase(ev.buf)
         end
     end)
     -- A buffer given another name (:saveas, :file) shows the threads of that name.
     on("BufFilePost", function(ev)
-        pane.forget(ev.buf)
-        if not threads.attach(ev.buf) then
-            threads.detach(ev.buf)
+        Pane.forget(ev.buf)
+        if not Threads.attach(ev.buf) then
+            Threads.detach(ev.buf)
         end
     end)
     -- An unloaded buffer has no text for its threads to be on. It is attached and tracked again when it is read.
     on("BufUnload", function(ev)
-        threads.detach(ev.buf)
-        watch.release(ev.buf)
+        Threads.detach(ev.buf)
+        Watch.release(ev.buf)
     end)
     on("BufDelete", function(ev)
-        watch.release(ev.buf)
+        Watch.release(ev.buf)
     end)
     on("BufWipeout", function(ev)
-        threads.detach(ev.buf)
-        pane.forget(ev.buf)
-        watch.release(ev.buf)
+        Threads.detach(ev.buf)
+        Pane.forget(ev.buf)
+        Watch.release(ev.buf)
     end)
     on("VimLeavePre", function()
         require("parley.view.thread_buf").push_all()
-        threads.flush()
-        watch.stop_all()
+        Threads.flush()
+        Watch.stop_all()
     end)
     -- Diffview reuses a revision's buffer, so the next entry can show it in the other pane, where BufWinEnter finds it
     -- attached already. A buffer is attached again only when what diffview says of it changed.
@@ -68,9 +68,9 @@ local function autocommands()
         desc = DESC,
         pattern = "DiffviewDiffBufWinEnter",
         callback = function()
-            for _, buf in ipairs(pane.diffview_bufs()) do
-                if pane.recheck(buf) and not threads.attach(buf) and threads.is_attached(buf) then
-                    threads.detach(buf)
+            for _, buf in ipairs(Pane.diffview_bufs()) do
+                if Pane.recheck(buf) and not Threads.attach(buf) and Threads.is_attached(buf) then
+                    Threads.detach(buf)
                     require("parley.view").refresh(true)
                 end
             end
@@ -87,21 +87,21 @@ function M.setup(opts)
         })
         return
     end
-    local config = require("parley.config")
-    local threads = require("parley.threads")
-    local dir = config.options.dir
-    config.setup(opts)
+    local Config = require("parley.config")
+    local Threads = require("parley.threads")
+    local dir = Config.options.dir
+    Config.setup(opts)
     M.did_setup = true
     require("parley.view").setup()
     autocommands()
     require("parley.watch").setup()
     require("parley.keys").setup()
-    if config.options.dir ~= dir then
-        threads.reload()
+    if Config.options.dir ~= dir then
+        Threads.reload()
     end
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-        if vim.api.nvim_buf_is_loaded(buf) and not threads.is_attached(buf) then
-            threads.attach(buf)
+        if vim.api.nvim_buf_is_loaded(buf) and not Threads.is_attached(buf) then
+            Threads.attach(buf)
         end
     end
 end

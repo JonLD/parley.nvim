@@ -1,5 +1,5 @@
 local H = require("tests.harness")
-local store = require("parley.store")
+local Store = require("parley.store")
 
 local function numbered(n)
     local out = {}
@@ -24,7 +24,7 @@ local function edit(child, p)
 end
 local function saved(p)
     require("parley.config").setup({ dir = p.base })
-    return store.load(store.locate(p.root).dir)
+    return Store.load(Store.locate(p.root).dir)
 end
 
 -- Each rewrite of a 40-line file, and where a thread on lines 10-11 must end up.
@@ -62,10 +62,10 @@ local function rewrite(p, apply)
 end
 local function shown_range(child)
     return child:lua([[
-        local T = require("parley.threads")
-        local t = T.for_buf(0)[1]
-        local first, last = T.range(0, t)
-        return { first, last, T.outdated(0, t) }
+        local Threads = require("parley.threads")
+        local t = Threads.for_buf(0)[1]
+        local first, last = Threads.range(0, t)
+        return { first, last, Threads.outdated(0, t) }
     ]])
 end
 
@@ -87,7 +87,7 @@ local function two_branches()
     return p, main_t, other_t
 end
 local function on_disk(t)
-    for _, saved_t in ipairs(store.load(t.rt.dir)) do
+    for _, saved_t in ipairs(Store.load(t.rt.dir)) do
         if saved_t.id == t.id then
             return saved_t
         end
@@ -102,8 +102,8 @@ local function outdated_on_disk(...)
 end
 local function header_says_current(child)
     local _, last = unpack(child:lua([[
-        local T = require("parley.threads")
-        return { T.range(0, T.for_buf(0)[1]) }
+        local Threads = require("parley.threads")
+        return { Threads.range(0, Threads.for_buf(0)[1]) }
     ]]))
     child:keys(last .. "Gzz")
     child:settle()
@@ -488,12 +488,12 @@ vim.list_extend(tests, {
                 [[
                     local dir = ...
                     vim.notify = function() end
-                    local W = require("parley.watch")
-                    W.track(1001, dir)
-                    local before = #W.failures
+                    local Watch = require("parley.watch")
+                    Watch.track(1001, dir)
+                    local before = #Watch.failures
                     vim.fn.mkdir(dir, "p")
-                    W.track(1001, dir)
-                    return { before, #W.failures, #W.watched() }
+                    Watch.track(1001, dir)
+                    return { before, #Watch.failures, #Watch.watched() }
                 ]],
                 later
             )
@@ -510,9 +510,9 @@ vim.list_extend(tests, {
                 [[
                     local notes = {}
                     vim.notify = function(msg, level) table.insert(notes, { msg, level }) end
-                    local W = require("parley.watch")
-                    W.track(1001, ...)
-                    W.track(1002, ...)
+                    local Watch = require("parley.watch")
+                    Watch.track(1001, ...)
+                    Watch.track(1002, ...)
                     return notes
                 ]],
                 missing

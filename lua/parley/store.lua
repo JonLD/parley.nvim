@@ -1,6 +1,6 @@
-local config = require("parley.config")
-local format = require("parley.format")
-local util = require("parley.util")
+local Config = require("parley.config")
+local Format = require("parley.format")
+local Util = require("parley.util")
 
 local M = {}
 
@@ -55,7 +55,7 @@ local function git(dir, ...)
     local ok, proc = pcall(vim.system, { "git", "-C", dir, ... }, { text = true })
     if not ok then
         local err = ("could not run git: %s"):format((tostring(proc):gsub("^.-:%d+: ", "")))
-        util.error_once(err)
+        Util.error_once(err)
         return nil, err, false
     end
     local res = proc:wait()
@@ -166,7 +166,7 @@ function M.locate(start_dir)
         branch = branch,
     }
     local repo_slug, branch_slug = M.slug(info.root), M.slug(branch)
-    local dir = config.options.dir
+    local dir = Config.options.dir
     if type(dir) == "function" then
         info.dir = vim.fs.normalize(dir({
             root = info.root,
@@ -193,7 +193,7 @@ function M.load(dir)
             local text = read_file(file)
             local thread, err
             if text then
-                thread, err = format.parse(text)
+                thread, err = Format.parse(text)
             else
                 err = "could not read the file"
             end
@@ -216,7 +216,7 @@ end
 function M.save(dir, thread, quote)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.rt = nil
-    return write_file(vim.fs.joinpath(dir, thread.id .. ".md"), format.serialise(copy, quote))
+    return write_file(vim.fs.joinpath(dir, thread.id .. ".md"), Format.serialise(copy, quote))
 end
 
 --- Deletes a thread's file. One that is gone already counts as deleted.

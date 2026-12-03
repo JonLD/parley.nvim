@@ -1,4 +1,4 @@
-local store = require("parley.store")
+local Store = require("parley.store")
 
 local M = {}
 
@@ -106,7 +106,7 @@ end
 
 -- A buffer diffview made for a revision: the side is the pane diffview put it in.
 local function resolve_diffview(file)
-    local info = file and store.locate(file.toplevel)
+    local info = file and Store.locate(file.toplevel)
     if not info then
         return nil
     end
@@ -129,7 +129,7 @@ local function resolve(buf)
     if not path or vim.fn.isdirectory(path) == 1 then
         return nil
     end
-    local info = store.locate(vim.fs.dirname(path))
+    local info = Store.locate(vim.fs.dirname(path))
     if not info then
         return nil
     end

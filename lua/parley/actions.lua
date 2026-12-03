@@ -1,8 +1,8 @@
-local layout = require("parley.view.layout")
-local thread_buf = require("parley.view.thread_buf")
-local threads = require("parley.threads")
-local util = require("parley.util")
-local view = require("parley.view")
+local Layout = require("parley.view.layout")
+local ThreadBuf = require("parley.view.thread_buf")
+local Threads = require("parley.threads")
+local Util = require("parley.util")
+local View = require("parley.view")
 
 local M = {}
 
@@ -15,24 +15,24 @@ local KINDS = { ai = true, gl = true }
 ---@return integer win, integer buf, parley.Thread|nil inside
 local function where()
     local win = api.nvim_get_current_win()
-    local host = layout.host_of(win)
+    local host = Layout.host_of(win)
     if host then
-        return host, api.nvim_win_get_buf(host), thread_buf.thread_of(api.nvim_win_get_buf(win))
+        return host, api.nvim_win_get_buf(host), ThreadBuf.thread_of(api.nvim_win_get_buf(win))
     end
     return win, api.nvim_win_get_buf(win), nil
 end
 
 -- Attaches `buf` if it is not yet, and warns when it cannot hold threads.
 local function attached(buf)
-    if threads.is_attached(buf) or threads.attach(buf) then
+    if Threads.is_attached(buf) or Threads.attach(buf) then
         return true
     end
-    util.warn("this buffer is not a file in a git repository")
+    Util.warn("this buffer is not a file in a git repository")
     return false
 end
 
 local function anchor(buf, thread)
-    local _, last = threads.range(buf, thread)
+    local _, last = Threads.range(buf, thread)
     return last
 end
 
@@ -47,10 +47,10 @@ local function under_cursor()
     if not attached(buf) then
         return nil, win, buf, false
     end
-    local group = threads.by_line(buf)[api.nvim_win_get_cursor(win)[1]] or {}
+    local group = Threads.by_line(buf)[api.nvim_win_get_cursor(win)[1]] or {}
     local thread = group[#group]
     if not thread then
-        util.warn("no thread on this line")
+        Util.warn("no thread on this line")
     end
     return thread, win, buf, false
 end
@@ -81,11 +81,11 @@ end
 
 local function open_and_type(thread)
     thread.rt.collapsed = false
-    view.refresh(true)
-    if view.enter(thread, "bottom") then
+    View.refresh(true)
+    if View.enter(thread, "bottom") then
         vim.cmd("startinsert!")
     else
-        util.warn("the thread could not be shown here to type in")
+        Util.warn("the thread could not be shown here to type in")
     end
 end
 
@@ -99,21 +99,21 @@ end
 function M.new_thread(kind, first, last)
     kind = kind or "ai"
     if not KINDS[kind] then
-        util.error(("unknown kind %q, use one of: ai, gl"):format(kind))
+        Util.error(("unknown kind %q, use one of: ai, gl"):format(kind))
         return
     end
     local win, buf, inside = where()
     if inside then
-        first, last = threads.range(buf, inside)
+        first, last = Threads.range(buf, inside)
         if not first then
             return
         end
-        view.leave(last)
+        View.leave(last)
         -- The thread the cursor was in comes first, so an empty one is kept rather than joined by a second.
         local candidates = { inside }
-        vim.list_extend(candidates, threads.by_line(buf)[last] or {})
+        vim.list_extend(candidates, Threads.by_line(buf)[last] or {})
         for _, other in ipairs(candidates) do
-            local a, b = threads.range(buf, other)
+            local a, b = Threads.range(buf, other)
             if other.kind == kind and #other.comments == 0 and a == first and b == last then
                 return open_and_type(other)
             end
@@ -132,12 +132,12 @@ function M.new_thread(kind, first, last)
         first, last = math.min(first, last), math.max(first, last)
         local count = api.nvim_buf_line_count(buf)
         if first < 1 or last > count then
-            util.error(("lines %d-%d are not in this buffer, which has %d"):format(first, last, count))
+            Util.error(("lines %d-%d are not in this buffer, which has %d"):format(first, last, count))
             return
         end
         api.nvim_win_set_cursor(win, { last, 0 })
     end
-    local thread = threads.create(buf, kind, first, last)
+    local thread = Threads.create(buf, kind, first, last)
     if thread then
         open_and_type(thread)
     end
@@ -159,12 +159,12 @@ function M.fold(how)
     local targets
     if inside then
         targets = { inside }
-        view.leave(anchor(buf, inside))
+        View.leave(anchor(buf, inside))
     else
         if not attached(buf) then
             return
         end
-        targets = threads.by_line(buf)[fn.line(".")]
+        targets = Threads.by_line(buf)[fn.line(".")]
         if not targets then
             return
         end
@@ -182,9 +182,9 @@ function M.fold(how)
             thread.rt.collapsed = any_open
         end
     end
-    view.refresh(true)
-    view.show_block(api.nvim_get_current_win(), fn.line("."))
-    view.refresh(false)
+    View.refresh(true)
+    View.show_block(api.nvim_get_current_win(), fn.line("."))
+    View.refresh(false)
 end
 
 --- Moves the cursor to the code line of the next thread (`direction` 1) or the previous one (-1), going round at
@@ -195,13 +195,13 @@ function M.jump(direction)
     local line = api.nvim_win_get_cursor(win)[1]
     if inside then
         line = anchor(buf, inside)
-        view.leave(line)
+        View.leave(line)
     elseif not attached(buf) then
         return
     end
-    local _, lines = threads.by_line(buf)
+    local _, lines = Threads.by_line(buf)
     if #lines == 0 then
-        util.notify("no threads in this buffer")
+        Util.notify("no threads in this buffer")
         return
     end
     local target
@@ -224,8 +224,8 @@ function M.jump(direction)
     end
     api.nvim_win_set_cursor(win, { target, 0 })
     vim.cmd("normal! zv")
-    view.show_block(win, target)
-    view.refresh(false)
+    View.show_block(win, target)
+    View.refresh(false)
 end
 
 --- Resolves the thread under the cursor, or unresolves it when it is resolved. From inside it, the cursor goes to
@@ -236,9 +236,9 @@ function M.resolve()
         return
     end
     if inside then
-        view.leave(anchor(buf, thread))
+        View.leave(anchor(buf, thread))
     end
-    threads.set_resolved(thread, not thread.resolved)
+    Threads.set_resolved(thread, not thread.resolved)
 end
 
 --- Deletes the thread under the cursor, asking first when it has any text.
@@ -251,10 +251,10 @@ function M.delete()
         return
     end
     if inside then
-        view.leave(anchor(buf, thread))
+        View.leave(anchor(buf, thread))
     end
-    if threads.delete(thread) then
-        thread_buf.wipe(thread)
+    if Threads.delete(thread) then
+        ThreadBuf.wipe(thread)
     end
 end
 

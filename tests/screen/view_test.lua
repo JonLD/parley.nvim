@@ -56,17 +56,17 @@ return {
             local count = child:lua([[
                 _G.notes = {}
                 vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
-                local layout = require("parley.view.layout")
-                local view = require("parley.view")
-                layout.update = function() error("boom") end
-                view.refresh(true)
-                view.refresh(true)
+                local Layout = require("parley.view.layout")
+                local View = require("parley.view")
+                Layout.update = function() error("boom") end
+                View.refresh(true)
+                View.refresh(true)
                 vim.cmd("doautocmd VimResized")
                 vim.wait(50)
                 local first = #_G.notes
-                layout.update = function() error("bang") end
-                view.refresh(true)
-                view.refresh(true)
+                Layout.update = function() error("bang") end
+                View.refresh(true)
+                View.refresh(true)
                 vim.wait(50)
                 return { first, #_G.notes }
             ]])
@@ -142,9 +142,9 @@ return {
             child:cmd("vsplit | vertical resize 30")
             child:settle()
             local rows = child:lua([[
-                local L = require("parley.view.layout")
+                local Layout = require("parley.view.layout")
                 local out = {}
-                for _, v in pairs(L.views) do
+                for _, v in pairs(Layout.views) do
                     for _, p in pairs(v.pos) do out[#out + 1] = p.rows end
                 end
                 table.sort(out)

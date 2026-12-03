@@ -1,5 +1,5 @@
 local H = require("tests.harness")
-local store = require("parley.store")
+local Store = require("parley.store")
 
 local DIFFVIEW = vim.env.PARLEY_TEST_DIFFVIEW or (vim.fn.stdpath("data") .. "/lazy/diffview.nvim")
 local have = vim.fn.isdirectory(DIFFVIEW) == 1
@@ -119,7 +119,7 @@ local function count(child, text)
 end
 local function saved(p)
     require("parley.config").setup({ dir = p.base })
-    return store.load(store.locate(p.root).dir)
+    return Store.load(Store.locate(p.root).dir)
 end
 
 local tests = {
@@ -187,13 +187,13 @@ local tests = {
             focus(child, buf)
             local first = child:lua(
                 [[
-                    local threads = require("parley.threads")
-                    local thread = threads.for_buf(...)[1]
-                    local first = threads.range(..., thread)
+                    local Threads = require("parley.threads")
+                    local thread = Threads.for_buf(...)[1]
+                    local first = Threads.range(..., thread)
                     vim.api.nvim_win_set_cursor(0, { first, 0 })
                     require("parley").resolve()
                     vim.api.nvim_exec_autocmds("BufWritePost", { buffer = ... })
-                    threads.flush()
+                    Threads.flush()
                     return first
                 ]],
                 buf

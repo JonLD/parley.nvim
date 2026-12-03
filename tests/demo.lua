@@ -5,10 +5,10 @@
 -- It adds, for the current file: an AI thread with a short conversation and an unsent reply on the cursor line, a
 -- GitLab draft on the same line, a resolved AI thread a few lines down, and a GitLab discussion about a range of
 -- lines further down. Running it again adds none that are still there. They are deleted like any other thread.
-local layout = require("parley.view.layout")
-local store = require("parley.store")
-local threads = require("parley.threads")
-local util = require("parley.util")
+local Layout = require("parley.view.layout")
+local Store = require("parley.store")
+local Threads = require("parley.threads")
+local Util = require("parley.util")
 
 local api = vim.api
 
@@ -82,28 +82,28 @@ end
 
 local function run()
     if not require("parley").did_setup then
-        util.warn('call require("parley").setup() before running the demo')
+        Util.warn('call require("parley").setup() before running the demo')
         return
     end
     local win = api.nvim_get_current_win()
-    if layout.host_of(win) then
-        util.warn("run the demo from a code window, not from a thread")
+    if Layout.host_of(win) then
+        Util.warn("run the demo from a code window, not from a thread")
         return
     end
     local buf = api.nvim_win_get_buf(win)
-    if not threads.is_attached(buf) and not threads.attach(buf) then
-        util.warn("the demo needs a file in a git repository")
+    if not Threads.is_attached(buf) and not Threads.attach(buf) then
+        Util.warn("the demo needs a file in a git repository")
         return
     end
     local have = {}
-    for _, thread in ipairs(threads.for_buf(buf)) do
+    for _, thread in ipairs(Threads.for_buf(buf)) do
         have[signature(thread.kind, thread.comments, thread.reply)] = true
     end
     local line, count = api.nvim_win_get_cursor(win)[1], api.nvim_buf_line_count(buf)
     local now, added = os.time(), 0
     for _, sample in ipairs(samples(line, count)) do
         if not have[signature(sample.kind, sample.comments, sample.reply)] then
-            local thread = threads.create(buf, sample.kind, sample.first, sample.last)
+            local thread = Threads.create(buf, sample.kind, sample.first, sample.last)
             if not thread then
                 return
             end
@@ -118,16 +118,16 @@ local function run()
             thread.reply = sample.reply
             thread.resolved = sample.resolved or false
             local quote = api.nvim_buf_get_lines(buf, sample.first - 1, sample.last, false)
-            local ok, err = store.save(thread.rt.dir, thread, quote)
+            local ok, err = Store.save(thread.rt.dir, thread, quote)
             if not ok then
-                util.error(err)
+                Util.error(err)
                 return
             end
             added = added + 1
         end
     end
-    threads.reload()
-    util.notify(("demo: added %d thread%s"):format(added, added == 1 and "" or "s"))
+    Threads.reload()
+    Util.notify(("demo: added %d thread%s"):format(added, added == 1 and "" or "s"))
 end
 
 run()

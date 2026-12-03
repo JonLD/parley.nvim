@@ -1,5 +1,5 @@
 local H = require("tests.harness")
-local store = require("parley.store")
+local Store = require("parley.store")
 
 local function numbered(n)
     local out = {}
@@ -37,7 +37,7 @@ local function errors(child)
     end, notes(child))
 end
 local function reply_on_disk(t)
-    for _, saved in ipairs(store.load(t.rt.dir)) do
+    for _, saved in ipairs(Store.load(t.rt.dir)) do
         if saved.id == t.id then
             return saved.reply
         end
@@ -55,9 +55,9 @@ return {
             local child = start(p, { save_delay_ms = 60000 })
             edit(child, p.root .. "/a.lua")
             child:lua([[
-                local T = require("parley.threads")
-                for i, t in ipairs(T.for_buf(0)) do
-                    T.set_reply(t, { "reply " .. i })
+                local Threads = require("parley.threads")
+                for i, t in ipairs(Threads.for_buf(0)) do
+                    Threads.set_reply(t, { "reply " .. i })
                 end
             ]])
             -- A folder where the file should be: it cannot be renamed over.

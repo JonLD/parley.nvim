@@ -1,9 +1,9 @@
-local highlights = require("parley.view.highlights")
-local layout = require("parley.view.layout")
-local thread_buf = require("parley.view.thread_buf")
-local threads = require("parley.threads")
-local util = require("parley.util")
-local workarounds = require("parley.view.workarounds")
+local Highlights = require("parley.view.highlights")
+local Layout = require("parley.view.layout")
+local ThreadBuf = require("parley.view.thread_buf")
+local Threads = require("parley.threads")
+local Util = require("parley.util")
+local Workarounds = require("parley.view.workarounds")
 
 local M = {}
 
@@ -24,7 +24,7 @@ local entered
 --- The thread float the cursor is in, or nil.
 ---@return integer|nil
 function M.focused()
-    if entered and api.nvim_win_is_valid(entered) and layout.host_of(entered) then
+    if entered and api.nvim_win_is_valid(entered) and Layout.host_of(entered) then
         return entered
     end
     entered = nil
@@ -42,18 +42,18 @@ function M.refresh(full, scrolled)
     busy = true
     local ok, err = xpcall(function()
         if full then
-            layout.update()
+            Layout.update()
         end
         local focused = M.focused()
-        local host = focused and layout.host_of(focused)
+        local host = focused and Layout.host_of(focused)
         if focused then
-            workarounds.reveal(focused, host)
+            Workarounds.reveal(focused, host)
         end
-        workarounds.sync_diff(host or api.nvim_get_current_win(), scrolled)
+        Workarounds.sync_diff(host or api.nvim_get_current_win(), scrolled)
         local tab = api.nvim_get_current_tabpage()
-        for win, view in pairs(layout.views) do
+        for win, view in pairs(Layout.views) do
             if api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == tab then
-                workarounds.place(win, view, focused)
+                Workarounds.place(win, view, focused)
             end
         end
     end, debug.traceback)
@@ -71,7 +71,7 @@ function M.refresh(full, scrolled)
     if message and not failures[message] then
         failures[message] = true
         vim.schedule(function()
-            util.error(err)
+            Util.error(err)
         end)
     end
 end
@@ -82,9 +82,9 @@ end
 ---@return boolean entered false when the thread has no float in that window
 function M.enter(thread, edge)
     local win = api.nvim_get_current_win()
-    local host = layout.host_of(win) or win
-    local view = layout.views[host]
-    local float = layout.float_of(host, thread)
+    local host = Layout.host_of(win) or win
+    local view = Layout.views[host]
+    local float = Layout.float_of(host, thread)
     if not float then
         return false
     end
@@ -109,7 +109,7 @@ end
 
 --- From a thread: back to its code window, with the cursor on `line`.
 function M.leave(line)
-    local host = layout.host_of(api.nvim_get_current_win())
+    local host = Layout.host_of(api.nvim_get_current_win())
     if not host then
         return
     end
@@ -125,8 +125,8 @@ end
 --- Scrolls code window `win` so the whole box under `line` shows when it fits, never scrolling `line` itself past
 --- the window's 'scrolloff' margin at the top.
 function M.show_block(win, line)
-    local view = layout.views[win]
-    local start = view and workarounds.group_start(win, line)
+    local view = Layout.views[win]
+    local start = view and Workarounds.group_start(win, line)
     if not start then
         return
     end
@@ -139,12 +139,12 @@ function M.show_block(win, line)
     end
     local over = start + rows - fn.getwininfo(win)[1].height
     local margin = api.nvim_get_option_value("scrolloff", { win = win })
-    workarounds.scroll(win, math.max(math.min(over, start - 1 - margin), 0))
+    Workarounds.scroll(win, math.max(math.min(over, start - 1 - margin), 0))
 end
 
 -- A float that belongs to something else, such as a completion menu.
 local function foreign_float(win)
-    return api.nvim_win_is_valid(win) and api.nvim_win_get_config(win).relative ~= "" and not layout.host_of(win)
+    return api.nvim_win_is_valid(win) and api.nvim_win_get_config(win).relative ~= "" and not Layout.host_of(win)
 end
 
 -- Other plugins' floats come and go on every keystroke; none of them changes where a thread sits.
@@ -178,8 +178,8 @@ end
 --- Highlights, the autocommands that keep threads drawn, and redrawing when a thread changes. Safe to call again.
 function M.setup()
     -- The thread buffers' own handlers come first, so a thread is back in shape before it is measured.
-    thread_buf.setup()
-    highlights.setup()
+    ThreadBuf.setup()
+    Highlights.setup()
 
     local group = api.nvim_create_augroup("Parley", { clear = false })
     for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
@@ -193,7 +193,7 @@ function M.setup()
         desc = DESC,
         callback = function()
             local win = api.nvim_get_current_win()
-            entered = layout.host_of(win) and win or nil
+            entered = Layout.host_of(win) and win or nil
         end,
     })
     on(group, { "WinScrolled", "CursorMoved", "CursorMovedI" }, false)
@@ -225,13 +225,13 @@ function M.setup()
 
     if not subscribed then
         subscribed = true
-        threads.on_change(function()
+        Threads.on_change(function()
             M.refresh(true)
         end)
-        thread_buf.on_redraw(function()
+        ThreadBuf.on_redraw(function()
             M.refresh(true)
         end)
-        workarounds.on_textoff_change(function()
+        Workarounds.on_textoff_change(function()
             M.refresh(true)
         end)
     end

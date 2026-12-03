@@ -10,10 +10,10 @@ end
 
 local function summary(child)
     return child:lua([[
-        local T = require("parley.threads")
+        local Threads = require("parley.threads")
         local out = {}
-        for _, t in ipairs(T.for_buf(0)) do
-            local first, last = T.range(0, t)
+        for _, t in ipairs(Threads.for_buf(0)) do
+            local first, last = Threads.range(0, t)
             table.insert(out, { t.kind, first, last, #t.comments, t.reply ~= nil, t.resolved })
         end
         return out

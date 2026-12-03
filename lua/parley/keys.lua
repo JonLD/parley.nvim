@@ -1,8 +1,8 @@
 -- The keys parley maps: buffer-local, in attached code buffers and in thread buffers only.
-local config = require("parley.config")
-local thread_buf = require("parley.view.thread_buf")
-local threads = require("parley.threads")
-local workarounds = require("parley.view.workarounds")
+local Config = require("parley.config")
+local ThreadBuf = require("parley.view.thread_buf")
+local Threads = require("parley.threads")
+local Workarounds = require("parley.view.workarounds")
 
 local M = {}
 
@@ -28,9 +28,9 @@ local generation = 0
 local function on_thread()
     local win = api.nvim_get_current_win()
     if require("parley.view.layout").host_of(win) then
-        return thread_buf.thread_of(api.nvim_win_get_buf(win)) ~= nil
+        return ThreadBuf.thread_of(api.nvim_win_get_buf(win)) ~= nil
     end
-    return threads.by_line(api.nvim_win_get_buf(win))[vim.fn.line(".")] ~= nil
+    return Threads.by_line(api.nvim_win_get_buf(win))[vim.fn.line(".")] ~= nil
 end
 
 -- The expression `key` runs, mapped as `lhs` in a buffer of `role`.
@@ -43,10 +43,10 @@ local function expr(key, role, lhs)
     end
     if role == "thread" then
         return function()
-            return workarounds.thread_step(key.motion)
+            return Workarounds.thread_step(key.motion)
         end
     end
-    return key.motion == "j" and workarounds.host_down or workarounds.host_up
+    return key.motion == "j" and Workarounds.host_down or Workarounds.host_up
 end
 
 -- The normal mode map of `lhs` local to `buf`, or nil.
@@ -68,7 +68,7 @@ local function apply(buf, role)
     local before = had and had.lhs or {}
     local now = {}
     for _, key in ipairs(KEYS) do
-        local old, lhs = before[key.name], config.options.keys[key.name]
+        local old, lhs = before[key.name], Config.options.keys[key.name]
         if old and old ~= lhs then
             local map = local_map(buf, old)
             if map and map.desc == key.desc then
@@ -96,7 +96,7 @@ end
 function M.kept(buf)
     local out = {}
     for _, key in ipairs(KEYS) do
-        local lhs = config.options.keys[key.name]
+        local lhs = Config.options.keys[key.name]
         local map = lhs and local_map(buf, lhs)
         if map and not OURS[map.desc] then
             table.insert(out, { name = key.name, lhs = lhs, desc = map.desc })
@@ -120,9 +120,9 @@ function M.setup()
     generation = generation + 1
     for _, buf in ipairs(api.nvim_list_bufs()) do
         if api.nvim_buf_is_loaded(buf) then
-            if thread_buf.thread_of(buf) then
+            if ThreadBuf.thread_of(buf) then
                 apply(buf, "thread")
-            elseif threads.is_attached(buf) then
+            elseif Threads.is_attached(buf) then
                 apply(buf, "host")
             end
         end

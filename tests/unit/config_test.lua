@@ -1,5 +1,5 @@
+local Config = require("parley.config")
 local H = require("tests.harness")
-local config = require("parley.config")
 
 local function read(rel)
     local f = assert(io.open(H.root .. "/" .. rel, "rb"))
@@ -63,22 +63,22 @@ return {
     {
         "setup merges options over the defaults",
         function()
-            config.setup({ save_delay_ms = 20, keys = { down = false } })
-            H.eq(config.options.save_delay_ms, 20)
-            H.eq(config.options.keys.down, false)
-            H.eq(config.options.keys.up, "k")
-            H.eq(config.options.bars, "kind")
+            Config.setup({ save_delay_ms = 20, keys = { down = false } })
+            H.eq(Config.options.save_delay_ms, 20)
+            H.eq(Config.options.keys.down, false)
+            H.eq(Config.options.keys.up, "k")
+            H.eq(Config.options.bars, "kind")
         end,
     },
     {
         "changing the options does not change the defaults",
         function()
-            config.setup()
-            config.options.keys.down = "x"
-            config.options.save_delay_ms = 1
-            config.setup()
-            H.eq(config.options.keys.down, "j")
-            H.eq(config.options.save_delay_ms, 500)
+            Config.setup()
+            Config.options.keys.down = "x"
+            Config.options.save_delay_ms = 1
+            Config.setup()
+            H.eq(Config.options.keys.down, "j")
+            H.eq(Config.options.save_delay_ms, 500)
         end,
     },
 }

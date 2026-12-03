@@ -1,6 +1,6 @@
 -- Watches the git folder of each checkout that has attached buffers, so a change of HEAD (a checkout, a rebase)
 -- moves those buffers to the threads of the branch they are on now.
-local util = require("parley.util")
+local Util = require("parley.util")
 
 local M = {}
 
@@ -76,7 +76,7 @@ local function start(gitdir)
     if not failed(gitdir) then
         err = tostring(err or "unknown error")
         table.insert(M.failures, { gitdir = gitdir, err = err })
-        util.warn(("could not watch %s for branch changes: %s"):format(gitdir, err))
+        Util.warn(("could not watch %s for branch changes: %s"):format(gitdir, err))
     end
     return false
 end
