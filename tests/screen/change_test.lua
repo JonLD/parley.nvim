@@ -119,9 +119,12 @@ local function switch(child, p, branch)
     child:cmd("checktime")
     child:settle()
 end
--- Renames a repo folder, trying again for a while: under a full config a process another plugin started there, such
--- as git or a language server, can hold the folder for a moment.
-local function rename(from, to)
+-- Renames a repo folder. Under a full config a process another plugin started there, such as git or a language
+-- server, can hold the folder for a moment, so there it tries again for a while.
+local function rename(child, from, to)
+    if child.opts.init ~= "real" then
+        return vim.uv.fs_rename(from, to)
+    end
     local deadline = vim.uv.hrtime() + 3e9
     while true do
         local ok, err = vim.uv.fs_rename(from, to)
@@ -363,7 +366,7 @@ vim.list_extend(tests, {
             child:cmd("bwipeout")
             child:settle()
             local moved = p.root .. "-moved"
-            local ok, err = rename(p.root, moved)
+            local ok, err = rename(child, p.root, moved)
             H.ok(ok, ("the repo folder could not be moved: %s"):format(err))
             H.eq(child:lua([[return require("parley.watch").watched()]]), {})
         end,
@@ -380,9 +383,9 @@ vim.list_extend(tests, {
             -- Under a full config other plugins keep the folder open after :bdelete too.
             if child.opts.init ~= "real" then
                 local moved = p.root .. "-moved"
-                local ok, err = rename(p.root, moved)
+                local ok, err = vim.uv.fs_rename(p.root, moved)
                 H.ok(ok, ("the repo folder could not be moved: %s"):format(err))
-                H.ok(rename(moved, p.root))
+                H.ok(vim.uv.fs_rename(moved, p.root))
             end
             edit(child, p)
             H.eq(#child:lua([[return require("parley.watch").watched()]]), 1)
