@@ -9,9 +9,17 @@ M.defaults = {
     bars = "kind",
     -- false turns a key off
     keys = {
-        down = "j", up = "k", fold_toggle = "za", fold_open = "zo", fold_close = "zc",
-        next = "]r", prev = "[r",
-        new_ai = "<leader>in", reply = "<leader>ir", resolve = "<leader>id", delete = "<leader>ix",
+        down = "j",
+        up = "k",
+        fold_toggle = "za",
+        fold_open = "zo",
+        fold_close = "zc",
+        next = "]r",
+        prev = "[r",
+        new_ai = "<leader>in",
+        reply = "<leader>ir",
+        resolve = "<leader>id",
+        delete = "<leader>ix",
     },
 }
 

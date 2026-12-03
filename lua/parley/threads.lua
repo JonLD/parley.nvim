@@ -51,8 +51,10 @@ local function load(dir)
     for _, problem in ipairs(problems) do
         if not reported[problem.file] then
             reported[problem.file] = true
-            vim.notify(("parley: could not read thread file %s: %s"):format(problem.file, problem.err),
-                vim.log.levels.WARN)
+            vim.notify(
+                ("parley: could not read thread file %s: %s"):format(problem.file, problem.err),
+                vim.log.levels.WARN
+            )
         end
     end
     folders[dir] = folder
@@ -107,15 +109,19 @@ local function save_later(thread)
     end
     entry.thread = thread
     entry.timer:stop()
-    entry.timer:start(config.get().save_delay_ms, 0, vim.schedule_wrap(function()
-        if pending[k] ~= entry then
-            return
-        end
-        local ok, err = pcall(save, entry.thread)
-        if not ok then
-            vim.notify(("parley: %s"):format(err), vim.log.levels.ERROR)
-        end
-    end))
+    entry.timer:start(
+        config.get().save_delay_ms,
+        0,
+        vim.schedule_wrap(function()
+            if pending[k] ~= entry then
+                return
+            end
+            local ok, err = pcall(save, entry.thread)
+            if not ok then
+                vim.notify(("parley: %s"):format(err), vim.log.levels.ERROR)
+            end
+        end)
+    )
 end
 
 local function clamp(buf, line)

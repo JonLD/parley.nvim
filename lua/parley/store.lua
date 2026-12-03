@@ -61,8 +61,14 @@ end
 
 ---@return { root: string, toplevel: string, gitdir: string, branch: string, dir: string }|nil, string|nil err
 function M.locate(start_dir)
-    local out, err = git(start_dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel",
-        "--absolute-git-dir")
+    local out, err = git(
+        start_dir,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        "--show-toplevel",
+        "--absolute-git-dir"
+    )
     if not out then
         return nil, ("not in a git repository: %s"):format(err)
     end
@@ -102,7 +108,10 @@ function M.locate(start_dir)
     local dir = config.get().dir
     if type(dir) == "function" then
         info.dir = vim.fs.normalize(dir({
-            root = info.root, branch = branch, repo_slug = repo_slug, branch_slug = branch_slug,
+            root = info.root,
+            branch = branch,
+            repo_slug = repo_slug,
+            branch_slug = branch_slug,
         }))
     else
         local base = dir or vim.fs.joinpath(vim.fn.stdpath("data"), "parley")

@@ -28,144 +28,198 @@ end
 local TWO = { { "Claude", "first" }, { "You", "second" } }
 
 return {
-    { "the buffer is the comments then the reply, with names drawn beside", function()
-        local child = shown({ comments = TWO, reply = { "draft" } })
-        H.eq(lines(child), { "first", "second", "draft" })
-        H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
-        local s = child:screen()
-        H.has(s[child:row("first")], "Claude  first")
-        H.has(s[child:row("second")], "You  second")
-        H.has(s[child:row("draft")], "You (draft)  draft")
-    end },
-    { "insert on a sent comment starts the reply", function()
-        local child = shown({ comments = TWO })
-        child:keys("ihello<Esc>")
-        H.eq(lines(child), { "first", "second", "hello" })
-        H.eq(reply(child), { "hello" })
-    end },
-    { "insert on a sent comment continues an existing reply at its end", function()
-        local child = shown({ comments = TWO, reply = { "abc" } })
-        child:keys("AX<Esc>")
-        H.eq(lines(child), { "first", "second", "abcX" })
-    end },
-    { "the same under a global virtualedit=block", function()
-        local child = shown({ comments = TWO, reply = { "abc" } })
-        child:cmd("set virtualedit=block")
-        child:keys("iX<Esc>")
-        H.eq(lines(child), { "first", "second", "abcX" })
-        H.eq(child:lua([[return vim.o.virtualedit]]), "block")
-    end },
-    { "sent comments are put back when edited", function()
-        local child = shown({ comments = TWO, reply = { "keep" } })
-        child:keys("ddx")
-        H.eq(lines(child), { "first", "second", "keep" })
-    end },
-    { "an empty reply goes away on leaving insert mode", function()
-        local child = shown({ comments = TWO })
-        child:keys("i<Esc>")
-        H.eq(lines(child), { "first", "second" })
-        H.eq(reply(child), vim.NIL)
-    end },
-    { "a thread with no comments keeps its empty reply", function()
-        local child = shown({ comments = {}, reply = { "" } })
-        child:keys("i<Esc>")
-        H.eq(lines(child), { "" })
-        H.eq(reply(child), { "" })
-    end },
-    { "a multi-line reply is saved as typed", function()
-        local child = shown({ comments = TWO })
-        child:keys("ione<CR>two<Esc>")
-        H.eq(reply(child), { "one", "two" })
-    end },
-    { "sync shows a comment added to the thread and keeps the reply", function()
-        local child = shown({ comments = TWO, reply = { "mine" } })
-        child:lua([[
+    {
+        "the buffer is the comments then the reply, with names drawn beside",
+        function()
+            local child = shown({ comments = TWO, reply = { "draft" } })
+            H.eq(lines(child), { "first", "second", "draft" })
+            H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
+            local s = child:screen()
+            H.has(s[child:row("first")], "Claude  first")
+            H.has(s[child:row("second")], "You  second")
+            H.has(s[child:row("draft")], "You (draft)  draft")
+        end,
+    },
+    {
+        "insert on a sent comment starts the reply",
+        function()
+            local child = shown({ comments = TWO })
+            child:keys("ihello<Esc>")
+            H.eq(lines(child), { "first", "second", "hello" })
+            H.eq(reply(child), { "hello" })
+        end,
+    },
+    {
+        "insert on a sent comment continues an existing reply at its end",
+        function()
+            local child = shown({ comments = TWO, reply = { "abc" } })
+            child:keys("AX<Esc>")
+            H.eq(lines(child), { "first", "second", "abcX" })
+        end,
+    },
+    {
+        "the same under a global virtualedit=block",
+        function()
+            local child = shown({ comments = TWO, reply = { "abc" } })
+            child:cmd("set virtualedit=block")
+            child:keys("iX<Esc>")
+            H.eq(lines(child), { "first", "second", "abcX" })
+            H.eq(child:lua([[return vim.o.virtualedit]]), "block")
+        end,
+    },
+    {
+        "sent comments are put back when edited",
+        function()
+            local child = shown({ comments = TWO, reply = { "keep" } })
+            child:keys("ddx")
+            H.eq(lines(child), { "first", "second", "keep" })
+        end,
+    },
+    {
+        "an empty reply goes away on leaving insert mode",
+        function()
+            local child = shown({ comments = TWO })
+            child:keys("i<Esc>")
+            H.eq(lines(child), { "first", "second" })
+            H.eq(reply(child), vim.NIL)
+        end,
+    },
+    {
+        "a thread with no comments keeps its empty reply",
+        function()
+            local child = shown({ comments = {}, reply = { "" } })
+            child:keys("i<Esc>")
+            H.eq(lines(child), { "" })
+            H.eq(reply(child), { "" })
+        end,
+    },
+    {
+        "a multi-line reply is saved as typed",
+        function()
+            local child = shown({ comments = TWO })
+            child:keys("ione<CR>two<Esc>")
+            H.eq(reply(child), { "one", "two" })
+        end,
+    },
+    {
+        "sync shows a comment added to the thread and keeps the reply",
+        function()
+            local child = shown({ comments = TWO, reply = { "mine" } })
+            child:lua([[
             table.insert(_G.t.comments, { author = "Claude", time = "2026-12-02T17:00:00Z", lines = { "third" } })
             require("parley.view.thread_buf").sync(_G.t)
         ]])
-        H.eq(lines(child), { "first", "second", "third", "mine" })
-    end },
-    { "sync shows the reply the thread holds, so a sent reply is not shown twice", function()
-        local child = shown({ comments = TWO, reply = { "mine" } })
-        child:keys("G")
-        child:lua([[
+            H.eq(lines(child), { "first", "second", "third", "mine" })
+        end,
+    },
+    {
+        "sync shows the reply the thread holds, so a sent reply is not shown twice",
+        function()
+            local child = shown({ comments = TWO, reply = { "mine" } })
+            child:keys("G")
+            child:lua([[
             _G.t.reply = nil
             table.insert(_G.t.comments, { author = "You", time = "2026-12-02T17:00:00Z", lines = { "mine" } })
             require("parley.view.thread_buf").sync(_G.t)
         ]])
-        H.eq(lines(child), { "first", "second", "mine" })
-        H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t) or vim.NIL]]), vim.NIL)
-        H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]]), 3)
-    end },
-    { "deleting the whole reply in normal mode leaves no reply, and a new one can be typed", function()
-        local child = shown({ comments = TWO, reply = { "gone" } })
-        child:keys("Gdd")
-        H.eq(lines(child), { "first", "second" })
-        H.eq(reply(child), vim.NIL)
-        child:keys("ihi<Esc>")
-        H.eq(lines(child), { "first", "second", "hi" })
-        H.eq(reply(child), { "hi" })
-    end },
-    { "undo brings back a deleted reply", function()
-        local child = shown({ comments = TWO, reply = { "gone" } })
-        child:keys("Gdd")
-        H.eq(reply(child), vim.NIL)
-        child:keys("u")
-        H.eq(lines(child), { "first", "second", "gone" })
-        H.eq(reply(child), { "gone" })
-        H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
-    end },
-    { "undo brings back a deleted multi-line reply", function()
-        local child = shown({ comments = TWO, reply = { "r1", "r2" } })
-        child:keys("3GdG")
-        H.eq(lines(child), { "first", "second" })
-        H.eq(reply(child), vim.NIL)
-        child:keys("u")
-        H.eq(lines(child), { "first", "second", "r1", "r2" })
-        H.eq(reply(child), { "r1", "r2" })
-        H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
-    end },
-    { "the buffer keeps working after augroup Parley is cleared and set up again", function()
-        local child = shown({ comments = TWO })
-        child:lua([[
+            H.eq(lines(child), { "first", "second", "mine" })
+            H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t) or vim.NIL]]), vim.NIL)
+            H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]]), 3)
+        end,
+    },
+    {
+        "deleting the whole reply in normal mode leaves no reply, and a new one can be typed",
+        function()
+            local child = shown({ comments = TWO, reply = { "gone" } })
+            child:keys("Gdd")
+            H.eq(lines(child), { "first", "second" })
+            H.eq(reply(child), vim.NIL)
+            child:keys("ihi<Esc>")
+            H.eq(lines(child), { "first", "second", "hi" })
+            H.eq(reply(child), { "hi" })
+        end,
+    },
+    {
+        "undo brings back a deleted reply",
+        function()
+            local child = shown({ comments = TWO, reply = { "gone" } })
+            child:keys("Gdd")
+            H.eq(reply(child), vim.NIL)
+            child:keys("u")
+            H.eq(lines(child), { "first", "second", "gone" })
+            H.eq(reply(child), { "gone" })
+            H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
+        end,
+    },
+    {
+        "undo brings back a deleted multi-line reply",
+        function()
+            local child = shown({ comments = TWO, reply = { "r1", "r2" } })
+            child:keys("3GdG")
+            H.eq(lines(child), { "first", "second" })
+            H.eq(reply(child), vim.NIL)
+            child:keys("u")
+            H.eq(lines(child), { "first", "second", "r1", "r2" })
+            H.eq(reply(child), { "r1", "r2" })
+            H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
+        end,
+    },
+    {
+        "the buffer keeps working after augroup Parley is cleared and set up again",
+        function()
+            local child = shown({ comments = TWO })
+            child:lua([[
             vim.api.nvim_create_augroup("Parley", { clear = true })
             require("parley.view.thread_buf").setup()
             require("parley.view.thread_buf").setup()
         ]])
-        child:keys("ihi<Esc>")
-        H.eq(reply(child), { "hi" })
-        child:keys("ggx")
-        H.eq(lines(child), { "first", "second", "hi" })
-        H.eq(child:lua([[
+            child:keys("ihi<Esc>")
+            H.eq(reply(child), { "hi" })
+            child:keys("ggx")
+            H.eq(lines(child), { "first", "second", "hi" })
+            H.eq(
+                child:lua([[
             return #vim.api.nvim_get_autocmds({ group = "Parley", event = "BufWriteCmd" })
-        ]]), 1)
-    end },
-    { "a reload of the threads is followed by the open buffer", function()
-        local child = shown({ comments = TWO, reply = { "abc" } })
-        child:lua([[
+        ]]),
+                1
+            )
+        end,
+    },
+    {
+        "a reload of the threads is followed by the open buffer",
+        function()
+            local child = shown({ comments = TWO, reply = { "abc" } })
+            child:lua([[
             require("parley.threads").reload()
             _G.t = require("parley.threads").for_buf(vim.fn.bufnr("a.lua"))[1]
         ]])
-        H.eq(child:lua([[return require("parley.view.thread_buf").thread_of(0) == _G.t]]), true)
-        child:keys("AX<Esc>")
-        H.eq(reply(child), { "abcX" })
-    end },
-    { "on_redraw hears a restore after an edit to a sent comment", function()
-        local child = shown({ comments = TWO })
-        child:lua([[
+            H.eq(child:lua([[return require("parley.view.thread_buf").thread_of(0) == _G.t]]), true)
+            child:keys("AX<Esc>")
+            H.eq(reply(child), { "abcX" })
+        end,
+    },
+    {
+        "on_redraw hears a restore after an edit to a sent comment",
+        function()
+            local child = shown({ comments = TWO })
+            child:lua([[
             _G.heard = {}
             require("parley.view.thread_buf").on_redraw(function(thread, buf)
                 table.insert(_G.heard, { thread.id == _G.t.id, buf == vim.api.nvim_get_current_buf() })
             end)
         ]])
-        child:keys("dd")
-        H.eq(lines(child), { "first", "second" })
-        H.ok(#child:lua([[return _G.heard]]) > 0)
-        H.eq(child:lua([[return _G.heard[1] ]]), { true, true })
-    end },
-    { "highlights.setup keeps one ColorScheme handler, also after the group is cleared", function()
-        local child = H.child()
-        H.eq(child:lua([[
+            child:keys("dd")
+            H.eq(lines(child), { "first", "second" })
+            H.ok(#child:lua([[return _G.heard]]) > 0)
+            H.eq(child:lua([[return _G.heard[1] ]]), { true, true })
+        end,
+    },
+    {
+        "highlights.setup keeps one ColorScheme handler, also after the group is cleared",
+        function()
+            local child = H.child()
+            H.eq(
+                child:lua([[
             local hl = require("parley.view.highlights")
             local function count()
                 return #vim.api.nvim_get_autocmds({ group = "Parley", event = "ColorScheme" })
@@ -176,14 +230,20 @@ return {
             vim.api.nvim_create_augroup("Parley", { clear = true })
             hl.setup()
             return { before, count() }
-        ]]), { 1, 1 })
-    end },
-    { ":write in a thread saves the reply now", function()
-        local child = shown({ comments = TWO }, { save_delay_ms = 60000 })
-        child:keys("inow<Esc>")
-        child:cmd("write")
-        local dir = child:lua([[return _G.t.rt.dir]])
-        H.eq(require("parley.store").load(dir)[1].reply, { "now" })
-        H.eq(child:lua([[return vim.bo.modified]]), false)
-    end },
+        ]]),
+                { 1, 1 }
+            )
+        end,
+    },
+    {
+        ":write in a thread saves the reply now",
+        function()
+            local child = shown({ comments = TWO }, { save_delay_ms = 60000 })
+            child:keys("inow<Esc>")
+            child:cmd("write")
+            local dir = child:lua([[return _G.t.rt.dir]])
+            H.eq(require("parley.store").load(dir)[1].reply, { "now" })
+            H.eq(child:lua([[return vim.bo.modified]]), false)
+        end,
+    },
 }

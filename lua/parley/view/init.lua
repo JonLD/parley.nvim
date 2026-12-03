@@ -189,8 +189,17 @@ function M.setup()
         end,
     })
     on(group, { "WinScrolled", "CursorMoved", "CursorMovedI" }, false)
-    on(group, { "WinResized", "VimResized", "BufWinEnter", "WinEnter", "WinNew", "TabEnter", "TextChanged",
-        "TextChangedI", "DiffUpdated" }, true)
+    on(group, {
+        "WinResized",
+        "VimResized",
+        "BufWinEnter",
+        "WinEnter",
+        "WinNew",
+        "TabEnter",
+        "TextChanged",
+        "TextChangedI",
+        "DiffUpdated",
+    }, true)
     on(group, "OptionSet", true, { pattern = FULL_OPTIONS })
     api.nvim_create_autocmd("WinClosed", {
         group = group,

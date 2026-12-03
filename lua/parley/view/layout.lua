@@ -44,8 +44,15 @@ local function view_for(win)
     local view = M.views[win]
     local buf = api.nvim_win_get_buf(win)
     if not view then
-        view = { ns = workarounds.window_namespace(win), buf = buf, floats = {}, cfg = {}, pos = {}, marks = {},
-            mark_rows = {} }
+        view = {
+            ns = workarounds.window_namespace(win),
+            buf = buf,
+            floats = {},
+            cfg = {},
+            pos = {},
+            marks = {},
+            mark_rows = {},
+        }
         M.views[win] = view
     elseif view.buf ~= buf then
         if api.nvim_buf_is_valid(view.buf) then
@@ -101,8 +108,13 @@ local function mark_gutter(buf)
     for _, thread in ipairs(threads.for_buf(buf)) do
         local first, last = threads.range(buf, thread)
         local k = highlights.kind(thread.kind)
-        api.nvim_buf_set_extmark(buf, signs_ns, last - 1, 0, { sign_text = k.label, sign_hl_group = k.sign_hl,
-            priority = 200 })
+        api.nvim_buf_set_extmark(
+            buf,
+            signs_ns,
+            last - 1,
+            0,
+            { sign_text = k.label, sign_hl_group = k.sign_hl, priority = 200 }
+        )
         for line = first, last - 1 do
             api.nvim_buf_set_extmark(buf, signs_ns, line - 1, 0, {
                 sign_text = line == first and "┌" or "│",

@@ -8,7 +8,10 @@ local is_windows = vim.fn.has("win32") == 1
 
 function H.eq(actual, expected, msg)
     if not vim.deep_equal(actual, expected) then
-        error(("%sexpected %s, got %s"):format(msg and (msg .. ": ") or "", vim.inspect(expected), vim.inspect(actual)), 2)
+        error(
+            ("%sexpected %s, got %s"):format(msg and (msg .. ": ") or "", vim.inspect(expected), vim.inspect(actual)),
+            2
+        )
     end
 end
 
@@ -70,8 +73,20 @@ function H.git_repo(files, dir)
         H.write(dir .. "/" .. rel, lines)
     end
     H.git(dir, "add", "-A")
-    H.git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
-        "commit", "-q", "--allow-empty", "-m", "init")
+    H.git(
+        dir,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "init"
+    )
     return dir
 end
 
@@ -103,7 +118,9 @@ function H.seed(project, spec)
     local comments = {}
     for _, c in ipairs(spec.comments or {}) do
         table.insert(comments, {
-            author = c[1], time = "2026-01-01T00:00:00Z", lines = vim.split(c[2], "\n", { plain = true }),
+            author = c[1],
+            time = "2026-01-01T00:00:00Z",
+            lines = vim.split(c[2], "\n", { plain = true }),
         })
     end
     local thread = {
@@ -152,8 +169,17 @@ function Child:start()
     if o.init == "real" then
         cmd = { vim.v.progpath, "--headless", "--listen", self.addr, "--cmd", size }
     else
-        cmd = { vim.v.progpath, "--clean", "--headless", "--listen", self.addr,
-            "-u", H.root .. "/tests/minimal_init.lua", "--cmd", size }
+        cmd = {
+            vim.v.progpath,
+            "--clean",
+            "--headless",
+            "--listen",
+            self.addr,
+            "-u",
+            H.root .. "/tests/minimal_init.lua",
+            "--cmd",
+            size,
+        }
     end
     self.job = vim.fn.jobstart(cmd, { stdin = "null" })
     if self.job <= 0 then
@@ -188,10 +214,14 @@ end
 
 --- Points the child's parley at `project`'s thread folder, with a short save delay.
 function Child:parley(project, opts)
-    self:lua([[
+    self:lua(
+        [[
         local base, opts = ...
         require("parley.config").set(vim.tbl_extend("force", { dir = base, save_delay_ms = 20 }, opts or {}))
-    ]], project.base, opts)
+    ]],
+        project.base,
+        opts
+    )
 end
 
 local function split_keys(str)

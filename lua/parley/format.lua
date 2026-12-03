@@ -1,13 +1,18 @@
 local M = {}
 
-local THREAD_ORDER = { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
+local THREAD_ORDER =
+    { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
 local COMMENT_ORDER = { "author", "time" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
 local REQUIRED = {
-    { "id", "string" }, { "kind", "string" }, { "path", "string" },
-    { "side", "string" }, { "first", "number" }, { "last", "number" },
+    { "id", "string" },
+    { "kind", "string" },
+    { "path", "string" },
+    { "side", "string" },
+    { "first", "number" },
+    { "last", "number" },
 }
 
 local function encode_value(value)

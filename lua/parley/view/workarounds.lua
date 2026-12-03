@@ -78,11 +78,12 @@ function M.float_skip(float)
         rows = api.nvim_win_text_height(float, { start_row = 0, end_row = view.topline - 2 }).all
     end
     if (view.skipcol or 0) > 0 then
-        rows = rows + api.nvim_win_text_height(float, {
-            start_row = view.topline - 1,
-            end_row = view.topline - 1,
-            end_vcol = view.skipcol,
-        }).all
+        rows = rows
+            + api.nvim_win_text_height(float, {
+                start_row = view.topline - 1,
+                end_row = view.topline - 1,
+                end_vcol = view.skipcol,
+            }).all
     end
     return rows
 end
@@ -282,8 +283,12 @@ function M.sync_diff(win, scrolled)
     local current = api.nvim_get_current_win()
     local target
     for _, peer in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(win))) do
-        if peer ~= win and api.nvim_win_get_config(peer).relative == "" and vim.wo[peer].diff
-            and (views[peer] or views[win]) then
+        if
+            peer ~= win
+            and api.nvim_win_get_config(peer).relative == ""
+            and vim.wo[peer].diff
+            and (views[peer] or views[win])
+        then
             target = target or rows_above_top(win)
             if rows_above_top(peer) ~= target then
                 set_rows_above_top(peer, target)
@@ -309,8 +314,14 @@ local function configure(view, id, float, cfg)
         end
         return
     end
-    if old and not old.hide and old.row == cfg.row and old.col == cfg.col and old.width == cfg.width
-        and old.height == cfg.height then
+    if
+        old
+        and not old.hide
+        and old.row == cfg.row
+        and old.col == cfg.col
+        and old.width == cfg.width
+        and old.height == cfg.height
+    then
         return
     end
     api.nvim_win_set_config(float, cfg)
