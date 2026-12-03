@@ -250,7 +250,11 @@ end
 
 -- Each handler acts on thread buffers whose thread still exists, and does nothing otherwise.
 local HANDLERS = {
-    { desc = "parley: thread text changed", event = { "TextChanged", "TextChangedI" }, fn = on_text_changed },
+    {
+        desc = "parley: thread text changed",
+        event = { "TextChanged", "TextChangedI", "TextChangedP" },
+        fn = on_text_changed,
+    },
     { desc = "parley: thread insert", event = "InsertEnter", fn = to_reply },
     { desc = "parley: thread insert done", event = "InsertLeave", fn = drop_empty_reply },
     { desc = "parley: thread write", event = "BufWriteCmd", fn = write },
@@ -347,6 +351,16 @@ end
 function M.thread_of(buf)
     local view = views[by_buf[(buf == nil or buf == 0) and api.nvim_get_current_buf() or buf]]
     return view and live(view) or nil
+end
+
+--- Hands the reply in every thread buffer to its thread, as an edit would.
+function M.push_all()
+    for _, view in ipairs(vim.tbl_values(views)) do
+        local thread = api.nvim_buf_is_valid(view.buf) and live(view)
+        if thread then
+            push(view, thread)
+        end
+    end
 end
 
 --- 0-based row where the reply starts, or nil when there is no reply or no buffer.

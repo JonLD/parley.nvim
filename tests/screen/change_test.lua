@@ -264,6 +264,36 @@ vim.list_extend(tests, {
         end,
     },
     {
+        "text a completion put in the reply is handed to the thread while the menu is open",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            H.seed(p, { path = "a.lua", first = 5, comments = TWO })
+            local child = start(p)
+            edit(child, p)
+            child:cmd("set completeopt=menu,menuone")
+            child:keys("]r<leader>irfi<C-n>")
+            child:settle(200)
+            H.eq(child:lua([[return vim.fn.pumvisible()]]), 1)
+            H.eq(child:lua([[return require("parley.threads").for_buf(vim.fn.bufnr("a.lua"))[1].reply]]), { "first" })
+        end,
+    },
+    {
+        "quitting hands over a reply no event has handed over yet",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            H.seed(p, { path = "a.lua", first = 5, comments = TWO })
+            local child = start(p, { save_delay_ms = 60000 })
+            edit(child, p)
+            child:keys("]r<leader>irabc<Esc>")
+            child:settle()
+            child:cmd("set eventignore=TextChanged,TextChangedI,TextChangedP")
+            child:lua([[vim.api.nvim_buf_set_lines(0, -2, -1, false, { "late" })]])
+            pcall(child.cmd, child, "qall!")
+            vim.fn.jobwait({ child.job }, 3000)
+            H.eq(saved(p)[1].reply, { "late" })
+        end,
+    },
+    {
         "a thread made over unsaved edits lands right when they are thrown away",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })

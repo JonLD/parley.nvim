@@ -53,8 +53,9 @@ local function autocommands()
         watch.release(ev.buf)
     end)
     on("VimLeavePre", function()
-        watch.stop_all()
+        require("parley.view.thread_buf").push_all()
         threads.flush()
+        watch.stop_all()
     end)
     -- Diffview reuses a revision's buffer, so the next entry can show it in the other pane, where BufWinEnter finds it
     -- attached already. A buffer is attached again only when what diffview says of it changed.
