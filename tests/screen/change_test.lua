@@ -330,7 +330,7 @@ vim.list_extend(tests, {
         end,
     },
     {
-        "an unreadable thread file is reported once and left alone",
+        "an unreadable thread file is reported once, again on :Parley reload, and left alone",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
             local t = H.seed(p, { path = "a.lua", first = 5, comments = TWO })
@@ -341,12 +341,18 @@ vim.list_extend(tests, {
                 vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
             ]])
             edit(child, p)
+            -- Reloads parley makes itself, as a setup() with another dir does, stay quiet.
+            child:lua([[require("parley.threads").reload()]])
+            child:settle()
+            H.eq(#child:lua([[return _G.notes]]), 1)
             child:cmd("Parley reload")
             child:settle()
             local notes = child:lua([[return _G.notes]])
-            H.eq(#notes, 1)
-            H.has(notes[1][1], "broken.md")
-            H.eq(notes[1][2], vim.log.levels.WARN)
+            H.eq(#notes, 2)
+            for _, note in ipairs(notes) do
+                H.has(note[1], "broken.md")
+                H.eq(note[2], vim.log.levels.WARN)
+            end
             H.eq(H.read(t.rt.dir .. "/broken.md"), { "not a thread" })
             H.ok(child:row("╭─ AI you and Claude") ~= nil)
         end,

@@ -29,7 +29,7 @@ M.commands = {
         require("parley.actions").jump(-1)
     end,
     reload = function()
-        require("parley.threads").reload()
+        require("parley.threads").reload({ report = true })
     end,
     bars = function()
         local options = require("parley.config").options

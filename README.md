@@ -202,7 +202,8 @@ opts = {
 ```
 
 To move existing threads, move the folders to where the new `dir` puts them, then call `setup` with it (or run
-`:Parley reload`). A thread file that cannot be read is reported once and left as it is.
+`:Parley reload`). A thread file that cannot be read is reported once, and again on each `:Parley reload`, and left
+as it is.
 
 ## Health
 

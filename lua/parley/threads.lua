@@ -476,9 +476,14 @@ function M.flush()
 end
 
 --- Forgets loaded folders, panes and checkouts, then attaches every attached buffer again. The live threads are new
---- tables afterwards, which listeners hear of as "reloaded".
-function M.reload()
+--- tables afterwards, which listeners hear of as "reloaded". A file that cannot be read is reported again only when
+--- `opts.report` is set, as for a reload the user asked for.
+---@param opts? { report?: boolean }
+function M.reload(opts)
     M.flush()
+    if opts and opts.report then
+        reported = {}
+    end
     folders = {}
     store.forget()
     pane.forget_all()
