@@ -10,12 +10,7 @@ local DESC = "parley: buffers"
 --- The autocommands that attach code buffers and keep their threads saved, replacing any made before.
 function M.setup()
     local api = vim.api
-    local group = api.nvim_create_augroup("Parley", { clear = false })
-    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
-        if autocmd.desc == DESC then
-            api.nvim_del_autocmd(autocmd.id)
-        end
-    end
+    local group = api.nvim_create_augroup("parley.attach", { clear = true })
     local function on(event, callback)
         api.nvim_create_autocmd(event, { group = group, desc = DESC, callback = callback })
     end

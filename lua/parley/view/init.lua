@@ -14,7 +14,7 @@ local DESC = "parley: view"
 
 local busy = false
 local placing = false
-local subscribed = false
+local did_subscribe = false
 -- The first line of each error a refresh has reported.
 local failures = {}
 -- The thread float last entered, as WinEnter tells it. The current window is no guide: Neovim makes a newly
@@ -181,12 +181,7 @@ function M.setup()
     ThreadBuf.setup()
     Highlights.setup()
 
-    local group = api.nvim_create_augroup("Parley", { clear = false })
-    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
-        if autocmd.desc == DESC then
-            api.nvim_del_autocmd(autocmd.id)
-        end
-    end
+    local group = api.nvim_create_augroup("parley.view", { clear = true })
     -- Created before the autocommands that refresh, so they see the new focus.
     api.nvim_create_autocmd("WinEnter", {
         group = group,
@@ -223,8 +218,8 @@ function M.setup()
         end,
     })
 
-    if not subscribed then
-        subscribed = true
+    if not did_subscribe then
+        did_subscribe = true
         Threads.on_change(function()
             M.refresh(true)
         end)

@@ -166,11 +166,11 @@ return {
         end,
     },
     {
-        "the buffer keeps working after augroup Parley is cleared and set up again",
+        "the buffer keeps working after its augroup is cleared and set up again",
         function()
             local child = shown({ comments = TWO })
             child:lua([[
-                vim.api.nvim_create_augroup("Parley", { clear = true })
+                vim.api.nvim_create_augroup("parley.view.thread_buf", { clear = true })
                 require("parley.view.thread_buf").setup()
                 require("parley.view.thread_buf").setup()
             ]])
@@ -180,10 +180,55 @@ return {
             H.eq(lines(child), { "first", "second", "hi" })
             H.eq(
                 child:lua([[
-                    return #vim.api.nvim_get_autocmds({ group = "Parley", event = "BufWriteCmd" })
+                    return #vim.api.nvim_get_autocmds({ group = "parley.view.thread_buf", event = "BufWriteCmd" })
                 ]]),
                 1
             )
+        end,
+    },
+    {
+        "thread buffer handlers run before the view's after setup is called again",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local child = H.child()
+            local first = child:lua(
+                [[
+                    require("parley").setup({ dir = ... })
+                    require("parley").setup({ dir = ... })
+                    local first = {}
+                    for i, autocmd in ipairs(vim.api.nvim_get_autocmds({ event = "TextChanged" })) do
+                        if autocmd.group_name and not first[autocmd.group_name] then
+                            first[autocmd.group_name] = i
+                        end
+                    end
+                    return first
+                ]],
+                p.base
+            )
+            local thread_buf, view = first["parley.view.thread_buf"], first["parley.view"]
+            H.ok(thread_buf and view and thread_buf < view, vim.inspect(first))
+        end,
+    },
+    {
+        "creating a thread buffer does not re-create the handlers",
+        function()
+            local p = H.project({ ["a.lua"] = LINES, ["b.lua"] = LINES })
+            H.seed(p, { path = "a.lua", first = 1, comments = TWO })
+            local second = H.seed(p, { path = "b.lua", first = 1, comments = TWO })
+            local child = H.child()
+            child:lua([[require("parley").setup({ dir = ..., save_delay_ms = 20 })]], p.base)
+            local function write_id()
+                return child:lua([[
+                    return vim.api.nvim_get_autocmds({ group = "parley.view.thread_buf", event = "BufWriteCmd" })[1].id
+                ]])
+            end
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:settle()
+            local before = write_id()
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/b.lua"))
+            child:settle()
+            H.eq(child:lua([[return vim.fn.bufexists("parley://" .. ...)]], second.id), 1)
+            H.eq(write_id(), before)
         end,
     },
     {
@@ -270,12 +315,12 @@ return {
                 child:lua([[
                     local Highlights = require("parley.view.highlights")
                     local function count()
-                        return #vim.api.nvim_get_autocmds({ group = "Parley", event = "ColorScheme" })
+                        return #vim.api.nvim_get_autocmds({ group = "parley.view.highlights", event = "ColorScheme" })
                     end
                     Highlights.setup()
                     Highlights.setup()
                     local before = count()
-                    vim.api.nvim_create_augroup("Parley", { clear = true })
+                    vim.api.nvim_create_augroup("parley.view.highlights", { clear = true })
                     Highlights.setup()
                     return { before, count() }
                 ]]),

@@ -22,7 +22,8 @@ local views = {}
 -- buf -> key of `views`
 local by_buf = {}
 local listeners = {}
-local subscribed = false
+local did_setup = false
+local did_subscribe = false
 local after_reload
 
 local function key_of(thread)
@@ -254,49 +255,39 @@ local HANDLERS = {
     { desc = "parley: thread write", event = "BufWriteCmd", fn = write },
 }
 
---- Creates the handlers for thread buffers in augroup Parley, those that are missing only.
+--- The handlers for thread buffers, replacing any made before.
 function M.setup()
-    local group = api.nvim_create_augroup("Parley", { clear = false })
-    local present = {}
-    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
-        if autocmd.desc then
-            present[autocmd.desc] = true
-        end
-    end
+    did_setup = true
+    local group = api.nvim_create_augroup("parley.view.thread_buf", { clear = true })
     for _, handler in ipairs(HANDLERS) do
-        if not present[handler.desc] then
-            api.nvim_create_autocmd(handler.event, {
-                group = group,
-                pattern = PATTERN,
-                desc = handler.desc,
-                callback = function(ev)
-                    local view = views[by_buf[ev.buf]]
-                    local thread = view and live(view)
-                    if thread then
-                        handler.fn(view, thread)
-                    end
-                end,
-            })
-        end
+        api.nvim_create_autocmd(handler.event, {
+            group = group,
+            pattern = PATTERN,
+            desc = handler.desc,
+            callback = function(ev)
+                local view = views[by_buf[ev.buf]]
+                local thread = view and live(view)
+                if thread then
+                    handler.fn(view, thread)
+                end
+            end,
+        })
     end
-    if not subscribed then
-        subscribed = true
+    api.nvim_create_autocmd("BufWipeout", {
+        group = group,
+        pattern = PATTERN,
+        desc = "parley: thread buffer wiped",
+        callback = function(ev)
+            forget(ev.buf)
+        end,
+    })
+    if not did_subscribe then
+        did_subscribe = true
         Threads.on_change(function(event)
             if event == "reloaded" then
                 after_reload()
             end
         end)
-    end
-    local wipeout = "parley: thread buffer wiped"
-    if not present[wipeout] then
-        api.nvim_create_autocmd("BufWipeout", {
-            group = group,
-            pattern = PATTERN,
-            desc = wipeout,
-            callback = function(ev)
-                forget(ev.buf)
-            end,
-        })
     end
 end
 
@@ -314,7 +305,9 @@ end
 ---@param thread parley.Thread
 ---@return integer
 function M.ensure(thread)
-    M.setup()
+    if not did_setup then
+        M.setup()
+    end
     local view = view_of(thread)
     if view then
         return view.buf

@@ -159,12 +159,7 @@ local DESC = "parley: highlights"
 --- for a 'background' set before VimEnter or a colourscheme loaded by a VimEnter autocommand that is not nested.
 function M.setup()
     define()
-    local group = api.nvim_create_augroup("Parley", { clear = false })
-    for _, autocmd in ipairs(api.nvim_get_autocmds({ group = group })) do
-        if autocmd.desc == DESC then
-            api.nvim_del_autocmd(autocmd.id)
-        end
-    end
+    local group = api.nvim_create_augroup("parley.view.highlights", { clear = true })
     api.nvim_create_autocmd("ColorScheme", { group = group, desc = DESC, callback = define })
     api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", desc = DESC, callback = define })
     if vim.v.vim_did_enter == 0 then

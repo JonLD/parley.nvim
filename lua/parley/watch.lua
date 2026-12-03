@@ -10,7 +10,7 @@ local DEBOUNCE_MS = 100
 local watched = {}
 -- buf -> the gitdir it is tracked under
 local tracked = {}
-local subscribed = false
+local did_subscribe = false
 
 --- The git folders that could not be watched and have not been watched since, for :checkhealth.
 ---@type { gitdir: string, err: string }[]
@@ -127,10 +127,10 @@ end
 
 --- Tracks every buffer that threads are placed in. Safe to call again.
 function M.setup()
-    if subscribed then
+    if did_subscribe then
         return
     end
-    subscribed = true
+    did_subscribe = true
     require("parley.threads").on_change(function(event, _, buf)
         if event ~= "placed" or not buf then
             return
