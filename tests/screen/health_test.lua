@@ -76,6 +76,7 @@ return {
                         end
                         return has(feature)
                     end
+                    require("parley").did_setup = false
                     local notes = {}
                     vim.notify_once = function(msg) table.insert(notes, msg) end
                     require("parley").setup({ dir = ... })
@@ -92,8 +93,7 @@ return {
     {
         "warns when setup() was not called",
         function()
-            local p = H.project({ ["a.lua"] = numbered(5) })
-            local child = start(p, false)
+            local child = H.child({ init = "minimal" })
             local report = health(child)
             H.has(report, "WARNING setup() was not called")
         end,

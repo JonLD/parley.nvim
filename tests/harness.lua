@@ -201,6 +201,21 @@ function Child:start()
         end
         vim.wait(20)
     end
+    if o.init == "real" then
+        -- The user's config may load parley itself, from its own checkout, and set it up when the first file is read,
+        -- over whatever a test set up. It is loaded now, from this checkout, so that setup comes first.
+        self:lua(
+            [[
+                local ok, LazyConfig = pcall(require, "lazy.core.config")
+                local plugin = ok and LazyConfig.plugins["parley.nvim"]
+                if plugin and not plugin._.loaded then
+                    plugin.dir = ...
+                    require("lazy").load({ plugins = { plugin } })
+                end
+            ]],
+            H.root
+        )
+    end
     self:lua("vim.opt.rtp:prepend(...)", H.root)
     -- The runtime path is set after startup, so the plugin file is sourced here, as startup would.
     self:cmd("runtime plugin/parley.lua")

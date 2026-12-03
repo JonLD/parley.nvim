@@ -34,6 +34,7 @@ return {
             local child = shown({ comments = TWO, reply = { "draft" } })
             H.eq(lines(child), { "first", "second", "draft" })
             H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), 2)
+            child:settle()
             local s = child:screen()
             H.has(s[child:row("first")], "Claude  first")
             H.has(s[child:row("second")], "You  second")

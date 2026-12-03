@@ -408,20 +408,31 @@ return {
             local child = H.child()
             local found = child:lua(
                 [[
-                require("parley").setup({ dir = ... })
-                local found = {}
-                for _, mode in ipairs({ "n", "x", "o", "i" }) do
-                    for _, m in ipairs(vim.api.nvim_get_keymap(mode)) do
-                        if (m.desc or ""):find("Parley", 1, true) then
-                            table.insert(found, m.lhs)
+                local function parley_maps()
+                    local found = {}
+                    for _, mode in ipairs({ "n", "x", "o", "i" }) do
+                        for _, m in ipairs(vim.api.nvim_get_keymap(mode)) do
+                            if (m.desc or ""):find("Parley", 1, true) then
+                                found[mode .. " " .. m.lhs] = true
+                            end
                         end
                     end
+                    return found
                 end
-                return { found, vim.fn.maparg("<leader>in", "n") }
+                local before, leader_in = parley_maps(), vim.fn.maparg("<leader>in", "n")
+                require("parley").setup({ dir = ... })
+                local found = {}
+                for key in pairs(parley_maps()) do
+                    if not before[key] then
+                        table.insert(found, key)
+                    end
+                end
+                return { found, leader_in, vim.fn.maparg("<leader>in", "n") }
             ]],
                 H.tmpdir()
             )
-            H.eq(found, { {}, "" })
+            H.eq(found[1], {})
+            H.eq(found[3], found[2])
         end,
     },
 }
