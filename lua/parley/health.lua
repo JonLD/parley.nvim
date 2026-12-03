@@ -75,28 +75,29 @@ local function why_no_folder(buf)
     return err or "its file is not in the checkout git names"
 end
 
--- Whether a file can be made in `dir`, or in the nearest folder above it that exists when it does not exist yet.
----@return boolean ok, string|nil detail
+-- Whether a file can be made in `dir`, or in the nearest folder above it that exists when it does not exist yet. It
+-- is tried by making a temporary probe file and removing it again, since what the file system reports of access
+-- leaves out Windows' access lists.
+---@return boolean ok, string detail, { file: string, err: string }|nil leftover the probe file, when it stayed
 local function writable(dir)
-    local probe = dir
-    while not vim.uv.fs_stat(probe) do
-        local parent = vim.fs.dirname(probe)
-        if parent == probe then
+    local folder = dir
+    while not vim.uv.fs_stat(folder) do
+        local parent = vim.fs.dirname(folder)
+        if parent == folder then
             return false, "no folder above it exists"
         end
-        probe = parent
+        folder = parent
     end
-    local file = vim.fs.joinpath(probe, (".parley-health-%d.tmp"):format(vim.uv.hrtime()))
+    local where = folder == dir and "in it" or ("in %s, as it does not exist yet"):format(folder)
+    local file = vim.fs.joinpath(folder, (".parley-health-%d.tmp"):format(vim.uv.hrtime()))
     local fd, err = vim.uv.fs_open(file, "wx", tonumber("644", 8))
     if not fd then
-        return false, err
+        return false, ("a temporary probe file could not be made %s: %s"):format(where, err)
     end
     vim.uv.fs_close(fd)
-    vim.uv.fs_unlink(file)
-    if probe ~= dir then
-        return true, ("it does not exist yet, and will be made in %s"):format(probe)
-    end
-    return true
+    local removed, unlink_err = vim.uv.fs_unlink(file)
+    local leftover = not removed and { file = file, err = tostring(unlink_err) } or nil
+    return true, ("a temporary probe file was made %s"):format(where), leftover
 end
 
 local function check_keys(buf)
@@ -136,9 +137,15 @@ local function check_buffer()
     health.ok("repo: " .. info.root)
     health.ok("branch: " .. info.branch)
     health.ok("thread folder: " .. info.dir)
-    local ok, detail = writable(info.dir)
+    local ok, detail, leftover = writable(info.dir)
     if ok then
-        health.ok("the thread folder can be written" .. (detail and (" (" .. detail .. ")") or ""))
+        health.ok(("the thread folder can be written (%s)"):format(detail))
+        if leftover then
+            health.warn(
+                ("the probe file %s could not be removed: %s"):format(leftover.file, leftover.err),
+                { "Delete it by hand" }
+            )
+        end
     else
         health.error(
             ("the thread folder cannot be written: %s"):format(detail),

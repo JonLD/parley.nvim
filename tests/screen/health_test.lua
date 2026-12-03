@@ -57,7 +57,7 @@ return {
             H.has(report, "OK repo: " .. p.root)
             H.has(report, "OK branch: main")
             H.has(report, "OK thread folder: " .. vim.fs.joinpath(p.base, require("parley.store").slug(p.root), "main"))
-            H.has(report, "OK the thread folder can be written")
+            H.has(report, "OK the thread folder can be written (a temporary probe file was made in " .. p.base)
             H.eq(lines_with(report, "WARNING"), {})
             H.eq(lines_with(report, "ERROR"), {})
         end,
