@@ -443,7 +443,7 @@ function M.bar(buf, lnum)
         return "%#" .. Highlights.bar("draft", "a") .. "#" .. BAR
     end
     local row = view.rows[lnum] or view.rows[#view.rows] or { key = "draft", shade = "a" }
-    local key = Config.options.bars == "author" and row.key or thread.kind
+    local key = Config.bars == "author" and row.key or thread.kind
     return "%#" .. Highlights.bar(key, row.shade) .. "#" .. BAR
 end
 

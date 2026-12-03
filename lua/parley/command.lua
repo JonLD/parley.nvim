@@ -32,8 +32,8 @@ M.commands = {
         require("parley.threads").reload({ report = true })
     end,
     bars = function()
-        local options = require("parley.config").options
-        options.bars = options.bars == "kind" and "author" or "kind"
+        local Config = require("parley.config")
+        Config.bars = Config.bars == "kind" and "author" or "kind"
         vim.cmd("redraw!")
     end,
 }

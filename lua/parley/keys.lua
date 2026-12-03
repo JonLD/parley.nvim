@@ -68,7 +68,7 @@ local function apply(buf, role)
     local before = had and had.lhs or {}
     local now = {}
     for _, key in ipairs(KEYS) do
-        local old, lhs = before[key.name], Config.options.keys[key.name]
+        local old, lhs = before[key.name], Config.keys[key.name]
         if old and old ~= lhs then
             local map = local_map(buf, old)
             if map and map.desc == key.desc then
@@ -96,7 +96,7 @@ end
 function M.kept(buf)
     local out = {}
     for _, key in ipairs(KEYS) do
-        local lhs = Config.options.keys[key.name]
+        local lhs = Config.keys[key.name]
         local map = lhs and local_map(buf, lhs)
         if map and not OURS[map.desc] then
             table.insert(out, { name = key.name, lhs = lhs, desc = map.desc })

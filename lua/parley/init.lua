@@ -89,14 +89,14 @@ function M.setup(opts)
     end
     local Config = require("parley.config")
     local Threads = require("parley.threads")
-    local dir = Config.options.dir
+    local dir = Config.dir
     Config.setup(opts)
     M.did_setup = true
     require("parley.view").setup()
     autocommands()
     require("parley.watch").setup()
     require("parley.keys").setup()
-    if Config.options.dir ~= dir then
+    if Config.dir ~= dir then
         Threads.reload()
     end
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do

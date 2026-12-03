@@ -166,7 +166,7 @@ function M.locate(start_dir)
         branch = branch,
     }
     local repo_slug, branch_slug = M.slug(info.root), M.slug(branch)
-    local dir = Config.options.dir
+    local dir = Config.dir
     if type(dir) == "function" then
         info.dir = vim.fs.normalize(dir({
             root = info.root,

@@ -268,7 +268,7 @@ return {
             child:cmd("Parley next")
             H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]]), 5)
             child:cmd("Parley bars")
-            H.eq(child:lua([[return require("parley.config").options.bars]]), "author")
+            H.eq(child:lua([[return require("parley.config").bars]]), "author")
             H.eq(child:lua([[return vim.fn.getcompletion("Parley re", "cmdline")]]), { "reload", "reply", "resolve" })
         end,
     },
@@ -365,7 +365,7 @@ return {
             local child = open()
             H.ok(local_map(child, "za"))
             child:lua([[
-                local dir = require("parley.config").options.dir
+                local dir = require("parley.config").dir
                 require("parley").setup({ dir = dir, keys = { fold_toggle = false } })
             ]])
             H.eq(local_map(child, "za"), false)
@@ -377,7 +377,7 @@ return {
         function()
             local child = open()
             child:lua([[
-                local dir = require("parley.config").options.dir
+                local dir = require("parley.config").dir
                 require("parley").setup({ dir = dir, keys = { fold_toggle = "zA" } })
             ]])
             H.eq(local_map(child, "za"), false)

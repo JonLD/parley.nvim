@@ -1,3 +1,4 @@
+---@class parley.config: parley.Config
 local M = {}
 
 --- What `setup` takes: any of the options, each merged over its default.
@@ -54,14 +55,27 @@ local defaults = {
     },
 }
 
---- The current settings: the defaults until `setup` is called.
----@type parley.Config
-M.options = vim.deepcopy(defaults)
+---@type parley.Config?
+local options
 
---- Deep-merges `opts` over the defaults and replaces the settings.
+--- Deep-merges `opts` over the defaults, stores the result as the settings and returns it.
 ---@param opts? parley.Opts
+---@return parley.Config
 function M.setup(opts)
-    M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), opts or {})
+    options = vim.tbl_deep_extend("force", {}, vim.deepcopy(defaults), opts or {})
+    return options
 end
+
+--- Options are read and written on the module itself; the first access runs `setup()` with the defaults.
+setmetatable(M, {
+    __index = function(_, key)
+        options = options or M.setup()
+        return options[key]
+    end,
+    __newindex = function(_, key, value)
+        options = options or M.setup()
+        options[key] = value
+    end,
+})
 
 return M

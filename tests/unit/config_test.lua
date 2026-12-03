@@ -64,21 +64,46 @@ return {
         "setup merges options over the defaults",
         function()
             Config.setup({ save_delay_ms = 20, keys = { down = false } })
-            H.eq(Config.options.save_delay_ms, 20)
-            H.eq(Config.options.keys.down, false)
-            H.eq(Config.options.keys.up, "k")
-            H.eq(Config.options.bars, "kind")
+            H.eq(Config.save_delay_ms, 20)
+            H.eq(Config.keys.down, false)
+            H.eq(Config.keys.up, "k")
+            H.eq(Config.bars, "kind")
         end,
     },
     {
         "changing the options does not change the defaults",
         function()
             Config.setup()
-            Config.options.keys.down = "x"
-            Config.options.save_delay_ms = 1
+            Config.keys.down = "x"
+            Config.save_delay_ms = 1
             Config.setup()
-            H.eq(Config.options.keys.down, "j")
-            H.eq(Config.options.save_delay_ms, 500)
+            H.eq(Config.keys.down, "j")
+            H.eq(Config.save_delay_ms, 500)
+        end,
+    },
+    {
+        "options read before setup are the defaults",
+        function()
+            local original = package.loaded["parley.config"]
+            package.loaded["parley.config"] = nil
+            local ok, err = pcall(function()
+                local Fresh = require("parley.config")
+                H.eq(Fresh.save_delay_ms, 500)
+                H.eq(Fresh.keys.down, "j")
+                H.eq(Fresh.bars, "kind")
+            end)
+            package.loaded["parley.config"] = original
+            assert(ok, err)
+        end,
+    },
+    {
+        "an option set on Config is read back",
+        function()
+            Config.setup()
+            Config.bars = "author"
+            H.eq(Config.bars, "author")
+            Config.setup()
+            H.eq(Config.bars, "kind")
         end,
     },
 }
