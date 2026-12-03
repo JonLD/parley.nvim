@@ -118,4 +118,33 @@ return {
         H.eq(child:lua([[return vim.fn.winnr()]]), 1)
         H.ok(tops[20] > tops[16], "the left window stopped: " .. table.concat(tops, " "))
     end },
+    { "the mouse wheel over the other window moves it one row per notch, through the thread and past it", function()
+        local right = numbered(60, { [10] = "line 10 " .. ("x"):rep(150) })
+        local child = open(5, nil, right)
+        child:cmd("windo setlocal wrap")
+        child:cmd("set mousescroll=ver:1")
+        -- The right window is current, with its cursor on the bottom row so scrolling does not move it.
+        child:keys("L")
+        child:settle()
+        local rows, tops = {}, {}
+        for i = 1, 20 do
+            child:lua([[vim.api.nvim_input_mouse("wheel", "down", "", 0, 4, 10)]])
+            child:settle(30)
+            local state = child:lua([[
+                local win = vim.fn.win_getid(1)
+                local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+                local row = view.topline - 1
+                local through = vim.api.nvim_win_text_height(win, { start_row = 0, end_row = row }).all
+                local top = vim.api.nvim_win_text_height(win, { start_row = row, end_row = row })
+                return { through - (top.all - top.fill) - view.topfill, view.topline }
+            ]])
+            rows[i], tops[i] = state[1], state[2]
+        end
+        local expected = {}
+        for i = 1, 20 do expected[i] = i end
+        H.eq(rows, expected, "rows off the top of the left window, tops " .. table.concat(tops, " "))
+        H.ok(tops[20] > 15)
+        H.eq(child:lua([[return vim.fn.winnr()]]), 2)
+        H.ok(child:lua([[return vim.fn.line("w0")]]) > 10)
+    end },
 }

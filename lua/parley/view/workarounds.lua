@@ -234,7 +234,17 @@ local synced = {}
 
 local function top_of(win)
     local view = api.nvim_win_call(win, fn.winsaveview)
-    return { topline = view.topline, topfill = view.topfill }
+    return { topline = view.topline, topfill = view.topfill, buf = api.nvim_win_get_buf(win) }
+end
+
+-- Forgets what `sync_diff` gave windows that have closed, show another buffer, have left diff mode, or have been
+-- scrolled since.
+local function forget_synced()
+    for w, top in pairs(synced) do
+        if not api.nvim_win_is_valid(w) or not vim.wo[w].diff or not vim.deep_equal(top, top_of(w)) then
+            synced[w] = nil
+        end
+    end
 end
 
 -- The window whose scroll its diff peers are matched to: `win` when it is among `scrolled`, the windows that
@@ -245,7 +255,7 @@ local function reference(win, scrolled)
     end
     local other
     for w in pairs(scrolled) do
-        if api.nvim_win_is_valid(w) and not (synced[w] and vim.deep_equal(synced[w], top_of(w))) then
+        if api.nvim_win_is_valid(w) and not synced[w] then
             if w == win then
                 return win
             end
@@ -262,17 +272,14 @@ end
 --- set) does not hold it, a diff window that the user scrolled.
 ---@param scrolled? table<integer, true>
 function M.sync_diff(win, scrolled)
-    for w in pairs(synced) do
-        if not api.nvim_win_is_valid(w) then
-            synced[w] = nil
-        end
-    end
+    forget_synced()
     win = reference(win, scrolled)
     if not vim.wo[win].diff then
         return
     end
     synced[win] = nil
     local views = layout().views
+    local current = api.nvim_get_current_win()
     local target
     for _, peer in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(win))) do
         if peer ~= win and api.nvim_win_get_config(peer).relative == "" and vim.wo[peer].diff
@@ -282,6 +289,12 @@ function M.sync_diff(win, scrolled)
                 set_rows_above_top(peer, target)
                 cursor_into_view(peer)
                 synced[peer] = top_of(peer)
+                -- At the end of the next command 'scrollbind' would answer this scroll of the current window by
+                -- moving its peers to the matching buffer line, undoing the match and whatever the user scrolled.
+                -- Setting the option takes the current position as the one it has already answered.
+                if peer == current and vim.wo[peer].scrollbind then
+                    vim.cmd("noautocmd setlocal scrollbind")
+                end
             end
         end
     end
