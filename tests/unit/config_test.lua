@@ -31,6 +31,18 @@ return {
         end,
     },
     {
+        "the vimdoc keeps to its 78 columns",
+        function()
+            local long = {}
+            for i, line in ipairs(vim.split(read("doc/parley.txt"), "\n", { plain = true })) do
+                if vim.fn.strdisplaywidth(line) > 78 then
+                    table.insert(long, i)
+                end
+            end
+            H.eq(long, {})
+        end,
+    },
+    {
         "the known Neovim workarounds are only in view/workarounds.lua",
         function()
             local found = {}

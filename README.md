@@ -72,15 +72,19 @@ parley.nvim comes with the following defaults:
 
 ```lua
 {
-    -- Where thread files are kept. nil: stdpath("data") .. "/parley/<repo>/<branch>". A string: that base folder,
-    -- with "<repo>/<branch>" below it. A function(info) returning the folder itself, where
-    -- info = { root, branch, repo_slug, branch_slug }.
+    -- Where thread files go. nil: stdpath("data") .. "/parley", with
+    -- "<repo>/<branch>" below it. A string: that base folder, with
+    -- "<repo>/<branch>" below it. A function(info) returning the folder
+    -- itself, where info = { root, branch, repo_slug, branch_slug }.
     dir = nil,
-    -- milliseconds to wait after the last edit of a thread before writing its file
+    -- milliseconds to wait after the last edit of a thread before writing
+    -- its file
     save_delay_ms = 500,
-    -- what the bar left of a thread is coloured by: "kind" (AI or MR) or "author"
+    -- what the bar left of a thread is coloured by: "kind" (AI or MR) or
+    -- "author"
     bars = "kind",
-    -- Keys mapped in attached code buffers and thread buffers; false turns one off.
+    -- Keys mapped in attached code buffers and thread buffers; false
+    -- turns one off.
     keys = {
         -- next line, stepping into and out of threads
         down = "j",
@@ -109,7 +113,7 @@ parley.nvim comes with the following defaults:
 | `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one |
 | `:Parley delete` | Delete the thread under the cursor, asking first when it has any text |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
-| `:Parley reload` | Read every thread file again |
+| `:Parley reload` | Read every thread file again, and ask git again which checkout each buffer is in |
 | `:Parley bars` | Colour the bars beside comments by kind or by author, whichever they are not now |
 
 `:Parley` with no subcommand offers a list to choose from.
@@ -137,15 +141,16 @@ buffers), and nowhere else:
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `keys.down` | `j` | Next line, stepping into a thread below and out of it at its end |
-| `keys.up` | `k` | Previous line, stepping into and out of threads the same way |
+| `keys.down` | `j` | Down a screen line, stepping into a thread below and out of it at its end |
+| `keys.up` | `k` | Up a screen line, stepping into and out of threads the same way |
 | `keys.fold_toggle` | `za` | Open or close the threads under the cursor line, or the thread the cursor is in |
 | `keys.fold_open` | `zo` | Open them |
 | `keys.fold_close` | `zc` | Close them |
 
-Set a key to `false` to leave it unmapped. A buffer-local map of your own on the same key is kept, and parley does not
-map that key in that buffer (`:checkhealth parley` lists them). Where there is no thread, the fold keys do what they
-always do.
+Away from a thread, `j` and `k` move by screen line, as `gj` and `gk` do, or by lines when given a count. In those
+buffers parley's maps take the place of a global map of the same key. A buffer-local map of your own on the same key is
+kept, and parley does not map that key in that buffer (`:checkhealth parley` lists them). Set a key to `false` to leave
+it unmapped. Where there is no thread, the fold keys do what they always do.
 
 ## Highlights
 
@@ -155,7 +160,7 @@ worked out from the groups in the second column, again after every colourscheme 
 | Group | From | What it colours |
 | --- | --- | --- |
 | `ParleyBody` | `Normal` | Thread text |
-| `ParleyMeta` | `Comment` | Times and other details |
+| `ParleyMeta` | `Comment` | A folded thread's comment count and latest comment |
 | `ParleyShadeA` | `Normal` | Background of odd comments |
 | `ParleyShadeB` | `Normal`, or `CursorLine` | Background of even comments, a touch lighter |
 | `ParleyAi` | `DiagnosticInfo` | The `AI` label in a thread's outline |
@@ -166,8 +171,7 @@ worked out from the groups in the second column, again after every colourscheme 
 | `ParleyLabelYou` | `DiagnosticOk` | Your name |
 | `ParleyLabelDraft` | `DiagnosticWarn` | The unsent reply's label |
 | `ParleyLabelOther1` to `ParleyLabelOther4` | the first four of `String`, `Statement`, `Number`, `Special`, `Identifier`, `DiagnosticHint`, `Constant`, `Type` with a colour not in use | Other reviewers' names |
-| `ParleyLabelAi` / `ParleyLabelGl` | as `ParleyAi` / `ParleyGl` | A kind's name |
-| `ParleyBar<Who><Shade>` | as `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Gl`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
+| `ParleyBar<Who><Shade>` | as `ParleyAi`, `ParleyGl` or `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Gl`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
 
 ## Thread files
 

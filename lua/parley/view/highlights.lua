@@ -45,12 +45,12 @@ function M.kind(kind)
     return { label = KINDS[kind].label, hl = hl, line_hl = hl .. "Line", sign_hl = hl .. "Sign" }
 end
 
---- The group of an author's name, or of a kind's: `key` is an author key, "draft", "ai" or "gl".
+--- The group of an author's name: `key` is an author key or "draft".
 function M.label(key)
     return "ParleyLabel" .. part(key)
 end
 
---- The group of the bar beside a comment: `key` as for `label`, `shade` "a" or "b".
+--- The group of the bar beside a comment: `key` an author key, "draft", "ai" or "gl", `shade` "a" or "b".
 function M.bar(key, shade)
     return "ParleyBar" .. part(key) .. part(shade)
 end
@@ -145,7 +145,6 @@ local function define()
         set(names.hl, { fg = accent, bg = body_bg, bold = true })
         set(names.line_hl, { fg = accent, bg = body_bg })
         set(names.sign_hl, { fg = accent, bold = true })
-        set(M.label(kind), { fg = accent, bold = true })
         for _, shade in ipairs(SHADES) do
             set(M.bar(kind, shade), { fg = accent, bg = shades[shade] })
         end

@@ -52,7 +52,8 @@ with `event` as above or `lazy = false`, not with `cmd = "Parley"` alone.
 From a local checkout, `dir = "C:/dev/parley.nvim"` in place of the name, or
 the name with `dev = true` and lazy.nvim's `dev.path`.
 
-parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec: >lua
+parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec:
+>lua
     keys = {
         { "<leader>in", function() require("parley").new_thread() end,
           desc = "New thread (Parley)" },
@@ -77,15 +78,19 @@ Pass options to `require("parley").setup()`, or as lazy.nvim's `opts`. Each is
 merged over its default. The defaults:
 >lua
     {
-        -- Where thread files are kept. nil: stdpath("data") .. "/parley/<repo>/<branch>". A string: that base folder,
-        -- with "<repo>/<branch>" below it. A function(info) returning the folder itself, where
-        -- info = { root, branch, repo_slug, branch_slug }.
+        -- Where thread files go. nil: stdpath("data") .. "/parley", with
+        -- "<repo>/<branch>" below it. A string: that base folder, with
+        -- "<repo>/<branch>" below it. A function(info) returning the folder
+        -- itself, where info = { root, branch, repo_slug, branch_slug }.
         dir = nil,
-        -- milliseconds to wait after the last edit of a thread before writing its file
+        -- milliseconds to wait after the last edit of a thread before writing
+        -- its file
         save_delay_ms = 500,
-        -- what the bar left of a thread is coloured by: "kind" (AI or MR) or "author"
+        -- what the bar left of a thread is coloured by: "kind" (AI or MR) or
+        -- "author"
         bars = "kind",
-        -- Keys mapped in attached code buffers and thread buffers; false turns one off.
+        -- Keys mapped in attached code buffers and thread buffers; false
+        -- turns one off.
         keys = {
             -- next line, stepping into and out of threads
             down = "j",
@@ -129,7 +134,8 @@ merged over its default. The defaults:
                         Go to the next or previous thread, round at the ends.
 
 :Parley reload                                                *:Parley-reload*
-                        Read every thread file again.
+                        Read every thread file again, and ask git again
+                        which checkout each buffer is in.
 
 :Parley bars                                                    *:Parley-bars*
                         Colour the bars beside comments by kind or by author,
@@ -167,15 +173,19 @@ parley maps these keys itself, local to the buffers it shows threads in
 (attached code buffers and the thread buffers), and nowhere else:
 
     Option             Default  What it does ~
-    keys.down          j        Next line, stepping into and out of threads
-    keys.up            k        Previous line, the same way
+    keys.down          j        Down a screen line, stepping into and out of
+                                threads
+    keys.up            k        Up a screen line, the same way
     keys.fold_toggle   za       Open or close the threads under the cursor
     keys.fold_open     zo       Open them
     keys.fold_close    zc       Close them
 
-Set a key to `false` to leave it unmapped. A buffer-local map of your own on
-the same key is kept, and parley does not map that key in that buffer. Where
-there is no thread, the fold keys do what they always do.
+Away from a thread, `j` and `k` move by screen line, as |gj| and |gk| do, or
+by lines when given a count. In those buffers parley's maps take the place of
+a global map of the same key. A buffer-local map of your own on the same key
+is kept, and parley does not map that key in that buffer. Set a key to `false`
+to leave it unmapped. Where there is no thread, the fold keys do what they
+always do.
 
 ==============================================================================
 8. Highlights                                              *parley-highlights*
@@ -185,7 +195,8 @@ can set it first. The colours are worked out from other groups, again after
 every colourscheme change.
 
     ParleyBody            thread text (Normal)
-    ParleyMeta            times and other details (Comment)
+    ParleyMeta            a folded thread's comment count and latest comment
+                          (Comment)
     ParleyShadeA          background of odd comments (Normal)
     ParleyShadeB          background of even comments, a touch lighter
     ParleyAi, ParleyGl    the AI or GL label of a thread's outline
@@ -202,11 +213,11 @@ every colourscheme change.
                           Statement, Number, Special, Identifier,
                           DiagnosticHint, Constant, Type with a colour not
                           already in use)
-    ParleyLabelAi, ParleyLabelGl
-                          a kind's name
     ParleyBar{Who}{Shade}
                           the bar beside a comment; {Who} is Ai, Gl, Claude,
-                          You, Draft or Other1 to Other4, {Shade} is A or B
+                          You, Draft or Other1 to Other4, {Shade} is A or B;
+                          in the colour of ParleyAi, ParleyGl or
+                          ParleyLabel{Who}, on ParleyShade{Shade}
 
 ==============================================================================
 9. Thread files                                                 *parley-files*
@@ -259,7 +270,9 @@ set PARLEY_TEST_INIT=real, in sh: >sh
     PARLEY_TEST_INIT=real nvim --clean --headless -l tests/run.lua screen
 <
 or in nushell: >
-    with-env { PARLEY_TEST_INIT: real } { nvim --clean --headless -l tests/run.lua screen }
+    with-env { PARLEY_TEST_INIT: real } {
+        nvim --clean --headless -l tests/run.lua screen
+    }
 <
 For a look by eye, with `setup()` done, open a file in a git repo, put the
 cursor on a line with a dozen lines below it, and run >vim
