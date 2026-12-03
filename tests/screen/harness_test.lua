@@ -5,17 +5,17 @@ return {
         function()
             local child = H.child()
             child:lua([[
-            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one", "two", "three" })
-            local ns = vim.api.nvim_create_namespace("t")
-            vim.api.nvim_buf_set_extmark(0, ns, 1, 0, {
-                virt_lines = { { { "HEADER", "Comment" } }, { { "", "Normal" } } },
-            })
-            local b = vim.api.nvim_create_buf(false, true)
-            vim.api.nvim_buf_set_lines(b, 0, -1, false, { "float text" })
-            vim.api.nvim_open_win(b, false, {
-                relative = "win", win = 0, row = 3, col = 4, width = 20, height = 1, style = "minimal",
-            })
-        ]])
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one", "two", "three" })
+                local ns = vim.api.nvim_create_namespace("t")
+                vim.api.nvim_buf_set_extmark(0, ns, 1, 0, {
+                    virt_lines = { { { "HEADER", "Comment" } }, { { "", "Normal" } } },
+                })
+                local b = vim.api.nvim_create_buf(false, true)
+                vim.api.nvim_buf_set_lines(b, 0, -1, false, { "float text" })
+                vim.api.nvim_open_win(b, false, {
+                    relative = "win", win = 0, row = 3, col = 4, width = 20, height = 1, style = "minimal",
+                })
+            ]])
             child:keys("jjiZ<Esc>")
             local s = child:screen()
             H.has(s[3], "HEADER")

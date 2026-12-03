@@ -92,9 +92,9 @@ return {
         function()
             local child = open(5)
             child:lua([[
-            local T = require("parley.threads")
-            T.set_resolved(T.for_buf(0)[1], true)
-        ]])
+                local T = require("parley.threads")
+                T.set_resolved(T.for_buf(0)[1], true)
+            ]])
             child:settle()
             H.ok(aligned(child))
             H.eq(child:row("line 6"), 7)
@@ -163,13 +163,13 @@ return {
                 child:lua([[vim.api.nvim_input_mouse("wheel", "down", "", 0, 4, 10)]])
                 child:settle(30)
                 local state = child:lua([[
-                local win = vim.fn.win_getid(1)
-                local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
-                local row = view.topline - 1
-                local through = vim.api.nvim_win_text_height(win, { start_row = 0, end_row = row }).all
-                local top = vim.api.nvim_win_text_height(win, { start_row = row, end_row = row })
-                return { through - (top.all - top.fill) - view.topfill, view.topline }
-            ]])
+                    local win = vim.fn.win_getid(1)
+                    local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+                    local row = view.topline - 1
+                    local through = vim.api.nvim_win_text_height(win, { start_row = 0, end_row = row }).all
+                    local top = vim.api.nvim_win_text_height(win, { start_row = row, end_row = row })
+                    return { through - (top.all - top.fill) - view.topfill, view.topline }
+                ]])
                 rows[i], tops[i] = state[1], state[2]
             end
             local expected = {}

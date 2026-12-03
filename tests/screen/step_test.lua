@@ -94,17 +94,17 @@ return {
             local child = open({ { first = 3, comments = TWO } })
             child:keys("jjjiab")
             child:lua([[
-            _G.thread_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_create_autocmd("WinNew", {
-                once = true,
-                callback = function()
-                    _G.focused_in_winnew = require("parley.view").focused()
-                end,
-            })
-            local b = vim.api.nvim_create_buf(false, true)
-            _G.other = vim.api.nvim_open_win(b, false,
-                { relative = "editor", row = 15, col = 5, width = 10, height = 2 })
-        ]])
+                _G.thread_win = vim.api.nvim_get_current_win()
+                vim.api.nvim_create_autocmd("WinNew", {
+                    once = true,
+                    callback = function()
+                        _G.focused_in_winnew = require("parley.view").focused()
+                    end,
+                })
+                local b = vim.api.nvim_create_buf(false, true)
+                _G.other = vim.api.nvim_open_win(b, false,
+                    { relative = "editor", row = 15, col = 5, width = 10, height = 2 })
+            ]])
             child:keys("cd")
             child:lua([[vim.api.nvim_win_close(_G.other, true)]])
             child:keys("ef<Esc>")
@@ -158,9 +158,9 @@ return {
             child:cmd("bdelete")
             child:cmd("edit " .. vim.fn.fnameescape(path))
             child:lua([[
-            require("parley.threads").attach(0)
-            require("parley.view").refresh(true)
-        ]])
+                require("parley.threads").attach(0)
+                require("parley.view").refresh(true)
+            ]])
             child:settle()
             child:keys("jjj")
             H.eq(where(child), { "thread", 1 })

@@ -11,11 +11,11 @@ end
 local function range_of(child, id)
     return child:lua(
         [[
-        local T = require("parley.threads")
-        for _, t in ipairs(T.for_buf(0)) do
-            if t.id == ... then return { T.range(0, t) } end
-        end
-    ]],
+            local T = require("parley.threads")
+            for _, t in ipairs(T.for_buf(0)) do
+                if t.id == ... then return { T.range(0, t) } end
+            end
+        ]],
         id
     )
 end
@@ -82,10 +82,10 @@ return {
             local p = H.project({ ["a.lua"] = LINES })
             local child = open(p)
             local t = child:lua([[
-            local T = require("parley.threads")
-            T.attach(0)
-            return T.create(0, "ai", 2, 3)
-        ]])
+                local T = require("parley.threads")
+                T.attach(0)
+                return T.create(0, "ai", 2, 3)
+            ]])
             local saved = on_disk(t)
             H.eq(
                 { saved.kind, saved.path, saved.side, saved.first, saved.last, saved.reply },
@@ -102,10 +102,10 @@ return {
             local t = H.seed(p, { path = "a.lua", first = 1, comments = { { "Claude", "hi" } } })
             local child = open(p, "a.lua", { save_delay_ms = 300 })
             child:lua([[
-            local T = require("parley.threads")
-            T.attach(0)
-            T.set_reply(T.for_buf(0)[1], { "hello" })
-        ]])
+                local T = require("parley.threads")
+                T.attach(0)
+                T.set_reply(T.for_buf(0)[1], { "hello" })
+            ]])
             H.eq(on_disk(t).reply, nil)
             child:settle(600)
             H.eq(on_disk(t).reply, { "hello" })
@@ -118,12 +118,12 @@ return {
             local t = H.seed(p, { path = "a.lua", first = 5, last = 7 })
             local child = open(p)
             child:lua([[
-            local T = require("parley.threads")
-            T.attach(0)
-            vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
-            vim.cmd("write")
-            T.rebase(0)
-        ]])
+                local T = require("parley.threads")
+                T.attach(0)
+                vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
+                vim.cmd("write")
+                T.rebase(0)
+            ]])
             local saved = on_disk(t)
             H.eq({ saved.first, saved.last, saved.outdated }, { 6, 8, false })
             H.eq(vim.fn.readdir(t.rt.dir .. "/snapshots"), { saved.base.snapshot .. ".txt" })
@@ -137,12 +137,12 @@ return {
             local t = H.seed(p, { path = "a.lua", first = 5, last = 6 })
             local child = open(p)
             child:lua([[
-            local T = require("parley.threads")
-            T.attach(0)
-            vim.api.nvim_buf_set_lines(0, 4, 6, false, {})
-            vim.cmd("write")
-            T.rebase(0)
-        ]])
+                local T = require("parley.threads")
+                T.attach(0)
+                vim.api.nvim_buf_set_lines(0, 4, 6, false, {})
+                vim.cmd("write")
+                T.rebase(0)
+            ]])
             local saved = on_disk(t)
             H.eq({ saved.first, saved.last, saved.outdated }, { 4, 4, "lines removed" })
         end,
@@ -154,9 +154,9 @@ return {
             local t = H.seed(p, { path = "a.lua", first = 5, last = 7 })
             local child = open(p)
             child:lua([[
-            require("parley.threads").attach(0)
-            vim.api.nvim_buf_set_lines(0, 5, 5, false, { "inside" })
-        ]])
+                require("parley.threads").attach(0)
+                vim.api.nvim_buf_set_lines(0, 5, 5, false, { "inside" })
+            ]])
             H.eq(range_of(child, t.id), { 5, 8 })
             H.eq({ on_disk(t).first, on_disk(t).last }, { 5, 7 })
         end,
@@ -180,10 +180,10 @@ return {
             local t = H.seed(p, { path = "a.lua", first = 3 })
             local child = open(p)
             child:lua([[
-            local T = require("parley.threads")
-            T.attach(0)
-            T.set_resolved(T.for_buf(0)[1], true)
-        ]])
+                local T = require("parley.threads")
+                T.attach(0)
+                T.set_resolved(T.for_buf(0)[1], true)
+            ]])
             H.eq(on_disk(t).resolved, true)
             child:lua([[local T = require("parley.threads"); T.delete(T.for_buf(0)[1])]])
             H.eq(#store.load(t.rt.dir), 0)
@@ -199,13 +199,13 @@ return {
             H.eq(
                 child:lua(
                     [[
-            local T = require("parley.threads")
-            T.attach(0)
-            local live = T.for_buf(0)[1]
-            local found = T.get(...) == live
-            T.delete(live)
-            return { found, T.get(...) == nil }
-        ]],
+                        local T = require("parley.threads")
+                        T.attach(0)
+                        local live = T.for_buf(0)[1]
+                        local found = T.get(...) == live
+                        T.delete(live)
+                        return { found, T.get(...) == nil }
+                    ]],
                     t.rt.dir,
                     t.id
                 ),

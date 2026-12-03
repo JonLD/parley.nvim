@@ -94,14 +94,14 @@ return {
             child:cmd("vsplit | vertical resize 30")
             child:settle()
             local rows = child:lua([[
-            local L = require("parley.view.layout")
-            local out = {}
-            for _, v in pairs(L.views) do
-                for _, p in pairs(v.pos) do out[#out + 1] = p.rows end
-            end
-            table.sort(out)
-            return out
-        ]])
+                local L = require("parley.view.layout")
+                local out = {}
+                for _, v in pairs(L.views) do
+                    for _, p in pairs(v.pos) do out[#out + 1] = p.rows end
+                end
+                table.sort(out)
+                return out
+            ]])
             H.eq(#rows, 2)
             H.ok(rows[1] < rows[2], "the narrow window needs more rows")
         end,

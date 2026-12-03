@@ -216,9 +216,9 @@ end
 function Child:parley(project, opts)
     self:lua(
         [[
-        local base, opts = ...
-        require("parley.config").setup(vim.tbl_extend("force", { dir = base, save_delay_ms = 20 }, opts or {}))
-    ]],
+            local base, opts = ...
+            require("parley.config").setup(vim.tbl_extend("force", { dir = base, save_delay_ms = 20 }, opts or {}))
+        ]],
         project.base,
         opts
     )
