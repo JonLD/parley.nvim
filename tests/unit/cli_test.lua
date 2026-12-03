@@ -44,6 +44,36 @@ local function on_disk(p, id)
     return assert(thread, err or ("no thread " .. id))
 end
 
+--- A Neovim with `p`'s a.lua open and the threads of its folder loaded.
+local function editor(p)
+    local child = H.child()
+    child:parley(p)
+    child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+    child:lua([[assert(require("parley.threads").attach(0))]])
+    return child
+end
+
+--- Runs the tool in this process, from `p`'s checkout, with `stdin` as its standard input.
+---@return integer code, string stderr
+local function tool_here(p, stdin, ...)
+    local errs = {}
+    local io = {
+        stdin = function()
+            return stdin
+        end,
+        out = function() end,
+        err = function(s)
+            table.insert(errs, s)
+        end,
+    }
+    local cwd = vim.fn.getcwd()
+    vim.fn.chdir(p.root)
+    local ran, code = pcall(require("parley.cli").main, vim.list_extend({ ... }, { "--dir", p.base }), io)
+    vim.fn.chdir(cwd)
+    assert(ran, code)
+    return code, table.concat(errs)
+end
+
 --- Runs the tool in `p`, checks it refused with `msg` and left the thread file of `t` as it was.
 local function refused(p, t, msg, ...)
     local before = H.read(file_of(t))
@@ -376,6 +406,88 @@ return {
             res = tool(p.root, p.base, "reply", "20260101T000000Z-ffff", { stdin = "hi" })
             H.eq(res.code, 1)
             H.has(res.stderr, "parley: no thread 20260101T000000Z-ffff in ")
+        end,
+    },
+    {
+        "a reply written while Neovim saves the thread is kept, with Neovim's change",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "why" } } })
+            local child = editor(p)
+            local tool_cmd = { vim.v.progpath, "--clean", "-l", H.root .. "/claude/skills/parley/parley.lua" }
+            vim.list_extend(tool_cmd, { "reply", t.id, "--dir", p.base })
+            local got = child:lua(
+                [[
+                    local dir, id, cmd, root = ...
+                    local Store, Threads = require("parley.store"), require("parley.threads")
+                    local thread = Threads.get(dir, id)
+                    Threads.set_reply(thread, { "mine" })
+                    -- The tool writes once this Neovim has read the file to save it, before its new file is in place.
+                    local quote = Store.quote
+                    Store.quote = function(...)
+                        Store.quote = quote
+                        local res = vim.system(cmd, { cwd = root, stdin = "the answer" }):wait()
+                        assert(res.code == 0, res.stderr)
+                        return quote(...)
+                    end
+                    Threads.flush()
+                    Store.quote = quote
+                    local comments = vim.tbl_map(function(c) return c.author .. ": " .. c.lines[1] end, thread.comments)
+                    return { comments = comments, reply = thread.reply }
+                ]],
+                t.rt.dir,
+                t.id,
+                tool_cmd,
+                p.root
+            )
+            H.eq(got, { comments = { "You: why", "Claude: the answer" }, reply = { "mine" } })
+            local saved = on_disk(p, t.id)
+            H.eq(#saved.comments, 2)
+            H.eq({ saved.comments[2].author, saved.comments[2].lines }, { "Claude", { "the answer" } })
+            H.eq(saved.reply, { "mine" })
+        end,
+    },
+    {
+        "the tool's write after a Neovim save it did not read keeps that save",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "why" } } })
+            local child = editor(p)
+            local set_reply = [[
+                local dir, id, reply = ...
+                local Threads = require("parley.threads")
+                Threads.set_reply(Threads.get(dir, id), reply)
+                Threads.flush()
+            ]]
+            child:lua(set_reply, t.rt.dir, t.id, { "ab" })
+            -- Neovim saves once the tool has read the file, before the tool's new file is in place.
+            local Store = require("parley.store")
+            local quote = Store.quote
+            Store.quote = function(...)
+                Store.quote = quote
+                child:lua(set_reply, t.rt.dir, t.id, { "abc" })
+                return quote(...)
+            end
+            local ok, code, err = pcall(tool_here, p, "the answer", "reply", t.id)
+            Store.quote = quote
+            assert(ok, code)
+            H.eq({ code, err }, { 0, "" })
+            local saved = on_disk(p, t.id)
+            H.eq(saved.reply, { "abc" })
+            H.eq(#saved.comments, 2)
+            H.eq({ saved.comments[2].author, saved.comments[2].lines }, { "Claude", { "the answer" } })
+            local shown = child:lua(
+                [[
+                    local dir, id = ...
+                    local Threads = require("parley.threads")
+                    Threads.sync_file(dir, id)
+                    local thread = Threads.get(dir, id)
+                    return { #thread.comments, thread.reply }
+                ]],
+                t.rt.dir,
+                t.id
+            )
+            H.eq(shown, { 2, { "abc" } })
         end,
     },
     {

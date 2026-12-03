@@ -282,8 +282,9 @@ local function claude_comment(lines)
     return { author = "Claude", time = time, lines = lines }
 end
 
---- Reads thread `args[1]` from its file as it is now, gives it to `change`, and saves it. `change` returns an error
---- message to leave the file alone.
+--- Reads thread `args[1]` from its file as it is now, gives it to `change`, and saves it, through `Store.update`, so
+--- a save Neovim makes meanwhile is read and changed again rather than lost. `change` returns an error message to
+--- leave the file alone.
 ---@param run parley.CliRun
 ---@param name string the command, for its usage message
 ---@param change fun(thread: parley.Thread, lines: string[]): string|nil
@@ -301,17 +302,18 @@ local function change_thread(run, name, args, change)
     if not repo then
         return fail(run.io, err)
     end
-    local thread, _, read_err = Store.read(repo.dir, id)
-    if read_err then
-        return fail(run.io, ("%s: %s"):format(file_of(repo, id), read_err))
-    elseif not thread then
-        return fail(run.io, ("no thread %s in %s"):format(id, repo.dir))
-    end
-    local refused = change(thread, lines)
-    if refused then
-        return fail(run.io, refused)
-    end
-    local saved, save_err = Store.save(repo.dir, thread, Store.quote(repo.dir, thread))
+    local saved, save_err = Store.update(repo.dir, id, function(thread, _, read_err)
+        if read_err then
+            return nil, ("%s: %s"):format(file_of(repo, id), read_err)
+        elseif not thread then
+            return nil, ("no thread %s in %s"):format(id, repo.dir)
+        end
+        local refused = change(thread, lines)
+        if refused then
+            return nil, refused
+        end
+        return thread, Store.quote(repo.dir, thread)
+    end)
     if not saved then
         return fail(run.io, save_err)
     end
@@ -413,7 +415,12 @@ function M.commands.new(run, args)
         comments = { claude_comment(lines) },
         rt = { dir = repo.dir, collapsed = false },
     }
-    local saved, save_err = Store.save(repo.dir, thread, vim.list_slice(code, first, last))
+    local saved, save_err = Store.update(repo.dir, thread.id, function(_, there, read_err)
+        if there or read_err then
+            return nil, ("%s is there already"):format(file_of(repo, thread.id))
+        end
+        return thread, vim.list_slice(code, first, last)
+    end)
     if not saved then
         return fail(run.io, save_err)
     end

@@ -321,6 +321,35 @@ return {
         end,
     },
     {
+        "a thread file that cannot be looked at is reported and its thread stays",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            child:lua(
+                [[
+                    local dir, id = ...
+                    local stat = vim.uv.fs_stat
+                    vim.uv.fs_stat = function(path)
+                        if path:find(id, 1, true) then
+                            return nil, "EACCES: permission denied: " .. path, "EACCES"
+                        end
+                        return stat(path)
+                    end
+                    require("parley.threads").sync_file(dir, id)
+                    vim.uv.fs_stat = stat
+                ]],
+                t.rt.dir,
+                t.id
+            )
+            local warns = notes_at(child, vim.log.levels.WARN)
+            H.eq(#warns, 1)
+            H.has(warns[1][1], "EACCES")
+            H.eq(live(child, t), { 5, 5, false, false })
+            H.ok(child:row("is this right?"), "the thread is no longer drawn")
+        end,
+    },
+    {
         "a thread moved and resolved in its file moves and folds",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })

@@ -150,6 +150,126 @@ return {
         end,
     },
     {
+        "read reports a file it cannot look at, and only a missing one as missing",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-0006")
+            Store.save(dir, t)
+            local stat = vim.uv.fs_stat
+            vim.uv.fs_stat = function(path)
+                if path:find(t.id, 1, true) then
+                    return nil, "EACCES: permission denied: " .. path, "EACCES"
+                end
+                return stat(path)
+            end
+            local ok, thread, text, err = pcall(Store.read, dir, t.id)
+            vim.uv.fs_stat = stat
+            assert(ok, thread)
+            H.eq({ thread, text }, { nil, nil })
+            H.has(err, "could not read ")
+            H.has(err, "EACCES")
+        end,
+    },
+    {
+        "update writes what change gives from the file as it is, and leaves no other file",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-0007")
+            local seen = {}
+            local text = Store.update(dir, t.id, function(thread, now, err)
+                table.insert(seen, { thread, now, err })
+                return t, { "x" }
+            end)
+            H.eq(seen, { {} })
+            H.eq(files(dir), { t.id .. ".md" })
+            H.eq(text, table.concat(H.read(dir .. "/" .. t.id .. ".md"), "\n") .. "\n")
+            Store.update(dir, t.id, function(thread, now)
+                H.eq({ thread.reply, now }, { { "hi" }, text })
+                thread.reply = { "changed" }
+                return thread, { "x" }
+            end)
+            H.eq(Store.read(dir, t.id).reply, { "changed" })
+            H.eq(files(dir), { t.id .. ".md" })
+        end,
+    },
+    {
+        "update writes nothing when change gives nil, and passes on why",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-0008")
+            local before = assert(Store.save(dir, t))
+            local refuse = function()
+                return nil, "no"
+            end
+            H.eq({ Store.update(dir, t.id, refuse) }, { nil, "no" })
+            H.eq({ Store.update(dir, t.id, function() end) }, {})
+            H.eq(table.concat(H.read(dir .. "/" .. t.id .. ".md"), "\n") .. "\n", before)
+            H.eq(files(dir), { t.id .. ".md" })
+        end,
+    },
+    {
+        "update runs again from a new read when the file is written before its own write lands",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-0009")
+            Store.save(dir, t)
+            local runs = 0
+            local text = Store.update(dir, t.id, function(thread)
+                runs = runs + 1
+                if runs == 1 then
+                    local other = vim.deepcopy(thread)
+                    table.insert(other.comments, { author = "Claude", time = "2026-01-01T00:00:00Z", lines = { "a" } })
+                    assert(Store.save(dir, other))
+                end
+                thread.reply = { "mine" }
+                return thread
+            end)
+            H.eq(runs, 2)
+            local saved = Store.read(dir, t.id)
+            H.eq({ #saved.comments, saved.reply }, { 1, { "mine" } })
+            H.eq(text, saved.rt.disk)
+            H.eq(files(dir), { t.id .. ".md" })
+        end,
+    },
+    {
+        "update gives up when the file is written before each of its own writes",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-000a")
+            local runs = 0
+            local text, err = Store.update(dir, t.id, function()
+                runs = runs + 1
+                t.reply = { tostring(runs) }
+                assert(Store.save(dir, t))
+                return t
+            end)
+            H.eq({ text, runs }, { nil, 5 })
+            H.has(err, "could not write " .. dir .. "/" .. t.id .. ".md")
+            H.eq(Store.read(dir, t.id).reply, { "5" })
+            H.eq(files(dir), { t.id .. ".md" })
+        end,
+    },
+    {
+        "update keeps a missing file's place only while it is missing",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-000b")
+            local runs = 0
+            Store.update(dir, t.id, function(thread, now)
+                runs = runs + 1
+                if runs == 1 then
+                    H.eq({ thread, now }, { nil, nil })
+                    assert(Store.save(dir, sample(t.id)))
+                    t.reply = { "first" }
+                    return t
+                end
+                return nil, "there already"
+            end)
+            H.eq(runs, 2)
+            H.eq(Store.read(dir, t.id).reply, { "hi" })
+        end,
+    },
+    {
         "a file whose name is not its thread's id is reported and not loaded",
         function()
             local dir = H.tmpdir()

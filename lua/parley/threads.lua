@@ -178,16 +178,13 @@ local function take_in(thread, result, disk)
     emit("merged", thread)
 end
 
---- Takes in what changed in the thread's file since Neovim last read or wrote it, so that writing keeps it. False
---- when the file was changed into something that cannot be read, which is reported once: it must not be written.
+--- Takes in what changed in the thread's file since Neovim last read or wrote it, so that writing keeps it: `theirs`,
+--- `text` and `err` are what `Store.read` gave for the file now. False when the file was changed into something that
+--- cannot be read, which is reported once: it must not be written.
 ---@return boolean
-local function merge_file(thread)
+local function merge_file(thread, theirs, text, err)
     local disk = thread.rt.disk
-    if not disk then
-        return true
-    end
-    local theirs, text, err = Store.read(thread.rt.dir, thread.id)
-    if text == disk or (not text and not err) then
+    if not disk or text == disk or (not text and not err) then
         return true
     end
     if not theirs then
@@ -204,10 +201,13 @@ end
 --- something that cannot be read: it is left as it is, and that was reported.
 ---@return string|nil text, string|nil err
 local function write(thread)
-    if not merge_file(thread) then
-        return nil
-    end
-    local text, err = Store.save(thread.rt.dir, as_saved(thread), Store.quote(thread.rt.dir, thread))
+    local dir = thread.rt.dir
+    local text, err = Store.update(dir, thread.id, function(theirs, now, read_err)
+        if not merge_file(thread, theirs, now, read_err) then
+            return nil
+        end
+        return as_saved(thread), Store.quote(dir, thread)
+    end)
     if text then
         thread.rt.disk = text
     end

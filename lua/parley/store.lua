@@ -7,6 +7,8 @@ local M = {}
 local is_windows = vim.fn.has("win32") == 1
 -- Seconds an unused snapshot is kept after it was written.
 local SNAPSHOT_GRACE_S = 600
+-- How many times `update` reads, changes and writes a thread file that another program writes each time in between.
+local UPDATE_TRIES = 5
 
 local function read_file(path)
     local f = io.open(path, "rb")
@@ -18,10 +20,29 @@ local function read_file(path)
     return text
 end
 
---- Writes `text` beside `path`, then renames it over `path`.
----@return true|nil ok, string|nil err
-local function write_file(path, text)
-    local tmp = path .. ".tmp"
+--- The text of the file at `path`, or nil and no error when there is no such file.
+---@return string|nil text, string|nil err
+local function read_text(path)
+    local stat, stat_err, name = vim.uv.fs_stat(path)
+    if not stat then
+        if name == "ENOENT" then
+            return nil
+        end
+        return nil, ("could not read %s: %s"):format(path, stat_err)
+    end
+    local text = read_file(path)
+    if not text then
+        return nil, ("could not read %s"):format(path)
+    end
+    return text
+end
+
+--- Writes `text` beside `path`, in a file of this process's own, then renames it over `path`. With `unchanged`, the
+--- rename happens only when `unchanged()` is true just before it; otherwise nothing is written and the result is false.
+---@param unchanged? fun(): boolean
+---@return boolean|nil ok, string|nil err
+local function write_file(path, text, unchanged)
+    local tmp = ("%s.%d.tmp"):format(path, vim.uv.os_getpid())
     local function fail(err)
         vim.uv.fs_unlink(tmp)
         return nil, ("could not write %s: %s"):format(path, err)
@@ -38,6 +59,10 @@ local function write_file(path, text)
     local closed, close_err = f:close()
     if not wrote or not closed then
         return fail(write_err or close_err)
+    end
+    if unchanged and not unchanged() then
+        vim.uv.fs_unlink(tmp)
+        return false
     end
     local renamed, rename_err = vim.uv.fs_rename(tmp, path)
     if not renamed then
@@ -232,16 +257,12 @@ end
 ---@return parley.Thread|nil, string|nil text, string|nil err
 function M.read(dir, id)
     local name = id .. ".md"
-    local file = vim.fs.joinpath(dir, name)
-    if not vim.uv.fs_stat(file) then
-        return nil, nil, nil
-    end
-    local text = read_file(file)
+    local text, err = read_text(vim.fs.joinpath(dir, name))
     if not text then
-        return nil, nil, ("could not read %s"):format(file)
+        return nil, nil, err
     end
-    local thread, err = parse(dir, name, text)
-    return thread, text, err
+    local thread, parse_err = parse(dir, name, text)
+    return thread, text, parse_err
 end
 
 --- Lines `first..last` of the text the thread is based on, or nil when that text is missing.
@@ -256,16 +277,50 @@ function M.quote(dir, thread)
 end
 
 ---@param quote string[]|nil
----@return string|nil text what was written, string|nil err
-function M.save(dir, thread, quote)
+local function serialise(thread, quote)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.rt = nil
-    local text = Format.serialise(copy, quote)
+    return Format.serialise(copy, quote)
+end
+
+--- Writes the thread's file over whatever is there. Neovim and the tool change thread files with `update`.
+---@param quote string[]|nil
+---@return string|nil text what was written, string|nil err
+function M.save(dir, thread, quote)
+    local text = serialise(thread, quote)
     local ok, err = write_file(vim.fs.joinpath(dir, thread.id .. ".md"), text)
     if not ok then
         return nil, err
     end
     return text
+end
+
+--- Changes the file of thread `id` in `dir` from what it holds now, for writers that may run at once (Neovim and
+--- the tool). `change` is given what `read` gives, and returns the thread to write and the lines it quotes, or nil
+--- and why not (nil to write nothing without a word). The file is renamed into place only while it still holds the
+--- text that was read, or is still missing: when another writer got in between, all of it runs again from a new read.
+---@param change fun(thread?: parley.Thread, text?: string, err?: string): parley.Thread?, string[]|string|nil
+---@return string|nil text what was written, string|nil err
+function M.update(dir, id, change)
+    local path = vim.fs.joinpath(dir, id .. ".md")
+    for _ = 1, UPDATE_TRIES do
+        local thread, text, read_err = M.read(dir, id)
+        local new, quote = change(thread, text, read_err)
+        if not new then
+            return nil, quote --[[@as string|nil]]
+        end
+        local written = serialise(new, quote --[[@as string[]|nil]])
+        local ok, err = write_file(path, written, function()
+            local now, now_err = read_text(path)
+            return not now_err and now == text
+        end)
+        if ok then
+            return written
+        elseif ok == nil then
+            return nil, err
+        end
+    end
+    return nil, ("could not write %s: another program changed it each time"):format(path)
 end
 
 --- Deletes a thread's file. One that is gone already counts as deleted.
