@@ -1,0 +1,88 @@
+local H = require("tests.harness")
+
+local function numbered(n)
+    local out = {}
+    for i = 1, n do
+        out[i] = "line " .. i
+    end
+    return out
+end
+local TWO = { { "Claude", "first" }, { "You", "second" } }
+local HEADER = "╭─ AI you and Claude"
+
+local function open(specs)
+    local p = H.project({ ["a.lua"] = numbered(40), ["b.lua"] = numbered(10) })
+    for _, spec in ipairs(specs) do
+        H.seed(p, vim.tbl_extend("force", { path = "a.lua" }, spec))
+    end
+    local child = H.child()
+    child:parley(p)
+    child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+    child:lua([[
+        require("parley.view").setup()
+        require("parley.threads").attach(0)
+        require("parley.view").refresh(true)
+    ]])
+    child:settle()
+    return child, p
+end
+
+local function count_rows(child, plain)
+    local n = 0
+    for _, line in ipairs(child:screen()) do
+        if line:find(plain, 1, true) then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+return {
+    {
+        "a window switched to another buffer and back draws its threads once",
+        function()
+            local child, p = open({ { first = 5, comments = TWO } })
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/b.lua"))
+            child:settle()
+            child:cmd("buffer #")
+            child:settle()
+            H.eq(count_rows(child, HEADER), 1)
+            local floats = child:lua([[
+                local code_win = require("parley.view.code_win").get(vim.api.nvim_get_current_win())
+                return code_win and vim.tbl_count(code_win.floats)
+            ]])
+            H.eq(floats, 1)
+        end,
+    },
+    {
+        "no float outlives its window",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            child:cmd("split")
+            child:settle()
+            child:cmd("close")
+            child:settle()
+            local result = child:lua([[
+                local CodeWin = require("parley.view.code_win")
+                local owned = {}
+                local count = 0
+                for _, code_win in pairs(CodeWin.all()) do
+                    count = count + 1
+                    for _, float in pairs(code_win.floats) do
+                        owned[float] = true
+                    end
+                end
+                local stray = {}
+                for _, win in ipairs(vim.api.nvim_list_wins()) do
+                    local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
+                    if vim.startswith(name, "parley://") and not owned[win] then
+                        table.insert(stray, win)
+                    end
+                end
+                return { count = count, stray = stray }
+            ]])
+            H.eq(result.stray, {})
+            H.eq(result.count, 1)
+        end,
+    },
+}

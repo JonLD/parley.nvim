@@ -11,9 +11,9 @@ local fn = vim.fn
 
 local CTRL_E, CTRL_Y = "\5", "\25"
 
--- Required when used: layout requires this module.
-local function layout()
-    return require("parley.view.layout")
+-- Required when used: code_win requires this module.
+local function CodeWin()
+    return require("parley.view.code_win")
 end
 
 --- Window options a thread float needs because of how Neovim treats floats.
@@ -121,25 +121,11 @@ end
 -- Diff windows: Neovim lines the two sides up by buffer line and diff filler only, so rows reserved on one side
 -- need blank rows on the other, and the scroll of the two sides has to be matched by screen rows.
 
--- Rows of ours drawn before the text of `line` in code window `win`.
-local function ours_before(win, line)
-    local view = layout().views[win]
-    if not view or view.buf ~= api.nvim_win_get_buf(win) then
-        return 0
-    end
-    local total = 0
-    for _, mark in ipairs(api.nvim_buf_get_extmarks(view.buf, view.ns, 0, -1, {})) do
-        local rows = view.mark_rows[mark[1]]
-        if rows and (rows.above or mark[2] + 1 < line) then
-            total = total + rows.n
-        end
-    end
-    return total
-end
-
 -- Screen rows from the top of the buffer through the text of `line`, counting diff filler but not our rows.
 local function rows_through(win, line)
-    return api.nvim_win_text_height(win, { start_row = 0, end_row = line - 1 }).all - ours_before(win, line)
+    local code_win = CodeWin().get(win)
+    local ours = code_win and code_win:rows_above(line) or 0
+    return api.nvim_win_text_height(win, { start_row = 0, end_row = line - 1 }).all - ours
 end
 
 -- The last line of `dst` whose text ends at or above the row where the text of `line` ends in `src`, or 0 when
@@ -299,7 +285,7 @@ function M.sync_diff(win, scrolled)
         return
     end
     synced[win] = nil
-    local views = layout().views
+    local get = CodeWin().get
     local current = api.nvim_get_current_win()
     local target
     for _, peer in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(win))) do
@@ -307,7 +293,7 @@ function M.sync_diff(win, scrolled)
             peer ~= win
             and api.nvim_win_get_config(peer).relative == ""
             and vim.wo[peer].diff
-            and (views[peer] or views[win])
+            and (get(peer) or get(win))
         then
             target = target or rows_above_top(win)
             if rows_above_top(peer) ~= target then
@@ -325,38 +311,17 @@ function M.sync_diff(win, scrolled)
     end
 end
 
-local function configure(view, id, float, cfg)
-    local old = view.cfg[id]
-    if cfg.hide then
-        if not (old and old.hide) then
-            api.nvim_win_set_config(float, { hide = true })
-            view.cfg[id] = cfg
-        end
-        return
-    end
-    if
-        old
-        and not old.hide
-        and old.row == cfg.row
-        and old.col == cfg.col
-        and old.width == cfg.width
-        and old.height == cfg.height
-    then
-        return
-    end
-    api.nvim_win_set_config(float, cfg)
-    view.cfg[id] = cfg
-end
-
---- Lays each float of `view` over the part of the rows reserved for it that is on screen in code window `win`,
---- and hides those with none on screen. `focused`, the float being typed in, is never hidden.
-function M.place(win, view, focused)
+--- Lays each float of `code_win` over the part of the rows reserved for it that is on screen, and hides those with
+--- none on screen. `focused`, the float being typed in, is never hidden.
+---@param code_win parley.CodeWin
+function M.place(code_win, focused)
+    local win = code_win.win
     local info = fn.getwininfo(win)[1]
     local width = math.max(info.width - info.textoff, 10)
-    view.textoff = info.textoff
+    code_win:set_textoff(info.textoff)
     local starts = {}
-    for id, pos in pairs(view.pos) do
-        local float = view.floats[id]
+    for id, pos in pairs(code_win.pos) do
+        local float = code_win.floats[id]
         if float and api.nvim_win_is_valid(float) then
             if starts[pos.line] == nil then
                 starts[pos.line] = M.group_start(win, pos.line) or false
@@ -365,7 +330,7 @@ function M.place(win, view, focused)
             local top = start and math.max(start + pos.off, 0)
             local bottom = start and math.min(start + pos.off + pos.rows, info.height)
             if start and bottom > top then
-                configure(view, id, float, {
+                code_win:configure(id, float, {
                     relative = "win",
                     win = win,
                     row = top,
@@ -382,7 +347,7 @@ function M.place(win, view, focused)
                     api.nvim_win_set_cursor(float, cursor)
                 end
             elseif float ~= focused then
-                configure(view, id, float, { hide = true })
+                code_win:configure(id, float, { hide = true })
             end
         end
     end
@@ -397,8 +362,12 @@ function M.on_textoff_change(on_change)
             if queued then
                 return
             end
-            for win, view in pairs(layout().views) do
-                if view.textoff and api.nvim_win_is_valid(win) and fn.getwininfo(win)[1].textoff ~= view.textoff then
+            for win, code_win in pairs(CodeWin().all()) do
+                if
+                    code_win.textoff
+                    and api.nvim_win_is_valid(win)
+                    and fn.getwininfo(win)[1].textoff ~= code_win.textoff
+                then
                     queued = true
                     vim.schedule(function()
                         queued = false
@@ -411,12 +380,13 @@ function M.on_textoff_change(on_change)
     })
 end
 
---- Scrolls code window `host` so the cursor in its thread float `float` is on screen, and the edge of the box too
---- when the cursor is on the thread's first or last row.
-function M.reveal(float, host)
-    local view = layout().views[host]
+--- Scrolls the code window of `code_win` so the cursor in its thread float `float` is on screen, and the edge of the
+--- box too when the cursor is on the thread's first or last row.
+---@param code_win parley.CodeWin
+function M.reveal(float, code_win)
+    local host = code_win.win
     local thread = ThreadBuf.thread_of(api.nvim_win_get_buf(float))
-    local pos = view and thread and view.pos[thread.id]
+    local pos = thread and code_win.pos[thread.id]
     if not pos then
         return
     end
@@ -487,7 +457,8 @@ end
 --- Enters the `index`th open thread under line `line` of the current code window, at edge "top" or "bottom".
 function M.enter_open(line, index, edge)
     local win = api.nvim_get_current_win()
-    local host = layout().host_of(win) or win
+    local code_win = CodeWin().of_float(win)
+    local host = code_win and code_win.win or win
     local thread = open_at(api.nvim_win_get_buf(host), line)[index]
     if thread then
         require("parley.view").enter(thread, edge)
@@ -500,7 +471,8 @@ local function shown_at(line)
         return nil
     end
     local group = open_at(api.nvim_get_current_buf(), line)
-    if #group == 0 or not layout().float_of(api.nvim_get_current_win(), group[1]) then
+    local code_win = #group > 0 and CodeWin().get(api.nvim_get_current_win())
+    if not (code_win and code_win:float(group[1])) then
         return nil
     end
     return group
@@ -537,11 +509,11 @@ function M.thread_step(motion)
         return motion
     end
     local thread = ThreadBuf.thread_of(api.nvim_get_current_buf())
-    local host = layout().host_of(api.nvim_get_current_win())
-    if not (thread and host) then
+    local code_win = CodeWin().of_float(api.nvim_get_current_win())
+    if not (thread and code_win) then
         return plain(motion)
     end
-    local buf = api.nvim_win_get_buf(host)
+    local buf = api.nvim_win_get_buf(code_win.win)
     local _, line = Threads.range(buf, thread)
     if not line then
         return plain(motion)

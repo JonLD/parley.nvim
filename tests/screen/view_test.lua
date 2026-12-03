@@ -142,9 +142,9 @@ return {
             child:cmd("vsplit | vertical resize 30")
             child:settle()
             local rows = child:lua([[
-                local Layout = require("parley.view.layout")
+                local CodeWin = require("parley.view.code_win")
                 local out = {}
-                for _, v in pairs(Layout.views) do
+                for _, v in pairs(CodeWin.all()) do
                     for _, p in pairs(v.pos) do out[#out + 1] = p.rows end
                 end
                 table.sort(out)

@@ -27,7 +27,7 @@ local generation = 0
 -- Whether a fold key acts on a thread here: in a thread float, or on a code line with threads under it.
 local function on_thread()
     local win = api.nvim_get_current_win()
-    if require("parley.view.layout").host_of(win) then
+    if require("parley.view.code_win").of_float(win) then
         return ThreadBuf.thread_of(api.nvim_win_get_buf(win)) ~= nil
     end
     return Threads.by_line(api.nvim_win_get_buf(win))[vim.fn.line(".")] ~= nil

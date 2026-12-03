@@ -1,4 +1,4 @@
-local Layout = require("parley.view.layout")
+local CodeWin = require("parley.view.code_win")
 local ThreadBuf = require("parley.view.thread_buf")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
@@ -15,9 +15,9 @@ local KINDS = { ai = true, gl = true }
 ---@return integer win, integer buf, parley.Thread|nil inside
 local function where()
     local win = api.nvim_get_current_win()
-    local host = Layout.host_of(win)
-    if host then
-        return host, api.nvim_win_get_buf(host), ThreadBuf.thread_of(api.nvim_win_get_buf(win))
+    local code_win = CodeWin.of_float(win)
+    if code_win then
+        return code_win.win, api.nvim_win_get_buf(code_win.win), ThreadBuf.thread_of(api.nvim_win_get_buf(win))
     end
     return win, api.nvim_win_get_buf(win), nil
 end

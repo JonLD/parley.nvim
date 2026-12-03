@@ -177,7 +177,7 @@ return {
             child:lua([[
                 _G.notes = {}
                 vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
-                require("parley.view.layout").float_of = function() return nil end
+                require("parley.view.code_win").float = function() return nil end
             ]])
             child:keys("]r<leader>ir")
             child:settle()

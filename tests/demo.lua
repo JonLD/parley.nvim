@@ -5,7 +5,7 @@
 -- It adds, for the current file: an AI thread with a short conversation and an unsent reply on the cursor line, a
 -- GitLab draft on the same line, a resolved AI thread a few lines down, and a GitLab discussion about a range of
 -- lines further down. Running it again adds none that are still there. They are deleted like any other thread.
-local Layout = require("parley.view.layout")
+local CodeWin = require("parley.view.code_win")
 local Store = require("parley.store")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
@@ -86,7 +86,7 @@ local function run()
         return
     end
     local win = api.nvim_get_current_win()
-    if Layout.host_of(win) then
+    if CodeWin.of_float(win) then
         Util.warn("run the demo from a code window, not from a thread")
         return
     end

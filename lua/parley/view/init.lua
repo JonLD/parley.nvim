@@ -1,3 +1,4 @@
+local CodeWin = require("parley.view.code_win")
 local Highlights = require("parley.view.highlights")
 local Layout = require("parley.view.layout")
 local ThreadBuf = require("parley.view.thread_buf")
@@ -24,7 +25,7 @@ local entered
 --- The thread float the cursor is in, or nil.
 ---@return integer|nil
 function M.focused()
-    if entered and api.nvim_win_is_valid(entered) and Layout.host_of(entered) then
+    if entered and api.nvim_win_is_valid(entered) and CodeWin.of_float(entered) then
         return entered
     end
     entered = nil
@@ -45,15 +46,15 @@ function M.refresh(full, scrolled)
             Layout.update()
         end
         local focused = M.focused()
-        local host = focused and Layout.host_of(focused)
-        if focused then
+        local host = focused and CodeWin.of_float(focused)
+        if host then
             Workarounds.reveal(focused, host)
         end
-        Workarounds.sync_diff(host or api.nvim_get_current_win(), scrolled)
+        Workarounds.sync_diff(host and host.win or api.nvim_get_current_win(), scrolled)
         local tab = api.nvim_get_current_tabpage()
-        for win, view in pairs(Layout.views) do
+        for win, code_win in pairs(CodeWin.all()) do
             if api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == tab then
-                Workarounds.place(win, view, focused)
+                Workarounds.place(code_win, focused)
             end
         end
     end, debug.traceback)
@@ -82,9 +83,8 @@ end
 ---@return boolean entered false when the thread has no float in that window
 function M.enter(thread, edge)
     local win = api.nvim_get_current_win()
-    local host = Layout.host_of(win) or win
-    local view = Layout.views[host]
-    local float = Layout.float_of(host, thread)
+    local code_win = CodeWin.of_float(win) or CodeWin.get(win)
+    local float = code_win and code_win:float(thread)
     if not float then
         return false
     end
@@ -100,7 +100,7 @@ function M.enter(thread, edge)
     end)
     -- The float being typed in is never hidden. Forgetting its config makes the next placing set all of it.
     api.nvim_win_set_config(float, { hide = false })
-    view.cfg[thread.id] = nil
+    code_win:forget_config(thread.id)
     api.nvim_set_current_win(float)
     entered = float
     M.refresh(false)
@@ -109,10 +109,11 @@ end
 
 --- From a thread: back to its code window, with the cursor on `line`.
 function M.leave(line)
-    local host = Layout.host_of(api.nvim_get_current_win())
-    if not host then
+    local code_win = CodeWin.of_float(api.nvim_get_current_win())
+    if not code_win then
         return
     end
+    local host = code_win.win
     vim.cmd("stopinsert")
     api.nvim_set_current_win(host)
     entered = nil
@@ -125,26 +126,19 @@ end
 --- Scrolls code window `win` so the whole box under `line` shows when it fits, never scrolling `line` itself past
 --- the window's 'scrolloff' margin at the top.
 function M.show_block(win, line)
-    local view = Layout.views[win]
-    local start = view and Workarounds.group_start(win, line)
+    local code_win = CodeWin.get(win)
+    local start = code_win and Workarounds.group_start(win, line)
     if not start then
         return
     end
-    local rows = 0
-    for _, mark in ipairs(api.nvim_buf_get_extmarks(view.buf, view.ns, { line - 1, 0 }, { line - 1, -1 }, {})) do
-        local reserved = view.mark_rows[mark[1]]
-        if reserved and not reserved.above then
-            rows = rows + reserved.n
-        end
-    end
-    local over = start + rows - fn.getwininfo(win)[1].height
+    local over = start + code_win:rows_below(line) - fn.getwininfo(win)[1].height
     local margin = api.nvim_get_option_value("scrolloff", { win = win })
     Workarounds.scroll(win, math.max(math.min(over, start - 1 - margin), 0))
 end
 
 -- A float that belongs to something else, such as a completion menu.
 local function foreign_float(win)
-    return api.nvim_win_is_valid(win) and api.nvim_win_get_config(win).relative ~= "" and not Layout.host_of(win)
+    return api.nvim_win_is_valid(win) and api.nvim_win_get_config(win).relative ~= "" and not CodeWin.of_float(win)
 end
 
 -- Other plugins' floats come and go on every keystroke; none of them changes where a thread sits.
@@ -188,7 +182,7 @@ function M.setup()
         desc = DESC,
         callback = function()
             local win = api.nvim_get_current_win()
-            entered = Layout.host_of(win) and win or nil
+            entered = CodeWin.of_float(win) and win or nil
         end,
     })
     on(group, { "WinScrolled", "CursorMoved", "CursorMovedI" }, false)
