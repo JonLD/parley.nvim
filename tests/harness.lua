@@ -130,14 +130,14 @@ function H.seed(project, spec)
         side = spec.side or "new",
         first = spec.first,
         last = spec.last or spec.first,
-        base = { snapshot = store.put_snapshot(info.dir, text) },
+        base = { snapshot = assert(store.put_snapshot(info.dir, text)) },
         resolved = spec.resolved or false,
         outdated = false,
         comments = comments,
         reply = spec.reply,
     }
     local lines = vim.split(text, "\n", { plain = true })
-    store.save(info.dir, thread, vim.list_slice(lines, thread.first, thread.last))
+    assert(store.save(info.dir, thread, vim.list_slice(lines, thread.first, thread.last)))
     thread.rt = { dir = info.dir, collapsed = thread.resolved }
     return thread
 end

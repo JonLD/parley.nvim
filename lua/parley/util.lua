@@ -17,4 +17,15 @@ function M.error(msg)
     M.notify(msg, vim.log.levels.ERROR)
 end
 
+local said = {}
+
+--- As `error`, the first time `msg` comes up in this Neovim only.
+---@param msg string
+function M.error_once(msg)
+    if not said[msg] then
+        said[msg] = true
+        M.error(msg)
+    end
+end
+
 return M

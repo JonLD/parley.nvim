@@ -104,6 +104,9 @@ local function run()
     for _, sample in ipairs(samples(line, count)) do
         if not have[signature(sample.kind, sample.comments, sample.reply)] then
             local thread = threads.create(buf, sample.kind, sample.first, sample.last)
+            if not thread then
+                return
+            end
             thread.comments = {}
             for i, comment in ipairs(sample.comments) do
                 table.insert(thread.comments, {
@@ -114,7 +117,12 @@ local function run()
             end
             thread.reply = sample.reply
             thread.resolved = sample.resolved or false
-            store.save(thread.rt.dir, thread, api.nvim_buf_get_lines(buf, sample.first - 1, sample.last, false))
+            local quote = api.nvim_buf_get_lines(buf, sample.first - 1, sample.last, false)
+            local ok, err = store.save(thread.rt.dir, thread, quote)
+            if not ok then
+                util.error(err)
+                return
+            end
             added = added + 1
         end
     end

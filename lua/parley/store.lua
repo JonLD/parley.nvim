@@ -1,5 +1,6 @@
 local config = require("parley.config")
 local format = require("parley.format")
+local util = require("parley.util")
 
 local M = {}
 
@@ -16,26 +17,31 @@ local function read_file(path)
 end
 
 --- Writes `text` beside `path`, then renames it over `path`.
+---@return true|nil ok, string|nil err
 local function write_file(path, text)
-    vim.fn.mkdir(vim.fs.dirname(path), "p")
     local tmp = path .. ".tmp"
     local function fail(err)
         vim.uv.fs_unlink(tmp)
-        error(("could not write %s: %s"):format(path, err))
+        return nil, ("could not write %s: %s"):format(path, err)
+    end
+    local made, mkdir_err = pcall(vim.fn.mkdir, vim.fs.dirname(path), "p")
+    if not made then
+        return fail(mkdir_err)
     end
     local f, open_err = io.open(tmp, "wb")
     if not f then
-        fail(open_err)
+        return fail(open_err)
     end
     local wrote, write_err = f:write(text)
     local closed, close_err = f:close()
     if not wrote or not closed then
-        fail(write_err or close_err)
+        return fail(write_err or close_err)
     end
     local renamed, rename_err = vim.uv.fs_rename(tmp, path)
     if not renamed then
-        fail(rename_err)
+        return fail(rename_err)
     end
+    return true
 end
 
 local function real(path)
@@ -43,10 +49,18 @@ local function real(path)
     return resolved and vim.fs.normalize(resolved) or nil
 end
 
+--- Git's output, or nil and why not. `ran` is false when git could not be started at all, which is reported.
+---@return string|nil out, string|nil err, boolean|nil ran
 local function git(dir, ...)
-    local res = vim.system({ "git", "-C", dir, ... }, { text = true }):wait()
+    local ok, proc = pcall(vim.system, { "git", "-C", dir, ... }, { text = true })
+    if not ok then
+        local err = ("could not run git: %s"):format((tostring(proc):gsub("^.-:%d+: ", "")))
+        util.error_once(err)
+        return nil, err, false
+    end
+    local res = proc:wait()
     if res.code ~= 0 then
-        return nil, vim.trim(res.stderr or "")
+        return nil, vim.trim(res.stderr or ""), true
     end
     return res.stdout or ""
 end
@@ -74,7 +88,7 @@ end
 
 ---@return parley.Repo|nil, string|nil err
 function M.locate(start_dir)
-    local out, err = git(
+    local out, err, ran = git(
         start_dir,
         "rev-parse",
         "--path-format=absolute",
@@ -83,7 +97,7 @@ function M.locate(start_dir)
         "--absolute-git-dir"
     )
     if not out then
-        return nil, ("not in a git repository: %s"):format(err)
+        return nil, ran and ("not in a git repository: %s"):format(err) or err
     end
     local lines = vim.split(vim.trim(out), "\n", { plain = true })
     if #lines < 3 then
@@ -164,25 +178,38 @@ function M.load(dir)
 end
 
 ---@param quote string[]|nil
+---@return true|nil ok, string|nil err
 function M.save(dir, thread, quote)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.rt = nil
-    write_file(vim.fs.joinpath(dir, thread.id .. ".md"), format.serialise(copy, quote))
+    return write_file(vim.fs.joinpath(dir, thread.id .. ".md"), format.serialise(copy, quote))
 end
 
+--- Deletes a thread's file. One that is gone already counts as deleted.
+---@return true|nil ok, string|nil err
 function M.remove(dir, id)
-    vim.uv.fs_unlink(vim.fs.joinpath(dir, id .. ".md"))
+    local path = vim.fs.joinpath(dir, id .. ".md")
+    local ok, err, name = vim.uv.fs_unlink(path)
+    if not ok and name ~= "ENOENT" then
+        return nil, ("could not delete %s: %s"):format(path, err)
+    end
+    return true
 end
 
 local function snapshot_path(dir, sha)
     return vim.fs.joinpath(dir, "snapshots", sha .. ".txt")
 end
 
+--- Stores `text` as a snapshot.
+---@return string|nil sha its name, string|nil err
 function M.put_snapshot(dir, text)
     local sha = vim.fn.sha256(text)
     local path = snapshot_path(dir, sha)
     if not vim.uv.fs_stat(path) then
-        write_file(path, text)
+        local ok, err = write_file(path, text)
+        if not ok then
+            return nil, err
+        end
     end
     return sha
 end

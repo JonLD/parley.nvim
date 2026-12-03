@@ -134,7 +134,10 @@ function M.new_thread(kind, first, last)
         end
         api.nvim_win_set_cursor(win, { last, 0 })
     end
-    open_and_type(threads.create(buf, kind, first, last))
+    local thread = threads.create(buf, kind, first, last)
+    if thread then
+        open_and_type(thread)
+    end
 end
 
 --- Opens the thread under the cursor and puts the cursor at the end of its reply, in insert mode.
@@ -247,8 +250,9 @@ function M.delete()
     if inside then
         view.leave(anchor(buf, thread))
     end
-    threads.delete(thread)
-    thread_buf.wipe(thread)
+    if threads.delete(thread) then
+        thread_buf.wipe(thread)
+    end
 end
 
 return M

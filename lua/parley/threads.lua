@@ -12,10 +12,13 @@ local ns = vim.api.nvim_create_namespace("parley_pos")
 local folders = {}
 -- buf -> { [id] = { thread = parley.Thread, first = extmark id|nil, last = extmark id } }
 local attached = {}
--- dir .. "/" .. id -> { timer = uv timer, thread = parley.Thread }
+-- dir .. "/" .. id -> { timer = uv timer|nil, thread = parley.Thread }: a save that is waiting, or that failed and is
+-- tried again by the next flush
 local pending = {}
 -- files whose read problem was reported in this Neovim
 local reported = {}
+-- dir .. "/" .. id -> true for a thread whose last save failed and was reported
+local failed = {}
 local listeners = {}
 
 local function bufnr(buf)
@@ -47,7 +50,13 @@ local function load(dir)
     local list, problems = store.load(dir)
     folder = { threads = {}, problems = #problems > 0 }
     for _, thread in ipairs(list) do
-        thread.rt.saved_outdated = thread.outdated
+        -- A thread whose save failed is newer in memory than in its file.
+        local entry = pending[dir .. "/" .. thread.id]
+        if entry then
+            thread = entry.thread
+        else
+            thread.rt.saved_outdated = thread.outdated
+        end
         folder.threads[thread.id] = thread
     end
     for _, problem in ipairs(problems) do
@@ -84,13 +93,27 @@ local function key(thread)
     return thread.rt.dir .. "/" .. thread.id
 end
 
+local function stop_timer(entry)
+    if entry.timer then
+        entry.timer:stop()
+        entry.timer:close()
+        entry.timer = nil
+    end
+end
+
 local function cancel(thread)
     local entry = pending[key(thread)]
     if entry then
-        entry.timer:stop()
-        entry.timer:close()
+        stop_timer(entry)
         pending[key(thread)] = nil
     end
+end
+
+local function pending_entry(thread)
+    local k = key(thread)
+    pending[k] = pending[k] or {}
+    pending[k].thread = thread
+    return pending[k]
 end
 
 --- Lines `first..last` of the text the thread is based on, or nil when that text is missing.
@@ -102,32 +125,42 @@ local function quote(thread)
     return vim.list_slice(vim.split(text, "\n", { plain = true }), thread.first, thread.last)
 end
 
-local function save(thread)
-    cancel(thread)
+---@return true|nil ok, string|nil err
+local function write(thread)
     local copy = vim.tbl_extend("force", {}, thread)
     copy.outdated = thread.rt.saved_outdated or false
-    store.save(thread.rt.dir, copy, quote(thread))
+    return store.save(thread.rt.dir, copy, quote(thread))
+end
+
+--- Writes the thread's file. A write that fails is reported, once until one works again, and stays pending.
+---@return boolean saved
+local function save(thread)
+    local k = key(thread)
+    local ok, err = write(thread)
+    if ok then
+        cancel(thread)
+        failed[k] = nil
+        return true
+    end
+    stop_timer(pending_entry(thread))
+    if not failed[k] then
+        failed[k] = true
+        util.error(err)
+    end
+    return false
 end
 
 local function save_later(thread)
     local k = key(thread)
-    local entry = pending[k]
-    if not entry then
-        entry = { timer = assert(vim.uv.new_timer()) }
-        pending[k] = entry
-    end
-    entry.thread = thread
+    local entry = pending_entry(thread)
+    entry.timer = entry.timer or assert(vim.uv.new_timer())
     entry.timer:stop()
     entry.timer:start(
         config.options.save_delay_ms,
         0,
         vim.schedule_wrap(function()
-            if pending[k] ~= entry then
-                return
-            end
-            local ok, err = pcall(save, entry.thread)
-            if not ok then
-                util.error(tostring(err))
+            if pending[k] == entry then
+                save(entry.thread)
             end
         end)
     )
@@ -284,8 +317,9 @@ function M.by_line(buf)
     return by, lines
 end
 
+--- Starts a thread and writes its file. When the file cannot be written, that is reported and there is no thread.
 ---@param kind "ai"|"gl"
----@return parley.Thread
+---@return parley.Thread|nil
 function M.create(buf, kind, first, last)
     buf = bufnr(buf)
     if not valid_attached(buf) and not M.attach(buf) then
@@ -293,6 +327,7 @@ function M.create(buf, kind, first, last)
     end
     local info = assert(pane.of(buf))
     local folder = load(info.dir)
+    local snapshot, err = store.put_snapshot(info.dir, buf_text(buf))
     local thread = {
         id = store.new_id(),
         kind = kind,
@@ -300,14 +335,20 @@ function M.create(buf, kind, first, last)
         side = info.side,
         first = first,
         last = last,
-        base = { snapshot = store.put_snapshot(info.dir, buf_text(buf)) },
+        base = { snapshot = snapshot },
         resolved = false,
         outdated = false,
         comments = {},
         reply = { "" },
         rt = { dir = info.dir, collapsed = false, saved_outdated = false },
     }
-    save(thread)
+    if snapshot then
+        err = select(2, write(thread))
+    end
+    if err then
+        util.error(err)
+        return nil
+    end
     folder.threads[thread.id] = thread
     set_marks(buf, thread, first, last, false)
     emit("created", thread, buf)
@@ -336,13 +377,20 @@ function M.set_resolved(thread, resolved)
     emit("updated", thread)
 end
 
+--- Deletes the thread and its file. When the file cannot be deleted, that is reported and the thread stays.
+---@return boolean deleted
 function M.delete(thread)
     thread = live(thread)
     if not thread then
-        return
+        return false
+    end
+    local ok, err = store.remove(thread.rt.dir, thread.id)
+    if not ok then
+        util.error(err)
+        return false
     end
     cancel(thread)
-    store.remove(thread.rt.dir, thread.id)
+    failed[key(thread)] = nil
     folders[thread.rt.dir].threads[thread.id] = nil
     for buf, marks in pairs(attached) do
         local mine = marks[thread.id]
@@ -354,6 +402,7 @@ function M.delete(thread)
         end
     end
     emit("deleted", thread)
+    return true
 end
 
 --- Snapshots are collected only when every thread file of the folder could be read, now and when it was loaded,
@@ -384,31 +433,44 @@ function M.rebase(buf)
         return
     end
     local text = buf_text(buf)
+    -- dir -> the written text's snapshot there, or false when it could not be stored
+    local shas = {}
     for _, thread in ipairs(M.for_buf(buf)) do
-        local snapshot = store.get_snapshot(thread.rt.dir, thread.base.snapshot)
-        local first, last, outdated
-        if snapshot then
-            local carried = carry.carry(snapshot, text, thread.first, thread.last)
-            first, last = carried.first, carried.last
-            outdated = carried.outdated and "lines removed" or false
-        else
-            first, last = M.range(buf, thread)
-            outdated = "position unsure"
+        local dir = thread.rt.dir
+        if shas[dir] == nil then
+            local sha, err = store.put_snapshot(dir, text)
+            if not sha then
+                util.error_once(err)
+            end
+            shas[dir] = sha or false
         end
-        thread.first, thread.last = first, last
-        thread.base = { snapshot = store.put_snapshot(thread.rt.dir, text) }
-        thread.rt.saved_outdated = thread.rt.saved_outdated or outdated
-        thread.outdated = thread.rt.saved_outdated
-        save(thread)
-        set_marks(buf, thread, first, last, outdated)
+        if shas[dir] then
+            local snapshot = store.get_snapshot(dir, thread.base.snapshot)
+            local first, last, outdated
+            if snapshot then
+                local carried = carry.carry(snapshot, text, thread.first, thread.last)
+                first, last = carried.first, carried.last
+                outdated = carried.outdated and "lines removed" or false
+            else
+                first, last = M.range(buf, thread)
+                outdated = "position unsure"
+            end
+            thread.first, thread.last = first, last
+            thread.base = { snapshot = shas[dir] }
+            thread.rt.saved_outdated = thread.rt.saved_outdated or outdated
+            thread.outdated = thread.rt.saved_outdated
+            save(thread)
+            set_marks(buf, thread, first, last, outdated)
+        end
     end
     collect(info.dir)
     emit("placed", nil, buf)
 end
 
---- Writes every delayed save now.
+--- Writes every delayed save now, and tries again those that failed.
 function M.flush()
-    for _, entry in pairs(pending) do
+    local entries = vim.tbl_values(pending)
+    for _, entry in ipairs(entries) do
         save(entry.thread)
     end
 end
