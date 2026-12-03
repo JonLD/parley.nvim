@@ -32,14 +32,74 @@ local COMMENT_ORDER = { "author", "time" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
-local REQUIRED = {
-    { "id", "string" },
-    { "kind", "string" },
-    { "path", "string" },
-    { "side", "string" },
-    { "first", "number" },
-    { "last", "number" },
+local KINDS = { ai = true, gl = true }
+local SIDES = { new = true, old = true }
+
+local function is_string(v)
+    return type(v) == "string"
+end
+
+local function is_optional_string(v)
+    return v == nil or type(v) == "string"
+end
+
+local function is_kind(v)
+    return KINDS[v] == true
+end
+
+local function is_side(v)
+    return SIDES[v] == true
+end
+
+local function is_line(v)
+    return type(v) == "number" and v >= 1 and v == math.floor(v)
+end
+
+local function is_last(v, thread)
+    return is_line(v) and is_line(thread.first) and v >= thread.first
+end
+
+local function is_base(v)
+    return type(v) == "table" and type(v.snapshot) == "string"
+end
+
+local function is_optional_boolean(v)
+    return v == nil or type(v) == "boolean"
+end
+
+local function is_outdated(v)
+    return v == nil or v == false or type(v) == "string"
+end
+
+-- What each field of a marker must hold, in the order they are checked.
+local THREAD_RULES = {
+    { "id", "a string", is_string },
+    { "kind", '"ai" or "gl"', is_kind },
+    { "path", "a string", is_string },
+    { "side", '"new" or "old"', is_side },
+    { "first", "a line number from 1", is_line },
+    { "last", "a line number from first", is_last },
+    { "base", "an object with a string snapshot", is_base },
+    { "resolved", "true or false", is_optional_boolean },
+    { "outdated", "false or a string", is_outdated },
+    { "title", "a string", is_optional_string },
+    { "severity", "a string", is_optional_string },
 }
+local COMMENT_RULES = {
+    { "author", "a string", is_string },
+    { "time", "a string", is_string },
+}
+
+---@return string|nil err
+local function check(obj, rules)
+    for _, rule in ipairs(rules) do
+        local name, what, ok = rule[1], rule[2], rule[3]
+        if not ok(obj[name], obj) then
+            return ("%s must be %s"):format(name, what)
+        end
+    end
+    return nil
+end
 
 local function encode_value(value)
     return vim.json.encode(value, { escape_slash = false, sort_keys = true })
@@ -168,10 +228,9 @@ function M.parse(text)
     if not thread then
         return nil, "thread marker: " .. err
     end
-    for _, req in ipairs(REQUIRED) do
-        if type(thread[req[1]]) ~= req[2] then
-            return nil, ("thread marker: %s must be a %s"):format(req[1], req[2])
-        end
+    local bad = check(thread, THREAD_RULES)
+    if bad then
+        return nil, "thread marker: " .. bad
     end
     for key in pairs(NOT_IN_THREAD_JSON) do
         thread[key] = nil
@@ -206,7 +265,8 @@ function M.parse(text)
                 else
                     cerr = "unterminated marker"
                 end
-                if not comment then
+                cerr = comment and check(comment, COMMENT_RULES) or cerr
+                if not comment or cerr then
                     return nil, ("line %d: comment marker: %s"):format(i, cerr)
                 end
                 table.insert(thread.comments, comment)

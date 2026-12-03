@@ -71,8 +71,9 @@ return {
     {
         "defaults for a hand-written minimal file",
         function()
-            local t =
-                format.parse('<!-- thread {"id":"a","kind":"ai","path":"p","side":"new","first":1,"last":1} -->\n')
+            local t = format.parse(
+                '<!-- thread {"id":"a","kind":"ai","path":"p","side":"new","first":1,"last":1,"base":{"snapshot":"s"}} -->\n'
+            )
             H.eq({ t.resolved, t.outdated, t.comments, t.reply }, { false, false, {}, nil })
         end,
     },
@@ -84,6 +85,45 @@ return {
                 H.eq(t, nil)
                 H.ok(type(err) == "string" and err ~= "")
             end
+        end,
+    },
+    {
+        "values parley cannot use give an error naming the field",
+        function()
+            local function marker(fields)
+                local base = { id = "a", kind = "ai", path = "p", side = "new", first = 1, last = 2 }
+                base.base = { snapshot = "abc" }
+                return "<!-- thread " .. vim.json.encode(vim.tbl_extend("force", base, fields)) .. " -->\n"
+            end
+            local function comment(fields)
+                local base = { author = "Claude", time = "2026-12-02T16:47:00Z" }
+                local json = vim.json.encode(vim.tbl_extend("force", base, fields))
+                return marker({}) .. "\n<!-- comment " .. json .. " -->\nhi\n"
+            end
+            local cases = {
+                { marker({ kind = "note" }), "kind" },
+                { marker({ side = "both" }), "side" },
+                { marker({ first = 1.5 }), "first" },
+                { marker({ last = 2.5 }), "last" },
+                { marker({ first = 0 }), "first" },
+                { marker({ first = 3, last = 2 }), "last" },
+                { marker({ base = vim.NIL }), "base" },
+                { marker({ base = "abc" }), "base" },
+                { marker({ base = { snapshot = 5 } }), "base" },
+                { marker({ resolved = "yes" }), "resolved" },
+                { marker({ outdated = true }), "outdated" },
+                { marker({ title = 5 }), "title" },
+                { marker({ severity = {} }), "severity" },
+                { comment({ author = vim.NIL }), "author" },
+                { comment({ author = 5 }), "author" },
+                { comment({ time = false }), "time" },
+            }
+            for _, case in ipairs(cases) do
+                local t, err = format.parse(case[1])
+                H.eq(t, nil, case[1])
+                H.has(err, case[2])
+            end
+            H.ok(format.parse(marker({ first = 2, last = 2, outdated = "lines removed", title = "t" })))
         end,
     },
 }
