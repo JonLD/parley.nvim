@@ -97,6 +97,72 @@ return {
         end,
     },
     {
+        "a wrong option is reported and its default used",
+        function()
+            local cases = {
+                { { dir = 3 }, "dir", nil },
+                { { save_delay_ms = "x" }, "save_delay_ms", 500 },
+                { { save_delay_ms = -1 }, "save_delay_ms", 500 },
+                { { bars = "both" }, "bars", "kind" },
+                {
+                    { keys = false },
+                    "keys",
+                    { down = "j", up = "k", fold_toggle = "za", fold_open = "zo", fold_close = "zc" },
+                },
+                { { keys = { down = 1 } }, "keys.down", "j" },
+            }
+            for _, case in ipairs(cases) do
+                local opts, key, default = case[1], case[2], case[3]
+                local notes = {}
+                local notify = vim.notify
+                vim.notify = function(msg, level)
+                    table.insert(notes, { msg = msg, level = level })
+                end
+                local ok, err = pcall(function()
+                    Config.setup(opts)
+                    H.eq(#notes, 1, key)
+                    H.eq(notes[1].level, vim.log.levels.ERROR)
+                    H.has(notes[1].msg, "invalid options, defaults used instead:")
+                    H.has(notes[1].msg, "opts." .. key)
+                    H.eq(Config.issues[1].key, key)
+                    local value = Config
+                    for part in key:gmatch("[^.]+") do
+                        value = value[part]
+                    end
+                    H.eq(value, default)
+                end)
+                vim.notify = notify
+                Config.setup()
+                assert(ok, err)
+            end
+        end,
+    },
+    {
+        "good options raise nothing",
+        function()
+            local notes = {}
+            local notify = vim.notify
+            vim.notify = function(msg)
+                table.insert(notes, msg)
+            end
+            local ok, err = pcall(function()
+                Config.setup({
+                    dir = function()
+                        return "x"
+                    end,
+                    save_delay_ms = 0,
+                    bars = "author",
+                    keys = { down = false, up = "K" },
+                })
+                H.eq(notes, {})
+                H.eq(#Config.issues, 0)
+            end)
+            vim.notify = notify
+            Config.setup()
+            assert(ok, err)
+        end,
+    },
+    {
         "an option set on Config is read back",
         function()
             Config.setup()

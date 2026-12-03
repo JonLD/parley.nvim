@@ -201,6 +201,12 @@ function M.check()
     health.start("parley.nvim")
     if require("parley").did_setup then
         health.ok("setup() was called")
+        for _, issue in ipairs(require("parley.config").issues) do
+            health.warn(
+                ("opts.%s: %s"):format(issue.key, issue.msg),
+                { "Fix this option in the table given to setup()" }
+            )
+        end
     else
         health.warn("setup() was not called", {
             'Call require("parley").setup(), or give the lazy.nvim spec `opts = {}`',

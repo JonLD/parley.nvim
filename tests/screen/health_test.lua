@@ -63,6 +63,18 @@ return {
         end,
     },
     {
+        "an invalid option is listed",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = H.child()
+            child:lua([[vim.notify = function() end]])
+            child:lua([[require("parley").setup(...)]], { dir = p.base, bars = "both" })
+            local report = health(child)
+            local found = lines_with(report, "opts.bars")
+            H.ok(#found > 0 and found[1]:find("WARNING", 1, true), "no WARNING line for opts.bars in:\n" .. report)
+        end,
+    },
+    {
         "setup and :checkhealth want Neovim 0.11",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })

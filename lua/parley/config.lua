@@ -58,11 +58,82 @@ local defaults = {
 ---@type parley.Config?
 local options
 
---- Deep-merges `opts` over the defaults, stores the result as the settings and returns it.
+--- What the last `setup` found wrong with the options it was given; `:checkhealth parley` lists them.
+---@type { key: string, msg: string }[]
+M.issues = {}
+
+--- Replaces each wrong value in `opts` with its default and records an issue for it.
+---@param opts parley.Config
+local function check(opts)
+    local fresh = vim.deepcopy(defaults)
+
+    ---@param key string
+    ---@param ok boolean
+    ---@param expected string
+    ---@param value any
+    local function expect(key, ok, expected, value)
+        if not ok then
+            table.insert(M.issues, { key = key, msg = ("expected %s, got %s"):format(expected, vim.inspect(value)) })
+        end
+        return ok
+    end
+
+    local dir = opts.dir
+    if
+        not expect(
+            "dir",
+            dir == nil or type(dir) == "string" or type(dir) == "function",
+            "a folder name or a function",
+            dir
+        )
+    then
+        opts.dir = fresh.dir
+    end
+
+    local delay = opts.save_delay_ms
+    if
+        not expect(
+            "save_delay_ms",
+            type(delay) == "number" and delay >= 0,
+            "a number of milliseconds, 0 or more",
+            delay
+        )
+    then
+        opts.save_delay_ms = fresh.save_delay_ms
+    end
+
+    local bars = opts.bars
+    if not expect("bars", bars == "kind" or bars == "author", '"kind" or "author"', bars) then
+        opts.bars = fresh.bars
+    end
+
+    if not expect("keys", type(opts.keys) == "table", "a table of keys", opts.keys) then
+        opts.keys = fresh.keys
+        return
+    end
+    for name in pairs(fresh.keys) do
+        local key = opts.keys[name]
+        if not expect("keys." .. name, type(key) == "string" or key == false, "a key or false", key) then
+            opts.keys[name] = fresh.keys[name]
+        end
+    end
+end
+
+--- Deep-merges `opts` over the defaults, checks the result, stores it as the settings and returns it. Wrong values
+--- are replaced by their defaults and reported in one notification.
 ---@param opts? parley.Opts
 ---@return parley.Config
 function M.setup(opts)
     options = vim.tbl_deep_extend("force", {}, vim.deepcopy(defaults), opts or {})
+    M.issues = {}
+    check(options)
+    if #M.issues > 0 then
+        local lines = { "invalid options, defaults used instead:" }
+        for _, issue in ipairs(M.issues) do
+            table.insert(lines, ("opts.%s: %s"):format(issue.key, issue.msg))
+        end
+        require("parley.util").error(table.concat(lines, "\n"))
+    end
     return options
 end
 
