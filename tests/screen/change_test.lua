@@ -119,6 +119,18 @@ local function switch(child, p, branch)
     child:cmd("checktime")
     child:settle()
 end
+-- Renames a repo folder, trying again for a while: under a full config a process another plugin started there, such
+-- as git or a language server, can hold the folder for a moment.
+local function rename(from, to)
+    local deadline = vim.uv.hrtime() + 3e9
+    while true do
+        local ok, err = vim.uv.fs_rename(from, to)
+        if ok or vim.uv.hrtime() > deadline then
+            return ok, err
+        end
+        vim.wait(100)
+    end
+end
 local function collapsed(child, t)
     return child:lua([[return require("parley.threads").get(...).rt.collapsed]], t.rt.dir, t.id)
 end
@@ -351,9 +363,51 @@ vim.list_extend(tests, {
             child:cmd("bwipeout")
             child:settle()
             local moved = p.root .. "-moved"
-            local ok, err = vim.uv.fs_rename(p.root, moved)
+            local ok, err = rename(p.root, moved)
             H.ok(ok, ("the repo folder could not be moved: %s"):format(err))
             H.eq(child:lua([[return require("parley.watch").watched()]]), {})
+        end,
+    },
+    {
+        "the last buffer of a repo deleted stops watching it, and editing it again watches it again",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local child = start(p)
+            edit(child, p)
+            child:cmd("bdelete")
+            child:settle()
+            H.eq(child:lua([[return require("parley.watch").watched()]]), {})
+            -- Under a full config other plugins keep the folder open after :bdelete too.
+            if child.opts.init ~= "real" then
+                local moved = p.root .. "-moved"
+                local ok, err = rename(p.root, moved)
+                H.ok(ok, ("the repo folder could not be moved: %s"):format(err))
+                H.ok(rename(moved, p.root))
+            end
+            edit(child, p)
+            H.eq(#child:lua([[return require("parley.watch").watched()]]), 1)
+        end,
+    },
+    {
+        "a git folder watched after a failure is no longer reported",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local child = start(p)
+            local later = H.tmpdir() .. "/later"
+            local failures = child:lua(
+                [[
+                    local dir = ...
+                    vim.notify = function() end
+                    local W = require("parley.watch")
+                    W.track(1001, dir)
+                    local before = #W.failures
+                    vim.fn.mkdir(dir, "p")
+                    W.track(1001, dir)
+                    return { before, #W.failures, #W.watched() }
+                ]],
+                later
+            )
+            H.eq(failures, { 1, 0, 1 })
         end,
     },
     {

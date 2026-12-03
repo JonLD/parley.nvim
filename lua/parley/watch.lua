@@ -12,7 +12,7 @@ local watched = {}
 local tracked = {}
 local subscribed = false
 
---- The git folders that could not be watched, for :checkhealth.
+--- The git folders that could not be watched and have not been watched since, for :checkhealth.
 ---@type { gitdir: string, err: string }[]
 M.failures = {}
 
@@ -68,6 +68,9 @@ local function start(gitdir)
     end
     if ok then
         watched[gitdir] = { handle = handle, bufs = {} }
+        M.failures = vim.tbl_filter(function(failure)
+            return failure.gitdir ~= gitdir
+        end, M.failures)
         return true
     end
     if not failed(gitdir) then

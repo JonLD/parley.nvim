@@ -281,7 +281,19 @@ local tests = {
                 local lines = numbered(40)
                 lines[20] = line
                 H.write(p.root .. "/a.lua", lines)
-                H.git(p.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", line)
+                H.git(
+                    p.root,
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-q",
+                    "-am",
+                    line
+                )
             end
             H.git(p.root, "branch", "theirs")
             commit("theirs", "theirs")
