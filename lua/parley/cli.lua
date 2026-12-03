@@ -421,8 +421,21 @@ function M.commands.new(run, args)
     return 0
 end
 
---- Claude's turn ending only matters to a running Neovim, so outside one there is nothing to do.
+-- Run in the Neovim that `$NVIM` names. Threads can be with Claude only once parley.agent has run there.
+local STOPPED = "if package.loaded['parley.agent'] then require('parley.agent').stopped() end"
+
+--- Tells the Neovim that `$NVIM` names, the one Claude runs in, that Claude's turn ended. Outside Neovim, or when that
+--- Neovim cannot be reached, there is nothing to do: it prints nothing and succeeds whatever happens.
 function M.commands.stop()
+    local addr = vim.env.NVIM
+    if not addr or addr == "" then
+        return 0
+    end
+    local ok, chan = pcall(vim.fn.sockconnect, "pipe", addr, { rpc = true })
+    if ok and chan > 0 then
+        pcall(vim.rpcrequest, chan, "nvim_exec_lua", STOPPED, {})
+        pcall(vim.fn.chanclose, chan)
+    end
     return 0
 end
 

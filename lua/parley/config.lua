@@ -7,6 +7,10 @@ local M = {}
 ---@field save_delay_ms? integer
 ---@field bars? "kind"|"author"
 ---@field keys? parley.KeysOpts
+---@field agent? parley.AgentOpts
+
+---@class parley.AgentOpts
+---@field send? fun(prompt: string): boolean, string|nil
 
 ---@class parley.KeysOpts
 ---@field down? string|false
@@ -27,6 +31,7 @@ local M = {}
 ---@field save_delay_ms integer
 ---@field bars "kind"|"author"
 ---@field keys parley.Keys
+---@field agent parley.AgentOpts
 local defaults = {
     -- Where thread files go. nil: stdpath("data") .. "/parley", with
     -- "<repo>/<branch>" below it. A string: that base folder, with
@@ -52,6 +57,12 @@ local defaults = {
         fold_open = "zo",
         -- close the thread under the cursor
         fold_close = "zc",
+    },
+    agent = {
+        -- How a prompt reaches Claude. nil: typed into claudecode.nvim's
+        -- Claude terminal. A function(prompt) returning true, or false
+        -- and why not, replaces that, for another agent or terminal.
+        send = nil,
     },
 }
 
@@ -105,6 +116,13 @@ local function check(opts)
     local bars = opts.bars
     if not expect("bars", bars == "kind" or bars == "author", '"kind" or "author"', bars) then
         opts.bars = fresh.bars
+    end
+
+    local agent = opts.agent
+    if not expect("agent", type(agent) == "table", "a table", agent) then
+        opts.agent = fresh.agent
+    elseif not expect("agent.send", agent.send == nil or type(agent.send) == "function", "a function", agent.send) then
+        agent.send = fresh.agent.send
     end
 
     if not expect("keys", type(opts.keys) == "table", "a table of keys", opts.keys) then

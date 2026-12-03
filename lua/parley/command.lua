@@ -28,6 +28,16 @@ M.commands = {
     prev = function()
         require("parley.actions").jump(-1)
     end,
+    send = function(cmd)
+        local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
+        if what == "" then
+            require("parley.actions").send()
+        elseif what == "all" then
+            require("parley.actions").send_all()
+        else
+            Util.error(("unknown argument %q, use :Parley send or :Parley send all"):format(what))
+        end
+    end,
     reload = function()
         require("parley.threads").reload({ report = true })
     end,
@@ -74,6 +84,8 @@ function M.complete(lead, line)
         candidates = names()
     elseif #args == 2 and args[1] == "new" then
         candidates = { "ai", "gl" }
+    elseif #args == 2 and args[1] == "send" then
+        candidates = { "all" }
     else
         return {}
     end

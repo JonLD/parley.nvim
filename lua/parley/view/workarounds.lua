@@ -75,6 +75,20 @@ function M.insert_at(win, lnum, col)
     vim.v.char = "x"
 end
 
+--- Empties the undo history of `buf`, leaving its text and 'modified' as they are.
+function M.clear_undo(buf)
+    -- Neovim has no call that clears undo. A change made while 'undolevels' is -1 frees the history, as `:h
+    -- clear-undo` does it; the change here puts the first line back as it is.
+    local modified = vim.bo[buf].modified
+    api.nvim_buf_call(buf, function()
+        local levels = vim.bo[buf].undolevels
+        vim.bo[buf].undolevels = -1
+        api.nvim_buf_set_lines(buf, 0, 1, false, api.nvim_buf_get_lines(buf, 0, 1, false))
+        vim.bo[buf].undolevels = levels
+    end)
+    vim.bo[buf].modified = modified
+end
+
 --- Window-relative row (0-based, can be negative) where the rows reserved under `line` start, or nil when none of
 --- them can be on screen.
 ---@return integer|nil

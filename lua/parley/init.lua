@@ -20,6 +20,7 @@ function M.setup(opts)
     require("parley.attach").setup()
     require("parley.watch").setup()
     require("parley.keys").setup()
+    require("parley.agent").setup()
     if Config.dir ~= dir then
         require("parley.threads").reload()
     end

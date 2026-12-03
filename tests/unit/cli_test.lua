@@ -2,8 +2,8 @@ local H = require("tests.harness")
 
 local LINES = { "l1", "l2", "l3", "l4", "l5", "l6" }
 
---- Runs the tool in `cwd` with the thread folders under `base`. A table after the arguments, `{ stdin = text }`, gives
---- the tool its standard input.
+--- Runs the tool in `cwd` with the thread folders under `base`. A table after the arguments, `{ stdin = text, env =
+--- variables }`, gives the tool its standard input and environment variables.
 ---@return vim.SystemCompleted
 local function tool(cwd, base, ...)
     local args = { ... }
@@ -11,7 +11,7 @@ local function tool(cwd, base, ...)
     local cmd = { vim.v.progpath, "--clean", "-l", H.root .. "/claude/skills/parley/parley.lua" }
     vim.list_extend(cmd, args)
     vim.list_extend(cmd, { "--dir", base })
-    return vim.system(cmd, { cwd = cwd, text = true, stdin = opts.stdin }):wait()
+    return vim.system(cmd, { cwd = cwd, text = true, stdin = opts.stdin, env = opts.env }):wait()
 end
 
 --- Runs the tool in `p` and checks it succeeded.
@@ -379,9 +379,17 @@ return {
         end,
     },
     {
-        "stop does nothing outside Neovim",
+        "stop outside Neovim does nothing",
         function()
-            local res = tool(H.tmpdir(), H.tmpdir(), "stop")
+            local res = tool(H.tmpdir(), H.tmpdir(), "stop", { env = { NVIM = "" } })
+            H.eq({ res.code, res.stdout, res.stderr }, { 0, "", "" })
+        end,
+    },
+    {
+        "stop says nothing when the Neovim it names cannot be reached",
+        function()
+            local nobody = vim.fn.has("win32") == 1 and "\\\\.\\pipe\\parley-test-nobody" or vim.fn.tempname()
+            local res = tool(H.tmpdir(), H.tmpdir(), "stop", { env = { NVIM = nobody } })
             H.eq({ res.code, res.stdout, res.stderr }, { 0, "", "" })
         end,
     },

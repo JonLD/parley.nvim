@@ -200,6 +200,23 @@ local function check_watch()
     end
 end
 
+local function check_agent()
+    health.start("parley.nvim: Claude")
+    if require("parley.config").agent.send then
+        health.ok("threads are sent through agent.send, a function of your own")
+        return
+    end
+    local buf = require("parley.agent").session()
+    if buf then
+        health.ok(("threads are typed into claudecode.nvim's Claude terminal, buffer %d"):format(buf))
+    else
+        health.warn("no Claude terminal is running, so threads cannot be sent", {
+            "Start one with :ClaudeCode, from claudecode.nvim",
+            "Or set agent.send to a function that hands the prompt to another agent",
+        })
+    end
+end
+
 function M.check()
     health.start("parley.nvim")
     if require("parley").did_setup then
@@ -224,6 +241,7 @@ function M.check()
     local dir = check_buffer()
     check_files(dir)
     check_watch()
+    check_agent()
 end
 
 return M

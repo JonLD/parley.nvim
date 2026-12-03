@@ -111,6 +111,7 @@ return {
                 },
                 { { keys = { down = 1 } }, "keys.down", "j" },
                 { { keys = { down = "" } }, "keys.down", "j" },
+                { { agent = 3 }, "agent", {} },
             }
             for _, case in ipairs(cases) do
                 local opts, key, default = case[1], case[2], case[3]
@@ -139,6 +140,26 @@ return {
         end,
     },
     {
+        "agent.send must be a function",
+        function()
+            local notes = {}
+            local notify = vim.notify
+            vim.notify = function(msg)
+                table.insert(notes, msg)
+            end
+            local ok, err = pcall(function()
+                Config.setup({ agent = { send = 3 } })
+                H.eq(#notes, 1)
+                H.has(notes[1], "opts.agent.send: expected a function, got 3")
+                H.eq(Config.issues[1].key, "agent.send")
+                H.eq(Config.agent.send, nil)
+            end)
+            vim.notify = notify
+            Config.setup()
+            assert(ok, err)
+        end,
+    },
+    {
         "good options raise nothing",
         function()
             local notes = {}
@@ -154,6 +175,11 @@ return {
                     save_delay_ms = 0,
                     bars = "author",
                     keys = { down = false, up = "K" },
+                    agent = {
+                        send = function()
+                            return true
+                        end,
+                    },
                 })
                 H.eq(notes, {})
                 H.eq(#Config.issues, 0)

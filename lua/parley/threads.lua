@@ -485,6 +485,37 @@ function M.set_reply(thread, lines)
     emit("updated", thread)
 end
 
+--- Turns the thread's unsent reply, less its trailing blank lines, into a comment of "You", and saves at once. False,
+--- and nothing changed, when there is no reply or it is blank.
+---@return boolean
+function M.send_reply(thread)
+    thread = live(thread)
+    local lines = thread and vim.deepcopy(thread.reply or {}) or {}
+    while #lines > 0 and not lines[#lines]:find("%S") do
+        table.remove(lines)
+    end
+    if not thread or #lines == 0 then
+        return false
+    end
+    local time = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]]
+    table.insert(thread.comments, { author = "You", time = time, lines = lines })
+    thread.reply = nil
+    save(thread)
+    emit("sent", thread)
+    return true
+end
+
+--- Marks the thread as with Claude, or no longer with it.
+---@param with_agent boolean
+function M.set_with_agent(thread, with_agent)
+    thread = live(thread)
+    if not thread or (thread.rt.with_agent or false) == with_agent then
+        return
+    end
+    thread.rt.with_agent = with_agent or nil
+    emit("updated", thread)
+end
+
 function M.set_resolved(thread, resolved)
     thread = live(thread)
     if not thread then
@@ -739,10 +770,11 @@ function M.head_changed(gitdir)
     end
 end
 
----@alias parley.ThreadEvent "placed"|"created"|"updated"|"merged"|"deleted"|"reloaded"
+---@alias parley.ThreadEvent "placed"|"created"|"updated"|"merged"|"sent"|"deleted"|"reloaded"
 
---- Calls `fn` after each change; "merged" is a live thread that took in a change made to its file. "created" and
---- "deleted" are also heard for a thread file made or removed outside Neovim.
+--- Calls `fn` after each change; "merged" is a live thread that took in a change made to its file, and "sent" one
+--- whose reply became a comment. "created" and "deleted" are also heard for a thread file made or removed outside
+--- Neovim.
 ---@param fn fun(event: parley.ThreadEvent, thread: parley.Thread|nil, buf: integer|nil)
 function M.on_change(fn)
     table.insert(listeners, fn)

@@ -1,4 +1,6 @@
+local Agent = require("parley.agent")
 local CodeWin = require("parley.view.code_win")
+local Pane = require("parley.pane")
 local ThreadBuf = require("parley.view.thread_buf")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
@@ -239,6 +241,32 @@ function M.resolve()
         View.leave(anchor(buf, thread))
     end
     Threads.set_resolved(thread, not thread.resolved)
+end
+
+--- Sends the thread under the cursor to Claude, waiting or not: its reply as a comment, or the thread as it is.
+function M.send()
+    local thread = under_cursor()
+    if thread then
+        Agent.send({ thread })
+    end
+end
+
+--- Sends every thread of the current buffer's thread folder that waits for Claude, whether its file is open or not.
+function M.send_all()
+    local _, buf = where()
+    local info = Pane.of(buf)
+    if not info then
+        Util.warn("this buffer is not a file in a git repository")
+        return
+    end
+    -- A reply in a thread buffer that its thread does not hold yet counts.
+    ThreadBuf.push_all()
+    local waiting = vim.tbl_filter(Agent.waiting, Threads.all(info.dir))
+    if #waiting == 0 then
+        Util.notify("no threads waiting for Claude")
+        return
+    end
+    Agent.send(waiting)
 end
 
 --- Deletes the thread under the cursor, asking first when it has any text.

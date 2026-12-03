@@ -49,6 +49,8 @@ return {
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })
             local child = start(p)
+            -- Without one, the Claude section warns that no Claude terminal is running.
+            child:lua([[require("parley.config").agent.send = function() return true end]])
             edit(child, p.root .. "/a.lua")
             local report = health(child)
             H.has(report, "OK setup() was called")
@@ -60,6 +62,30 @@ return {
             H.has(report, "OK the thread folder can be written (a temporary probe file was made in " .. p.base)
             H.eq(lines_with(report, "WARNING"), {})
             H.eq(lines_with(report, "ERROR"), {})
+        end,
+    },
+    {
+        "the Claude section names the sender, or warns that no Claude terminal runs",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            edit(child, p.root .. "/a.lua")
+            H.eq(lines_with(health(child), "Claude terminal"), {
+                "- ⚠️ WARNING no Claude terminal is running, so threads cannot be sent",
+            })
+            local buf = child:lua([[
+                local buf = vim.api.nvim_create_buf(false, true)
+                package.loaded["claudecode.terminal"] = {
+                    get_active_terminal_bufnr = function() return buf end,
+                    send_to_terminal = function() return true end,
+                }
+                return buf
+            ]])
+            child:cmd("bwipeout!")
+            H.has(health(child), ("OK threads are typed into claudecode.nvim's Claude terminal, buffer %d"):format(buf))
+            child:lua([[require("parley.config").agent.send = function() return true end]])
+            child:cmd("bwipeout!")
+            H.has(health(child), "OK threads are sent through agent.send, a function of your own")
         end,
     },
     {

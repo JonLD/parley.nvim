@@ -97,6 +97,12 @@ parley.nvim comes with the following defaults:
         -- close the thread under the cursor
         fold_close = "zc",
     },
+    agent = {
+        -- How a prompt reaches Claude. nil: typed into claudecode.nvim's
+        -- Claude terminal. A function(prompt) returning true, or false
+        -- and why not, replaces that, for another agent or terminal.
+        send = nil,
+    },
 }
 ```
 
