@@ -76,8 +76,8 @@ end
 --- Sets parley up, or replaces its settings, keys and autocommands when called again.
 ---@param opts? parley.Opts
 function M.setup(opts)
-    if vim.fn.has("nvim-0.10") == 0 then
-        vim.notify_once("parley: parley.nvim needs Neovim 0.10 or later", vim.log.levels.ERROR, {
+    if vim.fn.has("nvim-0.11") == 0 then
+        vim.notify_once("parley: parley.nvim needs Neovim 0.11 or later", vim.log.levels.ERROR, {
             title = "parley.nvim",
         })
         return

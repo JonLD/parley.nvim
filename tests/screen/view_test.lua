@@ -27,6 +27,29 @@ end
 
 return {
     {
+        "without nvim__ns_set threads still draw, and that is reported once",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            H.seed(p, { path = "a.lua", first = 5, comments = TWO })
+            local child = H.child()
+            child:lua([[
+                _G.notes = {}
+                vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
+                vim.api.nvim__ns_set = nil
+            ]])
+            child:lua([[require("parley").setup({ dir = ... })]], p.base)
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:settle()
+            child:cmd("split")
+            child:settle()
+            H.ok(child:row("╭─ AI you and Claude") ~= nil)
+            local notes = child:lua([[return _G.notes]])
+            H.eq(#notes, 1)
+            H.has(notes[1][1], "nvim__ns_set")
+            H.eq(notes[1][2], vim.log.levels.ERROR)
+        end,
+    },
+    {
         "a thread about lines 5-7 sits under line 7",
         function()
             local child = open({ { first = 5, last = 7, comments = TWO } })

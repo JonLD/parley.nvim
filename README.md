@@ -19,7 +19,7 @@ branch, and follow their lines as the code changes.
 
 ## Requirements
 
-- Neovim 0.10 or later (tested on 0.12)
+- Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on `PATH`
 
 ## Installation

@@ -63,6 +63,33 @@ return {
         end,
     },
     {
+        "setup and :checkhealth want Neovim 0.11",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p, false)
+            local notes = child:lua(
+                [[
+                    local has = vim.fn.has
+                    vim.fn.has = function(feature)
+                        if feature == "nvim-0.11" then
+                            return 0
+                        end
+                        return has(feature)
+                    end
+                    local notes = {}
+                    vim.notify_once = function(msg) table.insert(notes, msg) end
+                    require("parley").setup({ dir = ... })
+                    return notes
+                ]],
+                p.base
+            )
+            H.eq(#notes, 1)
+            H.has(notes[1], "0.11")
+            H.eq(child:lua([[return require("parley").did_setup]]), false)
+            H.has(health(child), "is older than 0.11")
+        end,
+    },
+    {
         "warns when setup() was not called",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })

@@ -206,10 +206,10 @@ function M.check()
             'Call require("parley").setup(), or give the lazy.nvim spec `opts = {}`',
         })
     end
-    if fn.has("nvim-0.10") == 1 then
+    if fn.has("nvim-0.11") == 1 then
         health.ok("Neovim " .. tostring(vim.version()))
     else
-        health.error("Neovim " .. tostring(vim.version()) .. " is older than 0.10")
+        health.error("Neovim " .. tostring(vim.version()) .. " is older than 0.11")
     end
     check_git()
     local dir = check_buffer()

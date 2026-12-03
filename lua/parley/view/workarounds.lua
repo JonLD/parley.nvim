@@ -2,6 +2,7 @@
 -- lines reserved for it, and Neovim neither scopes virtual lines to one window nor moves a float with the text.
 local thread_buf = require("parley.view.thread_buf")
 local threads = require("parley.threads")
+local util = require("parley.util")
 
 local M = {}
 
@@ -35,11 +36,18 @@ function M.float_options()
 end
 
 --- A namespace whose extmarks show in `win` only, so one buffer in windows of different widths can reserve a
---- different number of rows in each.
+--- different number of rows in each. Neovim offers this only as the experimental `nvim__ns_set`; without it the
+--- namespace shows in every window, which is reported once.
 ---@return integer
 function M.window_namespace(win)
     local ns = api.nvim_create_namespace("parley_win_" .. win)
-    api.nvim__ns_set(ns, { wins = { win } })
+    if api.nvim__ns_set then
+        api.nvim__ns_set(ns, { wins = { win } })
+    else
+        util.error_once(
+            "this Neovim has no nvim__ns_set, so a buffer shown in two windows of different widths may draw threads wrong"
+        )
+    end
     return ns
 end
 

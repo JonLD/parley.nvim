@@ -32,7 +32,7 @@ the thread and saved as you type.
 ==============================================================================
 2. Requirements                                          *parley-requirements*
 
-- Neovim 0.10 or later (tested on 0.12)
+- Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on PATH
 - diffview.nvim is optional; with it, threads show in its two-way diffs
 
