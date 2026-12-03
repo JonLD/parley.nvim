@@ -199,6 +199,53 @@ return {
         end,
     },
     {
+        "a reload shows a reply changed on disk, and typing after it keeps that reply",
+        function()
+            local child = shown({ comments = TWO, reply = { "abc" } })
+            local t = child:lua([[return _G.t]])
+            local store = require("parley.store")
+            local on_disk = store.load(t.rt.dir)[1]
+            on_disk.reply = { "xyz" }
+            assert(store.save(t.rt.dir, on_disk))
+            child:cmd("Parley reload")
+            child:settle()
+            H.eq(lines(child), { "first", "second", "xyz" })
+            child:keys("AX<Esc>")
+            child:lua([[_G.t = require("parley.view.thread_buf").thread_of(0)]])
+            H.eq(reply(child), { "xyzX" })
+            H.eq(store.load(t.rt.dir)[1].reply, { "xyzX" })
+        end,
+    },
+    {
+        "a reload wipes the buffer of a thread whose file is gone",
+        function()
+            local child = shown({ comments = TWO, reply = { "abc" } })
+            local t = child:lua([[return _G.t]])
+            H.ok(os.remove(t.rt.dir .. "/" .. t.id .. ".md"))
+            child:cmd("Parley reload")
+            child:settle()
+            H.eq(child:lua([[return vim.fn.bufexists("parley://" .. _G.t.id)]]), 0)
+        end,
+    },
+    {
+        "sync changes only the lines that differ, so the cursor stays on its text",
+        function()
+            for _, comments in ipairs({ {}, TWO }) do
+                local child = shown({ comments = comments, reply = { "one", "two", "three" } })
+                local row = #comments + 3
+                child:lua([[vim.api.nvim_win_set_cursor(0, { ..., 2 })]], row)
+                child:lua([[
+                    _G.t.reply = { "zero", "one", "two", "three" }
+                    require("parley.view.thread_buf").sync(_G.t)
+                ]])
+                H.eq(child:lua([[return vim.api.nvim_get_current_line()]]), "three")
+                H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)]]), { row + 1, 2 })
+                H.eq(child:lua([[return require("parley.view.thread_buf").reply_row(_G.t)]]), #comments)
+                child:stop()
+            end
+        end,
+    },
+    {
         "on_redraw hears a restore after an edit to a sent comment",
         function()
             local child = shown({ comments = TWO })

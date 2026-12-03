@@ -22,6 +22,8 @@ local views = {}
 -- buf -> key of `views`
 local by_buf = {}
 local listeners = {}
+local subscribed = false
+local after_reload
 
 local function key_of(thread)
     return thread.rt.dir .. "/" .. thread.id
@@ -279,6 +281,14 @@ function M.setup()
             })
         end
     end
+    if not subscribed then
+        subscribed = true
+        threads.on_change(function(event)
+            if event == "reloaded" then
+                after_reload()
+            end
+        end)
+    end
     local wipeout = "parley: thread buffer wiped"
     if not present[wipeout] then
         api.nvim_create_autocmd("BufWipeout", {
@@ -346,8 +356,22 @@ function M.reply_row(thread)
     return view and (reply_pos(view)) or nil
 end
 
---- Shows the thread's comments and reply as the thread holds them. Text that is already right is left alone, so a
---- cursor in the reply stays where it is in the text.
+--- Changes the lines of `buf` from `old`, all of its text now, to `new`, replacing only the lines between those the
+--- two start and end with alike.
+local function replace(buf, old, new)
+    local head = 0
+    while head < #old and head < #new and old[head + 1] == new[head + 1] do
+        head = head + 1
+    end
+    local tail = 0
+    while tail < #old - head and tail < #new - head and old[#old - tail] == new[#new - tail] do
+        tail = tail + 1
+    end
+    api.nvim_buf_set_lines(buf, head, #old - tail, false, vim.list_slice(new, head + 1, #new - tail))
+end
+
+--- Shows the thread's comments and reply as the thread holds them. Only lines that differ are changed, so a cursor
+--- stays on the text it was on.
 function M.sync(thread)
     local view = view_of(thread)
     thread = view and live(view)
@@ -357,32 +381,35 @@ function M.sync(thread)
     local buf = view.buf
     local sent = history(thread)
     local reply = thread.reply or (#sent == 0 and { "" } or nil)
-    local row = reply_pos(view)
-    local shown_sent = api.nvim_buf_get_lines(buf, 0, row or -1, false)
-    local same_sent = vim.deep_equal(shown_sent, sent)
-    local same_reply = vim.deep_equal(reply_lines(view), reply)
-    if not (same_sent and same_reply) then
+    local wanted = vim.list_extend(vim.deepcopy(sent), reply or {})
+    local shown = api.nvim_buf_get_lines(buf, 0, -1, false)
+    if not vim.deep_equal(shown, wanted) then
         local modified = vim.bo[buf].modified
-        local sent_end = row or api.nvim_buf_line_count(buf)
-        if sent_end == 0 then
-            api.nvim_buf_set_lines(buf, 0, -1, false, vim.list_extend(vim.deepcopy(sent), reply or {}))
-        else
-            if not same_sent then
-                api.nvim_buf_set_lines(buf, 0, sent_end, false, sent)
-            end
-            if not same_reply then
-                api.nvim_buf_set_lines(buf, #sent, -1, false, reply or {})
-            end
-        end
-        if reply then
-            set_reply_mark(view, #sent)
-        else
-            clear_reply_mark(view)
-        end
+        replace(buf, shown, wanted)
         vim.bo[buf].modified = modified
+    end
+    -- Set even when the text was right: a reply that was sent is the same text, now a comment.
+    if reply then
+        set_reply_mark(view, #sent)
+    else
+        clear_reply_mark(view)
     end
     decorate(view, thread)
     redrawn(view, thread)
+end
+
+-- After the threads are read again: each buffer shows its thread as read, and one whose thread is gone goes.
+after_reload = function()
+    for _, key in ipairs(vim.tbl_keys(views)) do
+        local view = views[key]
+        local thread = view and live(view)
+        if thread then
+            M.sync(thread)
+        elseif view then
+            forget(view.buf)
+            pcall(api.nvim_buf_delete, view.buf, { force = true })
+        end
+    end
 end
 
 --- Calls `fn(thread, buf)` whenever a thread buffer's text or names have been redrawn, after the sent comments are

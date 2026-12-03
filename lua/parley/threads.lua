@@ -475,7 +475,8 @@ function M.flush()
     end
 end
 
---- Forgets loaded folders, panes and checkouts, then attaches every attached buffer again.
+--- Forgets loaded folders, panes and checkouts, then attaches every attached buffer again. The live threads are new
+--- tables afterwards, which listeners hear of as "reloaded".
 function M.reload()
     M.flush()
     folders = {}
@@ -489,6 +490,7 @@ function M.reload()
             vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
         end
     end
+    emit("reloaded")
 end
 
 --- Call after the HEAD of the checkout with git folder `gitdir` changed. Each attached buffer of that checkout whose
@@ -514,7 +516,7 @@ function M.head_changed(gitdir)
     end
 end
 
----@param fn fun(event: "placed"|"created"|"updated"|"deleted", thread: parley.Thread|nil, buf: integer|nil)
+---@param fn fun(event: "placed"|"created"|"updated"|"deleted"|"reloaded", thread: parley.Thread|nil, buf: integer|nil)
 function M.on_change(fn)
     table.insert(listeners, fn)
 end

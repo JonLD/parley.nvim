@@ -40,10 +40,16 @@ return {
                 { "gl", 19, 22, 3, false, false },
             }
             H.eq(summary(child), expected)
+            local function drawn()
+                H.ok(child:row("╭─ AI you and Claude") ~= nil, "no AI thread header")
+                H.ok(child:row("Claude  no early exit") ~= nil, "the AI thread's first comment is not drawn")
+                H.ok(child:row("You (draft)  Thanks. Does the same") ~= nil, "the AI thread's reply is not drawn")
+            end
+            drawn()
             child:cmd("luafile " .. demo)
             child:settle()
             H.eq(summary(child), expected)
-            H.ok(child:row("╭─ AI you and Claude") ~= nil)
+            drawn()
         end,
     },
 }
