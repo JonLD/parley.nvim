@@ -60,9 +60,30 @@ function M.shade(shade)
     return "ParleyShade" .. part(shade)
 end
 
+-- [group] = its definition as parley last set it, read back from Neovim.
+local ours = {}
+
+-- Loading a colourscheme drops the `default` mark from groups it does not clear, so it is not compared.
+local function get(name)
+    local hl = api.nvim_get_hl(0, { name = name })
+    hl.default = nil
+    return hl
+end
+
+--- Defines group `name` when it is empty or still as parley last set it. A definition the user or the
+--- colourscheme gave it is kept.
 local function set(name, spec)
+    local current = get(name)
+    if not vim.tbl_isempty(current) then
+        if not vim.deep_equal(current, ours[name]) then
+            ours[name] = nil
+            return
+        end
+        api.nvim_set_hl(0, name, {})
+    end
     spec.default = true
     api.nvim_set_hl(0, name, spec)
+    ours[name] = get(name)
 end
 
 ---@return string "claude", "you" or "other1" to "other4"
@@ -133,7 +154,7 @@ end
 
 local DESC = "parley: highlights"
 
---- Defines each group that has no definition yet, and again after each `:colorscheme`, which clears them.
+--- Defines the groups, and again whenever the colourscheme changes.
 function M.setup()
     define()
     local group = api.nvim_create_augroup("Parley", { clear = false })

@@ -271,6 +271,35 @@ return {
         end,
     },
     {
+        "the groups follow a colourscheme that does not clear, and keep the ones it sets",
+        function()
+            local rtp = H.tmpdir()
+            H.write(rtp .. "/colors/parleytest.lua", {
+                "if vim.g.colors_name then",
+                '    vim.cmd("hi clear")',
+                "end",
+                'vim.g.colors_name = "parleytest"',
+                'vim.api.nvim_set_hl(0, "Normal", { fg = 0xc0caf5, bg = 0x1a1b26 })',
+                'vim.api.nvim_set_hl(0, "ParleyMeta", { fg = 0xabcdef })',
+            })
+            local child = H.child()
+            local got = child:lua(
+                [[
+                    vim.opt.runtimepath:prepend(...)
+                    require("parley.view.highlights").setup()
+                    vim.cmd.colorscheme("parleytest")
+                    return {
+                        vim.api.nvim_get_hl(0, { name = "ParleyBody" }).bg,
+                        vim.api.nvim_get_hl(0, { name = "ParleyMeta" }),
+                    }
+                ]],
+                rtp
+            )
+            H.eq(got[1], 0x1a1b26)
+            H.eq(got[2], { fg = 0xabcdef })
+        end,
+    },
+    {
         ":write in a thread saves the reply now",
         function()
             local child = shown({ comments = TWO }, { save_delay_ms = 60000 })
