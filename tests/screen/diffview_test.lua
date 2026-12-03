@@ -57,15 +57,6 @@ local function start(p, opts)
     child:cmd("cd " .. vim.fn.fnameescape(p.root))
     return child
 end
-local function diffview(child, command)
-    child:cmd(command)
-    child:settle(1500)
-end
-local function open(p, args)
-    local child = start(p)
-    diffview(child, "DiffviewOpen " .. (args or ""))
-    return child
-end
 -- { old = bufnr, new = bufnr } for the two diff panes of the current tab.
 local function panes(child)
     return child:lua([[
@@ -79,6 +70,32 @@ local function panes(child)
         end
         return out
     ]])
+end
+-- The diff windows of the current tab whose buffers parley knows the side of.
+local function known(child)
+    return child:lua([[
+        local n = 0
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+            if vim.wo[win].diff and require("parley.pane").of(vim.api.nvim_win_get_buf(win)) then
+                n = n + 1
+            end
+        end
+        return n
+    ]])
+end
+-- Runs a diffview command and waits until `wants` (2 by default) of its panes are known: diffview fills its layout
+-- in steps, and how long that takes depends on the machine.
+local function diffview(child, command, wants)
+    child:cmd(command)
+    vim.wait(10000, function()
+        return known(child) >= (wants or 2)
+    end, 100)
+    child:settle()
+end
+local function open(p, args, wants)
+    local child = start(p)
+    diffview(child, "DiffviewOpen " .. (args or ""), wants)
+    return child
 end
 local function focus(child, buf)
     child:lua(
@@ -264,7 +281,10 @@ local tests = {
             local before = panes(child).old
             H.ok(before)
             child:lua([[require("diffview.actions").select_next_entry()]])
-            child:settle(1500)
+            vim.wait(10000, function()
+                return panes(child).new == before
+            end, 100)
+            child:settle()
             -- The first commit: the same revision is on the right.
             local got = panes(child)
             H.eq(got.new, before)
@@ -300,7 +320,8 @@ local tests = {
             commit("main", "ours")
             local merge = vim.system({ "git", "-C", p.root, "merge", "-q", "theirs" }, { text = true }):wait()
             H.ok(merge.code ~= 0, "the merge should stop on a conflict")
-            local child = open(p)
+            -- Only the file being merged has a side.
+            local child = open(p, nil, 1)
             -- A merge layout takes longer to fill than a two-way one.
             vim.wait(5000, function()
                 return child:lua([[
