@@ -1,7 +1,35 @@
 local H = require("tests.harness")
 local config = require("parley.config")
 
+local function read(rel)
+    local f = assert(io.open(H.root .. "/" .. rel, "rb"))
+    local text = f:read("*a"):gsub("\r\n", "\n")
+    f:close()
+    return text
+end
+
 return {
+    {
+        "the README's configuration block is config.lua's defaults",
+        function()
+            local defaults = read("lua/parley/config.lua"):match("\nlocal defaults = ({.-\n})\n")
+            H.ok(defaults, "no defaults table in config.lua")
+            local block =
+                read("README.md"):match("<!%-%- config:start %-%->\n\n```lua\n(.-)\n```\n\n<!%-%- config:end %-%->")
+            H.ok(block, "no configuration block between the config markers in README.md")
+            H.eq(block, defaults)
+        end,
+    },
+    {
+        "the vimdoc's configuration block is config.lua's defaults",
+        function()
+            local defaults = read("lua/parley/config.lua"):match("\nlocal defaults = ({.-\n})\n")
+            local block = read("doc/parley.txt"):match("%*parley%-configuration%*.-\n>lua\n(.-)\n<\n")
+            H.ok(block, "no Lua block under *parley-configuration* in doc/parley.txt")
+            local indented = defaults:gsub("\n", "\n    ")
+            H.eq(block, "    " .. indented)
+        end,
+    },
     {
         "setup merges options over the defaults",
         function()

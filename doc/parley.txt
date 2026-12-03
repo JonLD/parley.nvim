@@ -1,0 +1,254 @@
+*parley.txt*    Review threads inline under the code they discuss
+
+==============================================================================
+CONTENTS                                                     *parley-contents*
+
+  1. Introduction ............................................ |parley|
+  2. Requirements ............................... |parley-requirements|
+  3. Installation ............................... |parley-installation|
+  4. Configuration ............................. |parley-configuration|
+  5. Commands ....................................... |parley-commands|
+  6. Lua API ............................................. |parley-api|
+  7. Keys ............................................... |parley-keys|
+  8. Highlights ................................... |parley-highlights|
+  9. Thread files ................................... |parley-files|
+ 10. Health ........................................... |parley-health|
+ 11. Not yet ......................................... |parley-not-yet|
+
+==============================================================================
+1. Introduction                                                       *parley*
+
+parley.nvim shows editable review threads inline under the lines of code they
+discuss, so you can read, reply to and resolve review comments without leaving
+the buffer. Threads are kept in plain files outside the repo, per repo and
+branch, and follow their lines as the code changes.
+
+A thread is an AI conversation ("ai") or a GitLab review comment ("gl"). It is
+drawn under the last line it discusses, in a float that scrolls with the code;
+the file's own text is never changed. Its unsent reply is typed straight into
+the thread and saved as you type.
+
+==============================================================================
+2. Requirements                                          *parley-requirements*
+
+- Neovim 0.10 or later (tested on 0.12)
+- git 2.31 or later, on PATH
+- diffview.nvim is optional; with it, threads show in its two-way diffs
+
+==============================================================================
+3. Installation                                          *parley-installation*
+
+With lazy.nvim: >lua
+    {
+        "JonLD/parley.nvim",
+        event = { "BufReadPost", "BufNewFile" },
+        opts = {},
+    }
+<
+parley attaches to buffers as they are read, so load it before the first one:
+with `event` as above or `lazy = false`, not with `cmd = "Parley"` alone.
+
+From a local checkout, `dir = "C:/dev/parley.nvim"` in place of the name, or
+the name with `dev = true` and lazy.nvim's `dev.path`.
+
+parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec: >lua
+    keys = {
+        { "<leader>in", function() require("parley").new_thread() end,
+          desc = "New thread (Parley)" },
+        { "<leader>in", ":Parley new<CR>", mode = "x",
+          desc = "New thread on the selection (Parley)" },
+        { "<leader>ir", function() require("parley").reply() end,
+          desc = "Reply to thread (Parley)" },
+        { "<leader>id", function() require("parley").resolve() end,
+          desc = "Resolve thread (Parley)" },
+        { "<leader>ix", function() require("parley").delete() end,
+          desc = "Delete thread (Parley)" },
+        { "]r", function() require("parley").jump(1) end,
+          desc = "Next thread (Parley)" },
+        { "[r", function() require("parley").jump(-1) end,
+          desc = "Previous thread (Parley)" },
+    },
+<
+==============================================================================
+4. Configuration                                        *parley-configuration*
+
+Pass options to `require("parley").setup()`, or as lazy.nvim's `opts`. Each is
+merged over its default. The defaults:
+>lua
+    {
+        -- Where thread files are kept. nil: stdpath("data") .. "/parley/<repo>/<branch>". A string: that base folder,
+        -- with "<repo>/<branch>" below it. A function(info) returning the folder itself, where
+        -- info = { root, branch, repo_slug, branch_slug }.
+        dir = nil,
+        -- milliseconds to wait after the last edit of a thread before writing its file
+        save_delay_ms = 500,
+        -- what the bar left of a thread is coloured by: "kind" (AI or MR) or "author"
+        bars = "kind",
+        -- Keys mapped in attached code buffers and thread buffers; false turns one off.
+        keys = {
+            -- next line, stepping into and out of threads
+            down = "j",
+            -- previous line, stepping into and out of threads
+            up = "k",
+            -- open or close the thread under the cursor
+            fold_toggle = "za",
+            -- open the thread under the cursor
+            fold_open = "zo",
+            -- close the thread under the cursor
+            fold_close = "zc",
+        },
+    }
+<
+`setup()` may be called again; the new options replace the old ones.
+
+==============================================================================
+5. Commands                                                  *parley-commands*
+
+                                                                     *:Parley*
+:Parley                 Choose a subcommand from a list.
+
+:[range]Parley new [ai|gl]                                       *:Parley-new*
+                        Start a thread ("ai" by default) on the cursor line,
+                        or on [range], and type its first message.
+
+:Parley reply                                                  *:Parley-reply*
+                        Open the thread under the cursor and type in its
+                        reply.
+
+:Parley resolve                                              *:Parley-resolve*
+                        Resolve the thread under the cursor, or unresolve a
+                        resolved one.
+
+:Parley delete                                                *:Parley-delete*
+                        Delete the thread under the cursor, asking first when
+                        it has any text.
+
+:Parley next                                                    *:Parley-next*
+:Parley prev                                                    *:Parley-prev*
+                        Go to the next or previous thread, round at the ends.
+
+:Parley reload                                                *:Parley-reload*
+                        Read every thread file again.
+
+:Parley bars                                                    *:Parley-bars*
+                        Colour the bars beside comments by kind or by author,
+                        whichever they are not now.
+
+"The thread under the cursor" is the thread the cursor is in, or else the last
+one under the cursor line.
+
+==============================================================================
+6. Lua API                                                        *parley-api*
+
+require("parley").setup({opts})                               *parley.setup()*
+    Set parley up, or change its settings.
+
+require("parley").new_thread({kind}, {first}, {last})    *parley.new_thread()*
+    All optional. {kind} is "ai" or "gl"; {first} and {last} are the lines,
+    the selection in visual mode, or the cursor line.
+
+require("parley").reply()                                     *parley.reply()*
+require("parley").resolve()                                 *parley.resolve()*
+require("parley").delete()                                   *parley.delete()*
+    As the commands of the same name.
+
+require("parley").jump({direction})                            *parley.jump()*
+    1 for the next thread, -1 for the previous one.
+
+require("parley").fold({how})                                  *parley.fold()*
+    "toggle", "open" or "close" the thread the cursor is in, or every thread
+    under the cursor line.
+
+==============================================================================
+7. Keys                                                          *parley-keys*
+
+parley maps these keys itself, local to the buffers it shows threads in
+(attached code buffers and the thread buffers), and nowhere else:
+
+    Option             Default  What it does ~
+    keys.down          j        Next line, stepping into and out of threads
+    keys.up            k        Previous line, the same way
+    keys.fold_toggle   za       Open or close the threads under the cursor
+    keys.fold_open     zo       Open them
+    keys.fold_close    zc       Close them
+
+Set a key to `false` to leave it unmapped. A buffer-local map of your own on
+the same key is kept, and parley does not map that key in that buffer. Where
+there is no thread, the fold keys do what they always do.
+
+==============================================================================
+8. Highlights                                              *parley-highlights*
+
+Every group is defined with `default = true`, so a colourscheme or your config
+can set it first. The colours are worked out from other groups, again after
+every colourscheme change.
+
+    ParleyBody            thread text (Normal)
+    ParleyMeta            times and other details (Comment)
+    ParleyShadeA          background of odd comments (Normal)
+    ParleyShadeB          background of even comments, a touch lighter
+    ParleyAi, ParleyGl    the AI or GL label of a thread's outline
+                          (DiagnosticInfo, DiagnosticWarn)
+    ParleyAiLine, ParleyGlLine
+                          the rest of the outline
+    ParleyAiSign, ParleyGlSign
+                          the gutter mark on a thread's lines
+    ParleyLabelClaude     Claude's name (DiagnosticInfo)
+    ParleyLabelYou        your name (DiagnosticOk)
+    ParleyLabelDraft      the unsent reply's label (DiagnosticWarn)
+    ParleyLabelOther1 to ParleyLabelOther4
+                          other reviewers' names (the first four of String,
+                          Statement, Number, Special, Identifier,
+                          DiagnosticHint, Constant, Type with a colour not
+                          already in use)
+    ParleyLabelAi, ParleyLabelGl
+                          a kind's name
+    ParleyBar{Who}{Shade}
+                          the bar beside a comment; {Who} is Ai, Gl, Claude,
+                          You, Draft or Other1 to Other4, {Shade} is A or B
+
+==============================================================================
+9. Thread files                                                 *parley-files*
+
+Each thread is one Markdown file, `<id>.md`, in its branch's thread folder,
+with `snapshots/` beside it holding the text each thread's line numbers refer
+to. By default the folder is >
+    stdpath("data")/parley/<repo>/<branch>
+<
+where <repo> is the main checkout's path and <branch> the branch name, each
+made into one folder name (every run of "\", "/" and ":" becomes "%"; lower
+case on Windows). A detached HEAD is "@detached". Linked worktrees use their
+main checkout's folder for the same branch.
+
+To keep them elsewhere, set `dir`: a string is the base folder, with
+<repo>/<branch> below it; a function is given a |parley.FolderInfo| and
+returns the thread folder itself.
+
+                                                           *parley.FolderInfo*
+    root          the main checkout, shared by its linked worktrees
+    branch        the current branch, or "@detached"
+    repo_slug     root as one folder name
+    branch_slug   branch as one folder name
+
+To move existing threads, move the folders to where the new `dir` puts them,
+then call `setup()` with it (or run `:Parley reload`). A thread file that
+cannot be read is reported once and left as it is.
+
+==============================================================================
+10. Health                                                     *parley-health*
+
+`:checkhealth parley` reports whether `setup()` was called, the Neovim and git
+versions, the current buffer's repo, branch and thread folder (or why it has
+none) and whether the folder can be written, thread files that could not be
+read, checkouts whose branch changes could not be watched, and default keys
+that a buffer-local map of yours keeps parley from mapping in the current
+buffer.
+
+==============================================================================
+11. Not yet                                                   *parley-not-yet*
+
+- Sending a thread to an AI agent and showing its answer
+- GitLab: fetching discussions and posting drafts
+- A list of every thread in the repo
+
+ vim:tw=78:ts=8:ft=help:norl:

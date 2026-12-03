@@ -1,10 +1,236 @@
 # parley.nvim
 
 parley.nvim shows editable review threads inline under the lines of code they discuss, so you can read, reply to and
-resolve review comments without leaving the buffer.
+resolve review comments without leaving the buffer. Threads are kept in plain files outside the repo, per repo and
+branch, and follow their lines as the code changes.
 
-Run the tests from the repo root (an optional argument runs only test files whose path contains it):
+## Features
+
+- Threads drawn under the last line they discuss, in floats that scroll with the code and leave the file's text alone.
+- Two kinds of thread: AI conversations (`ai`) and GitLab review comments (`gl`), each in its own colour.
+- Type a reply straight into the thread; it is saved as you type and kept as an unsent draft.
+- `j` and `k` step into and out of threads as if they were lines; `za`, `zo` and `zc` fold them.
+- Threads follow their lines through edits, file rewrites and branch switches, and say "lines removed" when their
+  lines are gone.
+- Each branch has its own threads; linked worktrees share their main checkout's.
+- Works in diffs, including [diffview.nvim](https://github.com/sindrets/diffview.nvim) panes, when diffview is
+  installed (it is optional).
+- `:checkhealth parley`.
+
+## Requirements
+
+- Neovim 0.10 or later (tested on 0.12)
+- git 2.31 or later, on `PATH`
+
+## Installation
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{
+    "JonLD/parley.nvim",
+    -- parley attaches to buffers as they are read, so load it before the first one
+    event = { "BufReadPost", "BufNewFile" },
+    opts = {},
+}
+```
+
+`lazy = false` instead of `event` loads it at startup. `cmd = "Parley"` alone is not enough: buffers read before the
+command is first run have no threads.
+
+From a local checkout:
+
+```lua
+{ dir = "C:/dev/parley.nvim", event = { "BufReadPost", "BufNewFile" }, opts = {} }
+```
+
+or, with lazy.nvim's `dev = { path = "C:/dev" }`:
+
+```lua
+{ "JonLD/parley.nvim", dev = true, event = { "BufReadPost", "BufNewFile" }, opts = {} }
+```
+
+parley maps none of its actions to keys. A suggested `keys` spec for them:
+
+```lua
+keys = {
+    { "<leader>in", function() require("parley").new_thread() end, desc = "New thread (Parley)" },
+    { "<leader>in", ":Parley new<CR>", mode = "x", desc = "New thread on the selection (Parley)" },
+    { "<leader>ir", function() require("parley").reply() end, desc = "Reply to thread (Parley)" },
+    { "<leader>id", function() require("parley").resolve() end, desc = "Resolve thread (Parley)" },
+    { "<leader>ix", function() require("parley").delete() end, desc = "Delete thread (Parley)" },
+    { "]r", function() require("parley").jump(1) end, desc = "Next thread (Parley)" },
+    { "[r", function() require("parley").jump(-1) end, desc = "Previous thread (Parley)" },
+},
+```
+
+## Configuration
+
+parley.nvim comes with the following defaults:
+
+<!-- config:start -->
+
+```lua
+{
+    -- Where thread files are kept. nil: stdpath("data") .. "/parley/<repo>/<branch>". A string: that base folder,
+    -- with "<repo>/<branch>" below it. A function(info) returning the folder itself, where
+    -- info = { root, branch, repo_slug, branch_slug }.
+    dir = nil,
+    -- milliseconds to wait after the last edit of a thread before writing its file
+    save_delay_ms = 500,
+    -- what the bar left of a thread is coloured by: "kind" (AI or MR) or "author"
+    bars = "kind",
+    -- Keys mapped in attached code buffers and thread buffers; false turns one off.
+    keys = {
+        -- next line, stepping into and out of threads
+        down = "j",
+        -- previous line, stepping into and out of threads
+        up = "k",
+        -- open or close the thread under the cursor
+        fold_toggle = "za",
+        -- open the thread under the cursor
+        fold_open = "zo",
+        -- close the thread under the cursor
+        fold_close = "zc",
+    },
+}
+```
+
+<!-- config:end -->
+
+## Usage
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `:Parley new [ai\|gl]` | Start a thread (`ai` by default) on the cursor line, or on a range (`:'<,'>Parley new`), and type its first message |
+| `:Parley reply` | Open the thread under the cursor and type in its reply |
+| `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one |
+| `:Parley delete` | Delete the thread under the cursor, asking first when it has any text |
+| `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
+| `:Parley reload` | Read every thread file again |
+| `:Parley bars` | Colour the bars beside comments by kind or by author, whichever they are not now |
+
+`:Parley` with no subcommand offers a list to choose from.
+
+### Lua API
+
+```lua
+local parley = require("parley")
+parley.setup(opts) -- set parley up, or change its settings
+-- All optional: "ai" or "gl", and the lines; without them, the selection in visual mode or the cursor line.
+parley.new_thread(kind, first, last)
+parley.reply()
+parley.resolve()
+parley.delete()
+parley.jump(1) -- the next thread; -1 for the previous one
+parley.fold("toggle") -- "toggle", "open" or "close"
+```
+
+"The thread under the cursor" is the thread the cursor is in, or else the last one under the cursor line.
+
+### Keys
+
+parley maps these keys itself, local to the buffers it shows threads in (attached code buffers and the thread
+buffers), and nowhere else:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `keys.down` | `j` | Next line, stepping into a thread below and out of it at its end |
+| `keys.up` | `k` | Previous line, stepping into and out of threads the same way |
+| `keys.fold_toggle` | `za` | Open or close the threads under the cursor line, or the thread the cursor is in |
+| `keys.fold_open` | `zo` | Open them |
+| `keys.fold_close` | `zc` | Close them |
+
+Set a key to `false` to leave it unmapped. A buffer-local map of your own on the same key is kept, and parley does not
+map that key in that buffer (`:checkhealth parley` lists them). Where there is no thread, the fold keys do what they
+always do.
+
+## Highlights
+
+Every group is defined with `default = true`, so a colourscheme or your config can set it first. The colours are
+worked out from the groups in the second column, again after every colourscheme change.
+
+| Group | From | What it colours |
+| --- | --- | --- |
+| `ParleyBody` | `Normal` | Thread text |
+| `ParleyMeta` | `Comment` | Times and other details |
+| `ParleyShadeA` | `Normal` | Background of odd comments |
+| `ParleyShadeB` | `Normal`, or `CursorLine` | Background of even comments, a touch lighter |
+| `ParleyAi` | `DiagnosticInfo` | The `AI` label in a thread's outline |
+| `ParleyGl` | `DiagnosticWarn` | The `GL` label in a thread's outline |
+| `ParleyAiLine` / `ParleyGlLine` | as above | The rest of the outline |
+| `ParleyAiSign` / `ParleyGlSign` | as above | The gutter mark on a thread's lines |
+| `ParleyLabelClaude` | `DiagnosticInfo` | Claude's name |
+| `ParleyLabelYou` | `DiagnosticOk` | Your name |
+| `ParleyLabelDraft` | `DiagnosticWarn` | The unsent reply's label |
+| `ParleyLabelOther1` to `ParleyLabelOther4` | the first four of `String`, `Statement`, `Number`, `Special`, `Identifier`, `DiagnosticHint`, `Constant`, `Type` with a colour not in use | Other reviewers' names |
+| `ParleyLabelAi` / `ParleyLabelGl` | as `ParleyAi` / `ParleyGl` | A kind's name |
+| `ParleyBar<Who><Shade>` | as `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Gl`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
+
+## Thread files
+
+Each thread is one Markdown file, `<id>.md`, in its branch's thread folder, with `snapshots/` beside it holding the
+text each thread's line numbers refer to. By default the folder is
+
+```
+stdpath("data")/parley/<repo>/<branch>
+```
+
+where `<repo>` is the main checkout's path and `<branch>` the branch name, each made into one folder name (every run
+of `\`, `/` and `:` becomes `%`; lower case on Windows). A detached HEAD is `@detached`. Linked worktrees use their
+main checkout's folder for the same branch.
+
+To keep them elsewhere, set `dir`:
+
+- a string: the base folder, with `<repo>/<branch>` below it;
+- a function: it is given a `parley.FolderInfo` and returns the thread folder itself.
+
+```lua
+---@class parley.FolderInfo
+---@field root string the main checkout, shared by its linked worktrees
+---@field branch string the current branch, or "@detached"
+---@field repo_slug string `root` as one folder name
+---@field branch_slug string `branch` as one folder name
+
+opts = {
+    dir = function(info)
+        return vim.fs.joinpath(info.root, ".parley", info.branch_slug)
+    end,
+}
+```
+
+To move existing threads, move the folders to where the new `dir` puts them, then call `setup` with it (or run
+`:Parley reload`). A thread file that cannot be read is reported once and left as it is.
+
+## Health
+
+`:checkhealth parley` reports whether `setup()` was called, the Neovim and git versions, the current buffer's repo,
+branch and thread folder (or why it has none) and whether the folder can be written, thread files that could not be
+read, checkouts whose branch changes could not be watched, and default keys that a buffer-local map of yours keeps
+parley from mapping in the current buffer.
+
+## Tests
+
+From the repo root (an optional argument runs only test files whose path contains it):
 
 ```
 nvim --clean --headless -l tests/run.lua
+nvim --clean --headless -l tests/run.lua screen
 ```
+
+To run the screen tests under your own Neovim config instead of a minimal one, set `PARLEY_TEST_INIT=real`:
+
+```sh
+PARLEY_TEST_INIT=real nvim --clean --headless -l tests/run.lua screen
+```
+
+For a look by eye, open a file in a git repo, put the cursor on a line with a dozen lines below it, and run
+`:luafile tests/demo.lua` from the repo root. It adds four sample threads; delete them like any other.
+
+## Not yet
+
+- Sending a thread to an AI agent and showing its answer
+- GitLab: fetching discussions and posting drafts
+- A list of every thread in the repo
