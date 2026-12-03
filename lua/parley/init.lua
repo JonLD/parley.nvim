@@ -43,8 +43,12 @@ local function autocommands()
             threads.detach(ev.buf)
         end
     end)
-    -- An unloaded buffer is tracked again when it is read and its threads are placed.
-    on({ "BufUnload", "BufDelete" }, function(ev)
+    -- An unloaded buffer has no text for its threads to be on. It is attached and tracked again when it is read.
+    on("BufUnload", function(ev)
+        threads.detach(ev.buf)
+        watch.release(ev.buf)
+    end)
+    on("BufDelete", function(ev)
         watch.release(ev.buf)
     end)
     on("BufWipeout", function(ev)

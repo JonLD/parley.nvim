@@ -191,6 +191,30 @@ return {
         end,
     },
     {
+        "a buffer unloaded by :bdelete is no longer attached",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            H.seed(p, { path = "a.lua", first = 3 })
+            local child = H.child()
+            child:lua([[require("parley").setup({ dir = ... })]], p.base)
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            local buf = child:lua([[return vim.api.nvim_get_current_buf()]])
+            H.eq(child:lua([[return require("parley.threads").is_attached(...)]], buf), true)
+            child:cmd("bdelete " .. buf)
+            H.eq(
+                child:lua(
+                    [[
+                        local T = require("parley.threads")
+                        local by, lines = T.by_line(...)
+                        return { T.is_attached(...), lines }
+                    ]],
+                    buf
+                ),
+                { false, {} }
+            )
+        end,
+    },
+    {
         "git runs once for the files of one folder, and not at all for a branch change",
         function()
             local files = {}
