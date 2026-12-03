@@ -161,6 +161,18 @@ return {
         end,
     },
     {
+        "collecting snapshots leaves files not named like one alone",
+        function()
+            local dir = H.tmpdir()
+            local a = store.put_snapshot(dir, "one\n")
+            H.write(dir .. "/snapshots/notes.txt", { "mine" })
+            H.write(dir .. "/snapshots/" .. ("a"):rep(63) .. ".txt", { "mine" })
+            store.gc_snapshots(dir, {})
+            H.eq(files(dir .. "/snapshots"), { ("a"):rep(63) .. ".txt", "notes.txt" })
+            H.eq(vim.uv.fs_stat(dir .. "/snapshots/" .. a .. ".txt"), nil)
+        end,
+    },
+    {
         "new ids have the documented shape and each sorts after the last",
         function()
             local last = store.new_id()

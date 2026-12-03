@@ -252,7 +252,8 @@ function M.get_snapshot(dir, sha)
     return read_file(snapshot_path(dir, sha))
 end
 
---- Deletes the snapshot files that no thread in `threads` names.
+--- Deletes the snapshot files that no thread in `threads` names. Only files named as parley names snapshots, a sha256
+--- in hex, are touched.
 function M.gc_snapshots(dir, threads)
     local folder = vim.fs.joinpath(dir, "snapshots")
     if vim.fn.isdirectory(folder) == 0 then
@@ -265,7 +266,7 @@ function M.gc_snapshots(dir, threads)
         end
     end
     for name, kind in vim.fs.dir(folder) do
-        if kind == "file" and vim.endswith(name, ".txt") and not keep[name] then
+        if kind == "file" and name:match("^" .. ("%x"):rep(64) .. "%.txt$") and not keep[name] then
             vim.uv.fs_unlink(vim.fs.joinpath(folder, name))
         end
     end
