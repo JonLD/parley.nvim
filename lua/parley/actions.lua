@@ -9,6 +9,8 @@ local M = {}
 local api = vim.api
 local fn = vim.fn
 
+local KINDS = { ai = true, gl = true }
+
 -- The code window the cursor is in or over, its buffer, and the thread the cursor is in, if it is in one.
 ---@return integer win, integer buf, parley.Thread|nil inside
 local function where()
@@ -65,9 +67,12 @@ local function has_text(thread)
     return false
 end
 
--- Asks a yes or no question; anything but "y" is no. `confirm()` would answer itself with its default in Neovim
--- without a UI, so the answer is read as a key.
+-- Asks a yes or no question; only yes is yes. `confirm()` answers itself with its default in Neovim without a UI,
+-- so there the answer is read as a key, and anything but "y" is no.
 local function ask(question)
+    if #api.nvim_list_uis() > 0 then
+        return fn.confirm(question, "&Yes\n&No", 2) == 1
+    end
     api.nvim_echo({ { question .. " (y/n) ", "Question" } }, false, {})
     local ok, key = pcall(fn.getcharstr)
     api.nvim_echo({ { "" } }, false, {})
@@ -83,12 +88,17 @@ end
 
 --- Starts a thread of `kind` ("ai" by default) and puts the cursor in its reply, in insert mode. The thread is about
 --- lines `first`..`last`; without them, the selection in visual mode, or the cursor line. From inside a thread, it
---- is about that thread's lines, and an empty thread of `kind` already on them is used instead of a new one.
+--- is about that thread's lines, and an empty thread of `kind` on exactly those lines, the one the cursor is in
+--- first, is used instead of a new one. Lines given in reverse are swapped; lines outside the buffer are reported.
 ---@param kind? "ai"|"gl"
 ---@param first? integer
 ---@param last? integer
 function M.new_thread(kind, first, last)
     kind = kind or "ai"
+    if not KINDS[kind] then
+        util.error(("unknown kind %q, use one of: ai, gl"):format(kind))
+        return
+    end
     local win, buf, inside = where()
     if inside then
         first, last = threads.range(buf, inside)
@@ -96,8 +106,12 @@ function M.new_thread(kind, first, last)
             return
         end
         view.leave(last)
-        for _, other in ipairs(threads.by_line(buf)[last] or {}) do
-            if other ~= inside and other.kind == kind and #other.comments == 0 then
+        -- The thread the cursor was in comes first, so an empty one is kept rather than joined by a second.
+        local candidates = { inside }
+        vim.list_extend(candidates, threads.by_line(buf)[last] or {})
+        for _, other in ipairs(candidates) do
+            local a, b = threads.range(buf, other)
+            if other.kind == kind and #other.comments == 0 and a == first and b == last then
                 return open_and_type(other)
             end
         end
@@ -112,6 +126,12 @@ function M.new_thread(kind, first, last)
         end
         first = first or fn.line(".")
         last = last or first
+        first, last = math.min(first, last), math.max(first, last)
+        local count = api.nvim_buf_line_count(buf)
+        if first < 1 or last > count then
+            util.error(("lines %d-%d are not in this buffer, which has %d"):format(first, last, count))
+            return
+        end
         api.nvim_win_set_cursor(win, { last, 0 })
     end
     open_and_type(threads.create(buf, kind, first, last))
@@ -135,6 +155,9 @@ function M.fold(how)
         targets = { inside }
         view.leave(anchor(buf, inside))
     else
+        if not attached(buf) then
+            return
+        end
         targets = threads.by_line(buf)[fn.line(".")]
         if not targets then
             return

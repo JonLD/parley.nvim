@@ -1,15 +1,12 @@
 -- The subcommands of `:Parley`.
-local M = {}
+local util = require("parley.util")
 
-local KINDS = { ai = true, gl = true }
+local M = {}
 
 ---@type table<string, fun(cmd: vim.api.keyset.create_user_command.command_args)>
 M.commands = {
     new = function(cmd)
         local kind = cmd.fargs[2]
-        if kind and not KINDS[kind] then
-            error(("parley: unknown kind %q, use ai or gl"):format(kind), 0)
-        end
         if cmd.range > 0 then
             require("parley.actions").new_thread(kind, cmd.line1, cmd.line2)
         else
@@ -61,7 +58,8 @@ function M.run(cmd)
     end
     local sub = M.commands[name]
     if not sub then
-        error(("parley: unknown subcommand %q, use one of: %s"):format(name, table.concat(names(), ", ")), 0)
+        util.error(("unknown subcommand %q, use one of: %s"):format(name, table.concat(names(), ", ")))
+        return
     end
     sub(cmd)
 end

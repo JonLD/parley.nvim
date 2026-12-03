@@ -256,8 +256,72 @@ return {
             H.eq(child:lua([[return vim.api.nvim_win_get_cursor(0)[1] ]]), 5)
             child:cmd("Parley bars")
             H.eq(child:lua([[return require("parley.config").options.bars]]), "author")
-            H.eq(child:lua([[return pcall(vim.cmd, "Parley nonsense")]]), false)
             H.eq(child:lua([[return vim.fn.getcompletion("Parley re", "cmdline")]]), { "reload", "reply", "resolve" })
+        end,
+    },
+    {
+        "a wrong subcommand or kind is reported as a notification, not an error",
+        function()
+            local child = open()
+            local got = child:lua([[
+                _G.heard = {}
+                vim.notify = function(msg, level)
+                    table.insert(_G.heard, { msg, level })
+                end
+                local ok1 = pcall(vim.cmd, "Parley nonsense")
+                local ok2 = pcall(vim.cmd, "Parley new xx")
+                return { ok1, ok2, _G.heard }
+            ]])
+            H.eq({ got[1], got[2], #got[3] }, { true, true, 2 })
+            H.has(got[3][1][1], "parley: unknown subcommand")
+            H.has(got[3][1][1], "bars, delete, new, next, prev, reload, reply, resolve")
+            H.eq(got[3][1][2], vim.log.levels.ERROR)
+            H.has(got[3][2][1], "ai, gl")
+            H.eq(got[3][2][2], vim.log.levels.ERROR)
+        end,
+    },
+    {
+        "inside a thread, an empty thread on other lines is not reused",
+        function()
+            local child, p = open({ { first = 5, last = 7, comments = TWO }, { first = 7 } })
+            child:keys("]rj<leader>inx<Esc>")
+            child:settle()
+            local all = saved(p)
+            H.eq(#all, 3)
+            H.eq({ all[3].first, all[3].last, all[3].reply }, { 5, 7, { "x" } })
+            H.eq(all[2].reply, nil)
+        end,
+    },
+    {
+        "inside an empty thread, the new-thread key stays in it",
+        function()
+            local child, p = open()
+            child:keys("jj<leader>inx<Esc><leader>iny<Esc>")
+            child:settle()
+            local all = saved(p)
+            H.eq(#all, 1)
+            H.eq(all[1].reply, { "xy" })
+        end,
+    },
+    {
+        "new_thread checks the lines it is given",
+        function()
+            local child, p = open()
+            local got = child:lua([[
+                _G.heard = {}
+                vim.notify = function(msg, level)
+                    table.insert(_G.heard, { msg, level })
+                end
+                local ok = pcall(require("parley").new_thread, "ai", 45, 50)
+                vim.cmd("stopinsert")
+                return { ok, _G.heard }
+            ]])
+            H.eq({ got[1], #got[2], got[2][1] and got[2][1][2] }, { true, 1, vim.log.levels.ERROR })
+            H.eq(#saved(p), 0)
+            child:lua([[require("parley").new_thread("ai", 7, 5)]])
+            child:settle()
+            local all = saved(p)
+            H.eq({ #all, all[1] and all[1].first, all[1] and all[1].last }, { 1, 5, 7 })
         end,
     },
     {
@@ -271,10 +335,12 @@ return {
                 end
                 vim.cmd("enew")
                 local ok = pcall(require("parley").new_thread)
-                return { ok, _G.heard, vim.fn.mode() }
+                local folded = pcall(require("parley").fold, "toggle")
+                return { ok and folded, _G.heard, vim.fn.mode() }
             ]])
             H.eq(got[1], true)
-            H.eq(#got[2], 1)
+            H.eq(#got[2], 2)
+            H.eq(got[2][2][2], vim.log.levels.WARN)
             H.has(got[2][1][1], "parley: ")
             H.eq(got[2][1][2], vim.log.levels.WARN)
             H.eq(got[3], "n")
