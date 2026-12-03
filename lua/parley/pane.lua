@@ -4,7 +4,7 @@ local M = {}
 
 local is_windows = vim.fn.has("win32") == 1
 
--- buf -> { name = buffer name when answered, info = answer or false }
+-- buf -> { name = buffer name when answered, info = answer or false, key = what diffview said of it, if anything }
 local cache = {}
 
 local function real(path)
@@ -26,43 +26,58 @@ local function fold(s)
     return is_windows and s:lower() or s
 end
 
+-- Diffview's panes of a two-way diff: "a" on the left holds the old side, "b" on the right the new one.
 local SIDES = { a = "old", b = "new" }
 
 ---@class parley.DiffviewFile
 ---@field buf integer
----@field symbol string "a" for the left pane, "b" for the right one
+---@field side "old"|"new"
 ---@field path string relative to `toplevel`
 ---@field toplevel string
+
+-- Whether a layout with panes `symbols` shows a two-way diff, in both panes or in "b" alone. A merge layout's panes
+-- (ours, the result, theirs, the base) are not sides of one diff.
+local function two_way(symbols)
+    if type(symbols) ~= "table" or #symbols == 0 then
+        return false
+    end
+    for _, symbol in ipairs(symbols) do
+        if not SIDES[symbol] then
+            return false
+        end
+    end
+    return true
+end
 
 ---@return parley.DiffviewFile|nil
 local function diffview_entry(file)
     local ok, entry = pcall(function()
-        return { buf = file.bufnr, symbol = file.symbol, path = file.path, toplevel = file.adapter.ctx.toplevel }
+        return {
+            buf = file.bufnr,
+            side = SIDES[file.symbol],
+            path = file.path,
+            toplevel = file.adapter.ctx.toplevel,
+        }
     end)
-    if
-        ok
-        and type(entry.buf) == "number"
-        and type(entry.symbol) == "string"
-        and type(entry.path) == "string"
-        and type(entry.toplevel) == "string"
-    then
-        return entry
+    if ok and type(entry.buf) == "number" and entry.side and type(entry.path) == "string" then
+        return type(entry.toplevel) == "string" and entry or nil
     end
     return nil
 end
 
--- The files of the current entry of every diffview view, when diffview is loaded. It is never loaded from here, and
--- a view or file whose internals differ from what is read here is left out.
+-- The files of the current entry of every two-way diffview view, when diffview is loaded. It is never loaded from
+-- here, and a view or file whose internals differ from what is read here is left out.
 ---@return parley.DiffviewFile[]
 local function diffview_files()
     local lib = package.loaded["diffview.lib"]
     local out = {}
-    if not lib or type(lib.views) ~= "table" then
+    if type(lib) ~= "table" or type(lib.views) ~= "table" then
         return out
     end
     for _, view in ipairs(lib.views) do
         local ok, files = pcall(function()
-            return view.cur_entry and view.cur_entry.layout:files() or {}
+            local layout = view.cur_entry and view.cur_entry.layout
+            return layout and two_way(layout.symbols) and layout:files() or {}
         end)
         for _, file in ipairs(ok and type(files) == "table" and files or {}) do
             local entry = diffview_entry(file)
@@ -74,26 +89,37 @@ local function diffview_files()
     return out
 end
 
--- A buffer diffview made for a revision: the side is the pane diffview put it in.
-local function resolve_diffview(buf)
+---@return parley.DiffviewFile|nil
+local function diffview_file(buf)
     for _, file in ipairs(diffview_files()) do
         if file.buf == buf then
-            local side = SIDES[file.symbol]
-            local info = side and store.locate(file.toplevel)
-            if not info then
-                return nil
-            end
-            info.path = vim.fs.normalize(file.path)
-            info.side = side
-            return info
+            return file
         end
     end
     return nil
 end
 
+-- What diffview says of a buffer that is not a file buffer, as one string: "" when it does not show it.
+local function diffview_key(file)
+    return file and table.concat({ file.side, file.path, file.toplevel }, "\n") or ""
+end
+
+-- A buffer diffview made for a revision: the side is the pane diffview put it in.
+local function resolve_diffview(file)
+    local info = file and store.locate(file.toplevel)
+    if not info then
+        return nil
+    end
+    info.path = vim.fs.normalize(file.path)
+    info.side = file.side
+    return info
+end
+
+---@return parley.Pane|nil info, string|nil key what diffview said of a buffer that is not a file buffer
 local function resolve(buf)
     if vim.bo[buf].buftype ~= "" then
-        return resolve_diffview(buf)
+        local file = diffview_file(buf)
+        return resolve_diffview(file), diffview_key(file)
     end
     local name = vim.api.nvim_buf_get_name(buf)
     if name == "" then
@@ -132,10 +158,27 @@ function M.of(buf)
     local name = vim.api.nvim_buf_get_name(buf)
     local hit = cache[buf]
     if not hit or hit.name ~= name then
-        hit = { name = name, info = resolve(buf) or false }
+        local info, key = resolve(buf)
+        hit = { name = name, info = info or false, key = key }
         cache[buf] = hit
     end
     return hit.info or nil
+end
+
+--- Answers again for `buf` when it is not a file buffer and diffview says something else of it than when it was last
+--- answered: that it shows it, or in another pane, path or checkout. A file buffer's answer never depends on diffview.
+---@return boolean changed
+function M.recheck(buf)
+    if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype == "" then
+        return false
+    end
+    local hit = cache[buf]
+    if hit and hit.name == vim.api.nvim_buf_get_name(buf) and hit.key == diffview_key(diffview_file(buf)) then
+        return false
+    end
+    cache[buf] = nil
+    M.of(buf)
+    return true
 end
 
 function M.forget(buf)

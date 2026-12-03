@@ -39,22 +39,19 @@ local function autocommands()
         watch.stop_all()
         threads.flush()
     end)
-    -- Diffview fills its revision panes after their buffers enter windows, so they are attached again once it has.
-    -- A file buffer's answer does not depend on diffview, and an attached one keeps where its edits moved threads.
+    -- Diffview reuses a revision's buffer, so the next entry can show it in the other pane, where BufWinEnter finds it
+    -- attached already. A buffer is attached again only when what diffview says of it changed.
     api.nvim_create_autocmd("User", {
         group = group,
         desc = DESC,
-        pattern = { "DiffviewDiffBufWinEnter", "DiffviewViewPostLayout" },
+        pattern = "DiffviewDiffBufWinEnter",
         callback = function()
             for _, buf in ipairs(pane.diffview_bufs()) do
-                if vim.bo[buf].buftype ~= "" or not threads.is_attached(buf) then
-                    pane.forget(buf)
-                    if not threads.attach(buf) then
-                        threads.detach(buf)
-                    end
+                if pane.recheck(buf) and not threads.attach(buf) and threads.is_attached(buf) then
+                    threads.detach(buf)
+                    require("parley.view").refresh(true)
                 end
             end
-            require("parley.view").refresh(true)
         end,
     })
 end

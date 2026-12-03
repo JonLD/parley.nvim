@@ -191,6 +191,42 @@ local tests = {
         end,
     },
     {
+        "staging an edit from the index pane saves nothing of its threads",
+        function()
+            local p = project()
+            local index = numbered(40)
+            index[20] = "line 20 in the second commit"
+            local seeded = H.seed(p, { path = "a.lua", side = "old", first = 28, comments = TWO, text = index })
+            local child = open(p)
+            local buf = panes(child).old
+            H.eq(
+                child:lua([[return { vim.bo[...].buftype, #require("parley.threads").for_buf(...) }]], buf),
+                { "acwrite", 1 }
+            )
+            focus(child, buf)
+            child:lua(
+                [[
+                    vim.g.writes = 0
+                    vim.api.nvim_create_autocmd("BufWritePost", {
+                        buffer = ...,
+                        callback = function()
+                            vim.g.writes = vim.g.writes + 1
+                        end,
+                    })
+                ]],
+                buf
+            )
+            child:keys("ggOnew top<Esc>")
+            child:cmd("write")
+            child:settle(500)
+            H.eq(H.git(p.root, "show", ":a.lua"):match("^[^\n]*"), "new top")
+            H.ok(child:lua([[return vim.g.writes]]) > 0, "no BufWritePost for the index pane")
+            child:lua([[require("parley.threads").flush()]])
+            local t = saved(p)[1]
+            H.eq({ t.first, t.last, t.outdated, t.base.snapshot }, { 28, 28, false, seeded.base.snapshot })
+        end,
+    },
+    {
         "the file's own window never shows what a commit pane's text made of its thread",
         function()
             local p = project()
@@ -218,6 +254,69 @@ local tests = {
         end,
     },
     {
+        "a revision that moves to the other pane in the next entry shows that side's threads",
+        function()
+            local p = project()
+            H.seed(p, { path = "a.lua", first = 16, comments = TWO })
+            local child = start(p, { lines = 50 })
+            diffview(child, "DiffviewFileHistory a.lua")
+            -- The latest commit first: the commit before it is on the left.
+            local before = panes(child).old
+            H.ok(before)
+            child:lua([[require("diffview.actions").select_next_entry()]])
+            child:settle(1500)
+            -- The first commit: the same revision is on the right.
+            local got = panes(child)
+            H.eq(got.new, before)
+            H.eq(child:lua([[return #require("parley.threads").for_buf(...)]], got.new), 1)
+            H.eq(count(child, "╭─ AI you and Claude"), 1)
+        end,
+    },
+    {
+        "a merge's panes are not sides, but the file being merged is the new side",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local function commit(branch, line)
+                H.git(p.root, "switch", "-q", branch)
+                local lines = numbered(40)
+                lines[20] = line
+                H.write(p.root .. "/a.lua", lines)
+                H.git(p.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", line)
+            end
+            H.git(p.root, "branch", "theirs")
+            commit("theirs", "theirs")
+            commit("main", "ours")
+            local merge = vim.system({ "git", "-C", p.root, "merge", "-q", "theirs" }, { text = true }):wait()
+            H.ok(merge.code ~= 0, "the merge should stop on a conflict")
+            local child = open(p)
+            -- A merge layout takes longer to fill than a two-way one.
+            vim.wait(5000, function()
+                return child:lua([[
+                    local n = 0
+                    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+                        n = n + (vim.wo[win].diff and 1 or 0)
+                    end
+                    return n
+                ]]) == 3
+            end, 100)
+            local got = child:lua([[
+                local out = { sides = {}, none = 0 }
+                for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+                    if vim.wo[win].diff then
+                        local pane = require("parley.pane").of(vim.api.nvim_win_get_buf(win))
+                        if pane then
+                            table.insert(out.sides, pane.side)
+                        else
+                            out.none = out.none + 1
+                        end
+                    end
+                end
+                return out
+            ]])
+            H.eq(got, { sides = { "new" }, none = 2 })
+        end,
+    },
+    {
         "closing diffview leaves the file's threads in place",
         function()
             local p = project()
@@ -237,4 +336,19 @@ if not have then
         t[1], t[2] = t[1] .. " (skipped: no diffview)", function() end
     end
 end
+table.insert(tests, {
+    "something else loaded as diffview.lib gives no pane",
+    function()
+        local child = H.child()
+        child:lua([[require("parley").setup({ dir = ... })]], H.tmpdir())
+        H.eq(
+            child:lua([[
+                package.loaded["diffview.lib"] = true
+                local buf = vim.api.nvim_create_buf(false, true)
+                return { pcall(require("parley.pane").of, buf) }
+            ]]),
+            { true }
+        )
+    end,
+})
 return tests
