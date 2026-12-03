@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "nvim -l \"${CLAUDE_PLUGIN_ROOT}/skills/parley/parley.lua\" stop",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

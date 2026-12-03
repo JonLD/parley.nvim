@@ -1,0 +1,11 @@
+{
+  "name": "parley",
+  "owner": { "name": "Jon Lloyd Davies" },
+  "plugins": [
+    {
+      "name": "parley",
+      "source": "./claude",
+      "description": "Answer parley.nvim review threads, and review code into them, from Claude Code; a Stop hook tells Neovim when Claude's turn ends."
+    }
+  ]
+}

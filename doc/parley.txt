@@ -10,11 +10,12 @@ CONTENTS                                                     *parley-contents*
   5. Commands ....................................... |parley-commands|
   6. Lua API ............................................. |parley-api|
   7. Keys ............................................... |parley-keys|
-  8. Highlights ................................... |parley-highlights|
-  9. Thread files ................................... |parley-files|
- 10. Health ........................................... |parley-health|
- 11. Tests ............................................. |parley-tests|
- 12. Not yet ......................................... |parley-not-yet|
+  8. Claude ........................................... |parley-claude|
+  9. Highlights ................................... |parley-highlights|
+ 10. Thread files ...................................... |parley-files|
+ 11. Health ........................................... |parley-health|
+ 12. Tests ............................................. |parley-tests|
+ 13. Not yet ......................................... |parley-not-yet|
 
 ==============================================================================
 1. Introduction                                                       *parley*
@@ -35,6 +36,8 @@ the thread and saved as you type.
 - Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on PATH
 - diffview.nvim is optional; with it, threads show in its two-way diffs
+- For Claude (optional): Claude Code, with `nvim` on its PATH, and
+  claudecode.nvim or an `agent.send` of your own (|parley-claude|)
 
 ==============================================================================
 3. Installation                                          *parley-installation*
@@ -65,6 +68,10 @@ parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec:
           desc = "Resolve thread (Parley)" },
         { "<leader>ix", function() require("parley").delete() end,
           desc = "Delete thread (Parley)" },
+        { "<leader>is", function() require("parley").send() end,
+          desc = "Send thread to Claude (Parley)" },
+        { "<leader>iS", function() require("parley").send_all() end,
+          desc = "Send waiting threads to Claude (Parley)" },
         { "]r", function() require("parley").jump(1) end,
           desc = "Next thread (Parley)" },
         { "[r", function() require("parley").jump(-1) end,
@@ -135,6 +142,15 @@ merged over its default. The defaults:
                         Delete the thread under the cursor, asking first when
                         it has any text.
 
+:Parley send                                                    *:Parley-send*
+                        Send the AI thread under the cursor to Claude, its
+                        reply as a comment, waiting or not. See
+                        |parley-claude|.
+
+:Parley send all                                            *:Parley-send-all*
+                        Send every AI thread of the current buffer's thread
+                        folder that waits for Claude, its file open or not.
+
 :Parley next                                                    *:Parley-next*
 :Parley prev                                                    *:Parley-prev*
                         Go to the next or previous thread, round at the ends.
@@ -165,6 +181,10 @@ require("parley").resolve()                                 *parley.resolve()*
 require("parley").delete()                                   *parley.delete()*
     As the commands of the same name.
 
+require("parley").send()                                       *parley.send()*
+require("parley").send_all()                               *parley.send_all()*
+    As `:Parley send` and `:Parley send all`.
+
 require("parley").jump({direction})                            *parley.jump()*
     1 for the next thread, -1 for the previous one.
 
@@ -194,7 +214,75 @@ to leave it unmapped. Where there is no thread, the fold keys do what they
 always do.
 
 ==============================================================================
-8. Highlights                                              *parley-highlights*
+8. Claude                                                      *parley-claude*
+
+parley's side of Claude is a Claude Code plugin in this repo: the `parley`
+skill, which tells Claude how to read and write threads, and a `Stop` hook. To
+install it, in Claude Code: >
+    /plugin marketplace add <path to parley.nvim>
+    /plugin install parley@parley
+<
+The plugin runs from that folder as it is, so it always matches the checkout's
+parley.
+
+Start Claude in Neovim with claudecode.nvim (`:ClaudeCode`), then send it
+threads with |:Parley-send| or |:Parley-send-all|. A thread waits for Claude
+when it is an AI thread, not resolved, with an unsent reply or your comment
+last. Each thread's unsent reply becomes a sent comment, and parley types >
+    Answer parley threads <id> <id> ..., using the parley skill.
+<
+into the Claude terminal and submits it. Without claudecode.nvim, set
+`agent.send` to a function that hands the prompt to your agent.
+
+Claude writes its answers into the thread files, and parley takes them into
+the threads on screen. If Claude changes an unsent reply you are typing in,
+your text is kept and you are told. A thread's title line carries marks:
+
+    Mark               Means ~
+    with Claude        sent, and not answered yet; cleared when Claude
+                       answers it, its turn ends, or its terminal closes
+    unread             Claude wrote in it since the cursor was last in it;
+                       cleared when the cursor goes into it
+    changed by Claude  a GitLab thread whose unsent text Claude changed since
+                       the cursor was last in it; cleared the same way
+
+The marks live in memory only: a restart or `:Parley reload` clears them.
+
+When Claude's turn ends, the `Stop` hook runs >
+    nvim -l <plugin>/skills/parley/parley.lua stop
+<
+which clears "with Claude" in the Neovim that `$NVIM` names, the one whose
+terminal Claude runs in. Outside Neovim it does nothing.
+
+                                                                  *parley-cli*
+The skill drives parley's command-line tool, which you can run yourself from
+inside a repo, as below. Any command also takes `--dir <base folder>`. >
+    nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command>
+<
+    list [--all|--waiting]
+                       Print the unresolved threads ("--all": every thread;
+                       "--waiting": AI threads whose last comment is
+                       yours), each with its thread file.
+    show <id>          Print a thread: where it is now, its code lines, its
+                       comments and its unsent reply.
+    reply <id>         Add Claude's comment, read from standard input, to an
+                       AI thread.
+    new <path> <first> [<last>] [--title <t>] [--severity <s>]
+                       Start an AI thread on those lines with Claude's
+                       comment from standard input, and print its id.
+    draft <id>         Replace a GitLab thread's unsent text with standard
+                       input.
+    stop               Clear "with Claude" in the Neovim that `$NVIM` names
+                       (the `Stop` hook).
+
+The tool cannot resolve, delete or post. It finds the thread folder as `dir`
+does: the default, or the base folder given by `--dir` or `$PARLEY_DIR`. A
+`dir` function cannot reach the tool, so with one Claude cannot find the
+threads. Claude Code may ask before running `nvim -l`; allow it, or add a
+permission rule for it.
+
+==============================================================================
+9. Highlights                                              *parley-highlights*
 
 Every group is defined with `default = true`, so a colourscheme or your config
 can set it first. The colours are worked out from other groups, again after
@@ -226,7 +314,7 @@ every colourscheme change.
                           ParleyLabel{Who}, on ParleyShade{Shade}
 
 ==============================================================================
-9. Thread files                                                 *parley-files*
+10. Thread files                                                *parley-files*
 
 Each thread is one Markdown file, `<id>.md`, in its branch's thread folder,
 with `snapshots/` beside it holding the text each thread's line numbers refer
@@ -254,18 +342,19 @@ cannot be read is reported once, and again on each `:Parley reload`, and left
 as it is.
 
 ==============================================================================
-10. Health                                                     *parley-health*
+11. Health                                                     *parley-health*
 
 `:checkhealth parley` reports whether `setup()` was called, the Neovim and git
 versions, the current buffer's repo, branch and thread folder (or why it has
 none) and whether the folder can be written (tried by making and removing a
 temporary probe file), thread files that could not be read, the thread folders
 watched for changes made outside Neovim, checkouts and thread folders that
-could not be watched, and default keys that a buffer-local map of yours keeps
-parley from mapping in the current buffer.
+could not be watched, default keys that a buffer-local map of yours keeps
+parley from mapping in the current buffer, and how threads reach Claude
+(claudecode.nvim's terminal, if one is running, or your `agent.send`).
 
 ==============================================================================
-11. Tests                                                       *parley-tests*
+12. Tests                                                       *parley-tests*
 
 From the repo root (an optional argument runs only test files whose path
 contains it): >
@@ -289,9 +378,8 @@ cursor on a line with a dozen lines below it, and run >vim
 threads; delete them like any other.
 
 ==============================================================================
-12. Not yet                                                   *parley-not-yet*
+13. Not yet                                                   *parley-not-yet*
 
-- Sending a thread to an AI agent and showing its answer
 - GitLab: fetching discussions and posting drafts
 - A list of every thread in the repo
 

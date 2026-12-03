@@ -13,6 +13,8 @@ branch, and follow their lines as the code changes.
 - Threads follow their lines through edits, file rewrites and branch switches, and say "lines removed" when their
   lines are gone.
 - Each branch has its own threads; linked worktrees share their main checkout's.
+- Claude answers AI threads: send one or every waiting one to Claude Code, and its answer arrives in the thread
+  while you work. Claude can also review code into new threads.
 - Works in diffs, including [diffview.nvim](https://github.com/sindrets/diffview.nvim) panes, when diffview is
   installed (it is optional).
 - `:checkhealth parley`.
@@ -21,6 +23,8 @@ branch, and follow their lines as the code changes.
 
 - Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on `PATH`
+- For Claude (optional): [Claude Code](https://docs.anthropic.com/en/docs/claude-code), with `nvim` on its `PATH`,
+  and [claudecode.nvim](https://github.com/coder/claudecode.nvim), or an `agent.send` of your own
 
 ## Installation
 
@@ -59,6 +63,8 @@ keys = {
     { "<leader>ir", function() require("parley").reply() end, desc = "Reply to thread (Parley)" },
     { "<leader>id", function() require("parley").resolve() end, desc = "Resolve thread (Parley)" },
     { "<leader>ix", function() require("parley").delete() end, desc = "Delete thread (Parley)" },
+    { "<leader>is", function() require("parley").send() end, desc = "Send thread to Claude (Parley)" },
+    { "<leader>iS", function() require("parley").send_all() end, desc = "Send waiting threads to Claude (Parley)" },
     { "]r", function() require("parley").jump(1) end, desc = "Next thread (Parley)" },
     { "[r", function() require("parley").jump(-1) end, desc = "Previous thread (Parley)" },
 },
@@ -118,6 +124,8 @@ parley.nvim comes with the following defaults:
 | `:Parley reply` | Open the thread under the cursor and type in its reply |
 | `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one |
 | `:Parley delete` | Delete the thread under the cursor, asking first when it has any text |
+| `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
+| `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
 | `:Parley reload` | Read every thread file again, and ask git again which checkout each buffer is in |
 | `:Parley bars` | Colour the bars beside comments by kind or by author, whichever they are not now |
@@ -134,6 +142,8 @@ parley.new_thread(kind, first, last)
 parley.reply()
 parley.resolve()
 parley.delete()
+parley.send() -- the thread under the cursor, to Claude
+parley.send_all() -- every thread of this buffer's thread folder that waits for Claude
 parley.jump(1) -- the next thread; -1 for the previous one
 parley.fold("toggle") -- "toggle", "open" or "close"
 ```
@@ -157,6 +167,57 @@ Away from a thread, `j` and `k` move by screen line, as `gj` and `gk` do, or by 
 buffers parley's maps take the place of a global map of the same key. A buffer-local map of your own on the same key is
 kept, and parley does not map that key in that buffer (`:checkhealth parley` lists them). Set a key to `false` to leave
 it unmapped. Where there is no thread, the fold keys do what they always do.
+
+### Claude
+
+parley's side of Claude is a Claude Code plugin in this repo: the `parley` skill, which tells Claude how to read and
+write threads, and a `Stop` hook. To install it, in Claude Code:
+
+```
+/plugin marketplace add <path to parley.nvim>
+/plugin install parley@parley
+```
+
+The plugin runs from that folder as it is, so it always matches the checkout's parley.
+
+Start Claude in Neovim with claudecode.nvim (`:ClaudeCode`), then send it threads. `:Parley send` sends the AI thread
+under the cursor, waiting or not; `:Parley send all` sends every AI thread of the current buffer's thread folder that
+waits for Claude: not resolved, and with an unsent reply or your comment last. Each thread's unsent reply becomes a
+sent comment, and parley types `Answer parley threads <id> <id> ..., using the parley skill.` into the Claude
+terminal and submits it. Without claudecode.nvim, set `agent.send` to a function that hands the prompt to your agent.
+
+Claude writes its answers into the thread files, and parley takes them into the threads on screen. If Claude changes
+an unsent reply you are typing in, your text is kept and you are told. A thread's title line carries marks:
+
+| Mark | Means | Cleared when |
+| --- | --- | --- |
+| `with Claude` | Sent, and not answered yet | Claude answers it, its turn ends, or its terminal closes |
+| `unread` | Claude wrote in it since the cursor was last in it | The cursor goes into it |
+| `changed by Claude` | A GitLab thread whose unsent text Claude changed since the cursor was last in it | The cursor goes into it |
+
+The marks live in memory only: a restart or `:Parley reload` clears them.
+
+When Claude's turn ends, the `Stop` hook runs `nvim -l <plugin>/skills/parley/parley.lua stop`, which clears
+`with Claude` in the Neovim that `$NVIM` names, the one whose terminal Claude runs in. Outside Neovim it does nothing.
+
+The skill drives parley's command-line tool, which you can run yourself from inside a repo:
+
+```
+nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command> [--dir <base folder>]
+```
+
+| Command | What it does |
+| --- | --- |
+| `list [--all\|--waiting]` | Print the unresolved threads (`--all`: every thread; `--waiting`: AI threads whose last comment is yours), each with its thread file |
+| `show <id>` | Print a thread: where it is now, its code lines, its comments and its unsent reply |
+| `reply <id>` | Add Claude's comment, read from standard input, to an AI thread |
+| `new <path> <first> [<last>] [--title <t>] [--severity <s>]` | Start an AI thread on those lines with Claude's comment from standard input, and print its id |
+| `draft <id>` | Replace a GitLab thread's unsent text with standard input |
+| `stop` | Clear `with Claude` in the Neovim that `$NVIM` names (the `Stop` hook) |
+
+The tool cannot resolve, delete or post. It finds the thread folder as `dir` does: the default, or the base folder
+given by `--dir` or `$PARLEY_DIR`. A `dir` function cannot reach the tool, so with one Claude cannot find the
+threads. Claude Code may ask before running `nvim -l`; allow it, or add a permission rule for it.
 
 ## Highlights
 
@@ -221,7 +282,8 @@ as it is.
 branch and thread folder (or why it has none) and whether the folder can be written (tried by making and removing a
 temporary probe file), thread files that could not be
 read, the thread folders watched for changes made outside Neovim, checkouts and thread folders that could not be
-watched, and default keys that a buffer-local map of yours keeps parley from mapping in the current buffer.
+watched, default keys that a buffer-local map of yours keeps parley from mapping in the current buffer, and how
+threads reach Claude (claudecode.nvim's terminal, if one is running, or your `agent.send`).
 
 ## Tests
 
@@ -250,6 +312,5 @@ adds four sample threads; delete them like any other.
 
 ## Not yet
 
-- Sending a thread to an AI agent and showing its answer
 - GitLab: fetching discussions and posting drafts
 - A list of every thread in the repo

@@ -1,0 +1,73 @@
+---
+name: parley
+description: Parley review threads in Neovim (parley.nvim). Use when asked to answer parley threads, or to review code into parley threads.
+---
+
+# parley
+
+parley.nvim keeps review threads on lines of code, one file per thread. The user writes in them in Neovim, as
+`You`; you read and write them with parley's tool, `parley.lua` in this skill's base directory, run by Neovim:
+
+```sh
+nvim -l <base directory>/parley.lua list
+```
+
+Run it from inside the repository the threads are about: it finds their folder from the working directory. Every
+command that takes text reads it from standard input; pass it with a quoted heredoc, so the shell leaves `$` and
+backticks alone:
+
+```sh
+nvim -l <base directory>/parley.lua reply 20261203T101500Z-3f9c <<'EOF'
+Your answer, in Markdown.
+EOF
+```
+
+A failure is one `parley: ` line on stderr and exit code 1. If the tool finds no threads where the user says there
+are some, theirs live under another base folder: ask for it and pass `--dir <folder>`.
+
+## Commands
+
+- `list` prints the unresolved threads, `list --waiting` the AI threads whose last comment is the user's,
+  `list --all` every thread. Each thread is two lines,
+  `<id> <kind> <path>:<lines>  <flags>  <title or first words>` and then `  file: <thread file>`. `kind` is `ai`
+  (a thread between the user and you) or `gl` (a GitLab thread).
+- `show <id>` prints one thread: where it is now, its code lines, its comments, and any unsent draft.
+- `reply <id>` adds your comment to an AI thread.
+- `draft <id>` replaces the whole unsent text of a GitLab thread.
+- `new <path> <first> [<last>] [--title <t>] [--severity <s>]` starts an AI thread on those lines of a file, with
+  your comment as its first, and prints its id.
+
+The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `resolved`, `lines removed`,
+`position unsure` and `file missing`. The thread files are Markdown at the paths the tool prints; read them
+directly when that is quicker. Write to them only through the tool.
+
+## Answering threads
+
+You are given thread ids, or asked to answer what is waiting (`list --waiting`). For each thread:
+
+1. Read it with `show`, then read the code it is about, enough of the file to answer from the code as it is.
+2. If the thread asks for a change, make it in the code.
+3. Answer with `reply`: the answer, and what you changed, file by file.
+4. When you are unsure what the user means, or a change needs their call, ask in the thread with `reply` and
+   leave the code as it is.
+
+"My draft" in an AI thread means the GitLab thread on the same lines, whose unsent text is the user's draft
+comment. Find it with `list` (kind `gl`, same path and lines), change it with `draft` when asked, and say in your
+`reply` what you changed.
+
+You are done when each id you were given has your reply. Resolving, deleting and posting to GitLab are the
+user's; the tool has no way to do them.
+
+## Reviewing code into threads
+
+Each finding becomes its own thread on the lines it is about:
+
+```sh
+nvim -l <base directory>/parley.lua new src/store.lua 120 134 --title "Reads the file twice" --severity minor <<'EOF'
+What is wrong, why it matters, and what you suggest.
+EOF
+```
+
+Give every finding a short `--title` and a `--severity` (one word, such as `major`, `minor` or `nit`). A path is
+relative to the working directory, and the lines are the file's lines as it is now. Report the ids `new` printed
+when you are done.

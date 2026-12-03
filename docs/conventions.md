@@ -104,6 +104,18 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
 - **One-time subscriptions.** No folke plugin guards a subscription. A parley module that adds itself to another's
   listener list in its `setup` guards that with a module-local `did_subscribe`, so a second `setup` does not add
   it twice (section 8).
+- **The merge.** No folke plugin merges a file changed outside Neovim into state it holds. `lua/parley/merge.lua`
+  is a module of pure functions, as `carry` and `format` are: comments merge as a union, every other field takes
+  the side that changed it, and Neovim's side wins when both did.
+- **The command-line tool.** No folke plugin ships one. `lua/parley/cli.lua` is a module of commands
+  (`M.commands`, a name to function table, as lazydev's `cmd.lua` has for `:LazyDev`), writing through `Store.save`
+  as Neovim does. Its entry script, `claude/skills/parley/parley.lua`, sets up `package.path` and the runtimepath
+  before requiring it, as folke's `tests/minit.lua` does for `nvim -l`; it prints `parley: <message>` on stderr and
+  exits 1 where Neovim would notify.
+- **The Claude Code plugin.** sidekick drives agents through terminals and has no hooks or skills. `claude/` is a
+  Claude Code plugin (`.claude-plugin/plugin.json`, the `parley` skill, a `Stop` hook running the tool's `stop`),
+  and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace, so it is installed from
+  the checkout in place.
 
 ## 1. Repository layout
 
@@ -145,9 +157,12 @@ they do not need; persistence.nvim is two files and is still a complete folke pl
 
 parley: `init.lua` (`setup`, forwarding to `actions.lua`), `config.lua`, `util.lua`, `health.lua`, `attach.lua`
 (the autocommands that attach code buffers to their threads), one module per store or service (`threads`, `pane`,
-`store`, `watch`, `carry`, `format`), `keys.lua`, `command.lua` (`:Parley`), and `view/` for drawing:
-`view/init.lua` (the autocommands that keep threads drawn), `view/code_win.lua` and `view/thread_buf.lua` (the
-classes of section 15), `view/layout.lua`, `view/render.lua`, `view/highlights.lua` and `view/workarounds.lua`.
+`store`, `watch`, `carry`, `format`, `merge`, `agent`), `cli.lua` (the command-line tool's commands), `keys.lua`,
+`command.lua` (`:Parley`), and `view/` for drawing: `view/init.lua` (the autocommands that keep threads drawn),
+`view/code_win.lua` and `view/thread_buf.lua` (the classes of section 15), `view/layout.lua`, `view/render.lua`,
+`view/highlights.lua` and `view/workarounds.lua`. Outside `lua/`, `claude/` is the Claude Code plugin (its
+`.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's entry script,
+`skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 
 No folke plugin has a `.luarc.json`. flash, ts-comments and todo-comments carry a `.neoconf.json` (an older
 mechanism); the newer approach is that lazydev.nvim supplies the workspace libraries *(inference from the absence
@@ -971,8 +986,10 @@ parley:
   to the module; the registry is keyed by `dir .. "/" .. id` and by buffer. The module's interface (`ensure`,
   `thread_of`, `sync`, `wipe`, ...) works on threads and buffers, and its autocommand handlers call the object's
   methods.
-- `threads`, `pane`, `store`, `watch`, `carry` and `format` are modules, each one store or service for the whole
-  of Neovim.
+- `threads`, `pane`, `store`, `watch`, `carry`, `format`, `merge` and `agent` are modules, each one store or
+  service for the whole of Neovim. `agent` keeps its state in module locals (the Claude terminal last sent to), as
+  sidekick's `status.lua` does. `cli` is a module of the tool's commands, run by `claude/skills/parley/parley.lua`
+  outside the editor; `claude/` holds no Lua module.
 
 Who may change what:
 
