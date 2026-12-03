@@ -70,7 +70,8 @@ the pattern a structural choice follows, or say that folke has none.
   `lua/trouble/sources/init.lua`.
 - **State read by a view:** flash `lua/flash/state.lua`, `lua/flash/highlight.lua`.
 - **A single store or service as a module:** sidekick `lua/sidekick/nes/init.lua`, `lua/sidekick/cli/watch.lua`
-  (state on `M`); snacks `lua/snacks/scroll.lua` (state in module locals, `local states`) (section 15).
+  (state on `M`); sidekick `lua/sidekick/status.lua` (state in module locals, `local status`, `local cli_sessions`)
+  (section 15).
 - **Enable and disable, a group per feature:** snacks `lua/snacks/indent.lua`, `lua/snacks/words.lua` (section 8).
 - **Lazy self-setup guarded by `did_setup`:** trouble `lua/trouble/view/treesitter.lua` (section 8).
 - **Workarounds for Neovim gaps:** flash `lua/flash/hacks.lua`, noice `lua/noice/util/hacks.lua`.
@@ -79,6 +80,15 @@ the pattern a structural choice follows, or say that folke has none.
 - **Highlights:** which-key `lua/which-key/colors.lua` (section 7).
 - **`:checkhealth`:** which-key `lua/which-key/health.lua` (section 13).
 - **The smallest complete plugin:** persistence `lua/persistence/init.lua`, `lua/persistence/config.lua`.
+- **Driving a CLI tool:** sidekick `lua/sidekick/cli/tool.lua` (a tool's config, `M.get(name)`),
+  `lua/sidekick/cli/session/init.lua` (sessions, with `session/tmux.lua` and `session/zellij.lua` as backends
+  registered by name), `lua/sidekick/cli/state.lua` (each tool with its session and terminal, found by a filter)
+  and `lua/sidekick/cli/terminal.lua` (the terminal a tool runs in).
+- **Context sent to a CLI tool:** sidekick `lua/sidekick/cli/context/` (`selection.lua`, `location.lua`,
+  `diagnostics.lua`, gathered by `context/init.lua`).
+- **Processes:** sidekick `lua/sidekick/cli/procs.lua` (a process's parent, children, folder and environment), and
+  `Util.exec` in `lua/sidekick/util.lua`, which runs a command with `vim.system` and reports a failure.
+- **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
 
@@ -90,6 +100,9 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   parley debounces each thread's save and each checkout's watch separately, with timers it makes itself.
 - **What the workarounds do.** The module is folke's pattern; floats laid over reserved virtual lines are
   parley's own.
+- **One-time subscriptions.** No folke plugin guards a subscription. A parley module that adds itself to another's
+  listener list in its `setup` guards that with a module-local `did_subscribe`, so a second `setup` does not add
+  it twice (section 8).
 
 ## 1. Repository layout
 
@@ -227,8 +240,9 @@ and vimdoc tests extract it with `\nlocal defaults = ({.-\n})\n` (flash's `docs.
 
 No folke plugin uses `vim.validate` on options. Two check them by hand after merging:
 
-- sidekick's `Config.validate(key, allowed)` checks one option against a type or a list of values, reports with
-  `Util.error`, and is called once per option at the end of `setup`. `lua/sidekick/config.lua`:
+- sidekick's `Config.validate(key, allowed)` checks one option against a type or a list of values and reports a
+  wrong one with `Util.error`, leaving the value as it is. `setup` calls it for four options, at the end of the
+  part it schedules. `lua/sidekick/config.lua`:
 
   ```lua
   if type(t) == "table" then
@@ -272,7 +286,7 @@ and returns, without `error(msg)`, so the user sees no traceback.
 
 Deferring work to after startup: todo-comments, which-key and noice check `vim.v.vim_did_enter` and run the heavy
 part on `VimEnter` (or `vim.schedule`) if startup is not finished. lazydev schedules its buffer setup with
-`vim.schedule`, and sidekick schedules all of its `setup` after the merge.
+`vim.schedule`, and sidekick schedules most of its `setup` after the merge, creating only `:Sidekick` at once.
 
 Checklist:
 - [ ] Defaults private, one table literal, `---@class <name>.Config`, every option commented.
@@ -341,6 +355,9 @@ function M.treesitter(opts)
   return require("flash.plugins.treesitter").jump(opts)
 end
 ```
+
+parley: `view/code_win.lua` requires `view/workarounds.lua` at the top, so `workarounds.lua` requires
+`parley.view.code_win` inside each function that uses it (`local CodeWin = require("parley.view.code_win")`).
 
 Checklist:
 - [ ] `plugin/<name>.lua` (if any) defines commands only; no top-level `require` of the plugin's modules.
@@ -574,7 +591,8 @@ parley:
 - `ThreadBuf` also sets itself up on first use (`ThreadBuf.ensure`), guarded by a module-local `did_setup`, so
   making a thread buffer never makes its handlers again after the view's.
 - A subscription that must happen once (`Threads.on_change`, `ThreadBuf.on_redraw`,
-  `Workarounds.on_textoff_change`) is guarded by a module-local `did_subscribe`.
+  `Workarounds.on_textoff_change`) is guarded by a module-local `did_subscribe`. This guard is parley's own: no
+  folke plugin has one ("Where folke has no pattern").
 - `desc` on every autocommand says whose it is (`"parley: view"`); nothing searches by it.
 - parley has no disable, so no group is ever deleted.
 
@@ -915,15 +933,27 @@ local states = {} ---@type table<number, snacks.scroll.State>
 trouble's views (`lua/trouble/view/init.lua`, `M._views`) and windows (`lua/trouble/view/window.lua`) and flash's
 `State` (`lua/flash/state.lua`, `M._states`) have the same shape.
 
+Which of the two shapes a new class takes depends on how other modules reach it:
+
+- **Other modules look it up or make it directly:** the class is the module. The file's `M` is the class table
+  (`M.__index = M`) and the file returns it; other files bind it by the class's name. sidekick
+  `lua/sidekick/cli/terminal.lua`, bound as `local Terminal = require("sidekick.cli.terminal")` in
+  `lua/sidekick/cli/state.lua`; parley's `CodeWin`.
+- **Other modules reach it only through the module, by something else (a thread, a buffer, a window):** the class
+  stays private. The file keeps the class table in a local and returns a module `M` whose functions take that
+  other thing. snacks `lua/snacks/scroll.lua` (`local State`; `M.check(win)` finds the window's `State`); parley's
+  `ThreadBuf`.
+
 **A store** is a module with functions to read and change its state. folke keeps that state in one of two places:
 
 - on `M`: sidekick `lua/sidekick/nes/init.lua` (`M._edits`, `M._requests`) and `lua/sidekick/cli/watch.lua`
   (`M.watches`, `M.changes`);
-- in module locals: snacks `lua/snacks/scroll.lua` (`local states`, the registry of its `State` objects).
+- in module locals: sidekick `lua/sidekick/status.lua` (`local status`, each language server's status by client
+  id, and `local cli_sessions`) and snacks `lua/snacks/git.lua` (`local git_cache`, whether a folder holds `.git`).
 
-parley keeps a store's state in module locals, as snacks does (`local folders`, `local pending` in `threads.lua`;
-`local watched` in `watch.lua`), and puts on `M` only what another module reads directly (`Watch.failures`, read
-by `:checkhealth`).
+parley keeps a store's state in module locals, as sidekick's `status.lua` does (`local folders`, `local pending` in
+`threads.lua`; `local watched` in `watch.lua`), and puts on `M` only what another module reads directly
+(`Watch.failures`, read by `:checkhealth`).
 
 parley:
 
@@ -933,7 +963,7 @@ parley:
   one, `CW.ensure(win)` makes one or resets it when the window shows another buffer (snacks' `State.get`),
   `CW.all()` lists them, `CW.of_float(float)` finds the one a float belongs to, `CW.sweep()` closes those whose
   window is gone, and `:close()` closes its floats, clears its extmarks, gives back its namespace and leaves the
-  registry.
+  registry. A second `:close()` does nothing, as sidekick's `Terminal:close` returns once `self.closed` is set.
 - `parley.ThreadBuf` (`lua/parley/view/thread_buf.lua`) is one thread's buffer: the extmark where the reply
   starts, who wrote each line, and the reply when it last matched the thread's. The class table is `TB`, private
   to the module; the registry is keyed by `dir .. "/" .. id` and by buffer. The module's interface (`ensure`,
