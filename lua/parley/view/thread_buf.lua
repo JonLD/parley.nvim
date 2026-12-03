@@ -402,7 +402,7 @@ function M.bar(buf, lnum)
         return "%#ParleyBardrafta#" .. BAR
     end
     local row = view.rows[lnum] or view.rows[#view.rows] or { key = "draft", shade = "a" }
-    local key = config.get().bars == "author" and row.key or thread.kind
+    local key = config.options.bars == "author" and row.key or thread.kind
     return "%#ParleyBar" .. key .. row.shade .. "#" .. BAR
 end
 

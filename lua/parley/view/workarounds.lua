@@ -530,7 +530,7 @@ local function map(buf, down, up)
         return
     end
     vim.b[buf].parley_keys = true
-    local keys = config.get().keys
+    local keys = config.options.keys
     local opts = { buffer = buf, expr = true, silent = true }
     if keys.down then
         vim.keymap.set("n", keys.down, down, vim.tbl_extend("force", opts, { desc = "parley: down" }))

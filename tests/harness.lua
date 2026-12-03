@@ -102,7 +102,7 @@ local seed_count = 0
 function H.seed(project, spec)
     local config = require("parley.config")
     local store = require("parley.store")
-    config.set({ dir = project.base })
+    config.setup({ dir = project.base })
     local info = assert(store.locate(project.root))
 
     local text
@@ -217,7 +217,7 @@ function Child:parley(project, opts)
     self:lua(
         [[
         local base, opts = ...
-        require("parley.config").set(vim.tbl_extend("force", { dir = base, save_delay_ms = 20 }, opts or {}))
+        require("parley.config").setup(vim.tbl_extend("force", { dir = base, save_delay_ms = 20 }, opts or {}))
     ]],
         project.base,
         opts

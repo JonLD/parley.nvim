@@ -34,7 +34,7 @@ return {
         "locate in a repo, a worktree with a slashed branch, and a detached HEAD",
         function()
             local p = H.project({ ["a.lua"] = { "x" } })
-            config.set({ dir = p.base })
+            config.setup({ dir = p.base })
             local main = store.locate(p.root)
             H.eq(main.root, p.root)
             H.eq(main.branch, "main")
@@ -65,7 +65,7 @@ return {
         "dir as a function",
         function()
             local p = H.project({ ["a.lua"] = { "x" } })
-            config.set({
+            config.setup({
                 dir = function(info)
                     return p.base .. "/custom-" .. info.branch_slug
                 end,
@@ -77,7 +77,7 @@ return {
         "submodules of one superproject locate to their own folders",
         function()
             local p = H.project({ ["a.lua"] = { "x" } })
-            config.set({ dir = p.base })
+            config.setup({ dir = p.base })
             for _, name in ipairs({ "m1", "m2" }) do
                 local sub = H.git_repo({ [name .. ".lua"] = { name } })
                 H.git(p.root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, name)

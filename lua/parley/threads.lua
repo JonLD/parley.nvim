@@ -110,7 +110,7 @@ local function save_later(thread)
     entry.thread = thread
     entry.timer:stop()
     entry.timer:start(
-        config.get().save_delay_ms,
+        config.options.save_delay_ms,
         0,
         vim.schedule_wrap(function()
             if pending[k] ~= entry then
