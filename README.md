@@ -214,8 +214,8 @@ as it is.
 `:checkhealth parley` reports whether `setup()` was called, the Neovim and git versions, the current buffer's repo,
 branch and thread folder (or why it has none) and whether the folder can be written (tried by making and removing a
 temporary probe file), thread files that could not be
-read, checkouts whose branch changes could not be watched, and default keys that a buffer-local map of yours keeps
-parley from mapping in the current buffer.
+read, the thread folders watched for changes made outside Neovim, checkouts and thread folders that could not be
+watched, and default keys that a buffer-local map of yours keeps parley from mapping in the current buffer.
 
 ## Tests
 

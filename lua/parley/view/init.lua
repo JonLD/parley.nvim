@@ -176,13 +176,17 @@ function M.setup()
     Highlights.setup()
 
     local group = api.nvim_create_augroup("parley.view", { clear = true })
-    -- Created before the autocommands that refresh, so they see the new focus.
+    -- Created before the autocommands that refresh, so they see the new focus and the thread's marks cleared.
     api.nvim_create_autocmd("WinEnter", {
         group = group,
         desc = DESC,
         callback = function()
             local win = api.nvim_get_current_win()
             entered = CodeWin.of_float(win) and win or nil
+            local thread = entered and ThreadBuf.thread_of(api.nvim_win_get_buf(win))
+            if thread then
+                Threads.seen(thread)
+            end
         end,
     })
     on(group, { "WinScrolled", "CursorMoved", "CursorMovedI" }, false)

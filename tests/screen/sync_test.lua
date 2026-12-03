@@ -47,6 +47,47 @@ local function texts(thread)
     end, thread.comments)
 end
 local ASK = { { "You", "is this right?" } }
+-- File events can arrive late on Windows: long enough for one, and the debounce after it.
+local EVENT_MS = 300
+
+-- The screen row that holds `plain`, as text, or nil.
+local function line_with(child, plain)
+    local row = child:row(plain)
+    return row and child:screen()[row] or nil
+end
+local function add_comment(t, author, text)
+    change_file(t, function(thread)
+        table.insert(thread.comments, { author = author, time = "2026-01-02T00:00:00Z", lines = { text } })
+    end)
+end
+-- Counts the "merged" events of the child's threads in _G.merged.
+local function count_merges(child)
+    child:lua([[
+        _G.merged = 0
+        require("parley.threads").on_change(function(event)
+            if event == "merged" then
+                _G.merged = _G.merged + 1
+            end
+        end)
+    ]])
+end
+-- Where the first thread of the current buffer is shown.
+local function shown_at(child)
+    return child:lua([[
+        local Threads = require("parley.threads")
+        return { Threads.range(0, Threads.for_buf(0)[1]) }
+    ]])
+end
+local function live(child, t)
+    return child:lua(
+        [[
+            local thread = require("parley.threads").get(...)
+            return thread and { thread.first, thread.last, thread.rt.collapsed, thread.resolved } or vim.NIL
+        ]],
+        t.rt.dir,
+        t.id
+    )
+end
 
 return {
     {
@@ -141,6 +182,164 @@ return {
                 ]]),
                 { true, true }
             )
+        end,
+    },
+    {
+        "a comment Claude writes appears in the open thread, marked unread",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            add_comment(t, "Claude", "looks fine")
+            child:settle(EVENT_MS)
+            H.ok(child:row("looks fine"), "the float does not show Claude's comment")
+            H.has(line_with(child, "AI you and Claude"), "unread")
+        end,
+    },
+    {
+        "entering the thread clears unread",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            add_comment(t, "Claude", "looks fine")
+            child:settle(EVENT_MS)
+            H.has(line_with(child, "AI you and Claude"), "unread")
+            child:keys("]rj")
+            child:settle()
+            H.ok(child:lua([[return require("parley.view").focused() ~= nil]]), "the cursor is not in the thread")
+            local header = line_with(child, "AI you and Claude")
+            H.ok(header and not header:find("unread", 1, true), ("the header still says unread: %s"):format(header))
+        end,
+    },
+    {
+        "a thread Claude creates appears on its line",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            H.seed(p, { path = "a.lua", first = 12, comments = { { "Claude", "spotted this" } } })
+            child:settle(EVENT_MS)
+            local code = child:row("line 12")
+            H.ok(code, "line 12 is not on screen")
+            local header = child:screen()[code + 1]
+            H.has(header, "AI you and Claude")
+            H.has(header, "unread")
+            H.ok(child:row("spotted this"), "the new thread's comment is not shown")
+        end,
+    },
+    {
+        "a thread file deleted by hand goes away",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            H.ok(child:row("is this right?"), "the thread is not shown")
+            H.ok(os.remove(file_of(t)))
+            child:settle(EVENT_MS)
+            H.eq(child:row("is this right?"), nil)
+            H.eq(child:row("you and Claude"), nil)
+            H.eq(live(child, t), vim.NIL)
+            H.eq(child:lua([[return #require("parley.threads").for_buf(0)]]), 0)
+        end,
+    },
+    {
+        "Neovim's own save does not mark anything",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            count_merges(child)
+            child:keys("]r<leader>irhello<Esc>")
+            child:lua([[require("parley.view").leave(5)]])
+            child:settle(400 + 2 * EVENT_MS)
+            H.eq(on_disk(t).reply, { "hello" })
+            local header = line_with(child, "AI you and Claude")
+            H.ok(header and not header:find("unread", 1, true), ("the header says unread: %s"):format(header))
+            H.eq(child:lua([[return _G.merged]]), 0)
+        end,
+    },
+    {
+        "a Claude edit of a GitLab draft shows as an undoable edit, marked changed by Claude",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, kind = "gl", comments = ASK, reply = { "draft" } })
+            local child = start(p)
+            H.ok(child:row("You (draft)  draft"), "the draft is not shown")
+            change_file(t, function(thread)
+                thread.reply = { "better" }
+            end)
+            child:settle(EVENT_MS)
+            H.ok(child:row("You (draft)  better"), "the float does not show Claude's text")
+            H.has(line_with(child, "MR discussion"), "changed by Claude")
+            child:keys("]rj")
+            child:keys("u")
+            child:settle()
+            H.ok(child:row("You (draft)  draft"), "undo did not bring the draft back")
+            H.eq(child:row("better"), nil)
+        end,
+    },
+    {
+        "a hand-broken file is reported once and the thread stays",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            H.write(file_of(t), { "broken" })
+            child:settle(EVENT_MS)
+            -- A second change to the same broken file is not reported again.
+            H.write(file_of(t), { "broken", "still" })
+            child:settle(EVENT_MS)
+            local warns = notes_at(child, vim.log.levels.WARN)
+            H.eq(#warns, 1)
+            H.has(warns[1][1], file_of(t))
+            H.ok(child:row("is this right?"), "the thread is no longer drawn")
+            H.eq(H.read(file_of(t)), { "broken", "still" })
+        end,
+    },
+    {
+        "a thread moved and resolved in its file moves and folds",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            change_file(t, function(thread)
+                thread.first, thread.last = 12, 12
+            end)
+            child:settle(EVENT_MS)
+            H.eq(shown_at(child), { 12, 12 })
+            local code = child:row("line 12")
+            H.ok(code, "line 12 is not on screen")
+            H.has(child:screen()[code + 1], "AI you and Claude")
+            change_file(t, function(thread)
+                thread.resolved = true
+            end)
+            child:settle(EVENT_MS)
+            H.eq(live(child, t), { 12, 12, true, true })
+            H.has(child:screen()[code + 1], "▸ AI")
+        end,
+    },
+    {
+        "a save takes in a move and a resolve as the watcher does",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            -- Without the watcher, only the save sees the change.
+            child:lua([[require("parley.watch").stop_all()]])
+            change_file(t, function(thread)
+                thread.first, thread.last, thread.resolved = 12, 12, true
+            end)
+            child:lua([[
+                local Threads = require("parley.threads")
+                local thread = Threads.for_buf(0)[1]
+                Threads.set_reply(thread, { "hello" })
+                Threads.flush()
+            ]])
+            child:settle()
+            H.eq(live(child, t), { 12, 12, true, true })
+            H.eq(shown_at(child), { 12, 12 })
+            H.eq(on_disk(t).reply, { "hello" })
         end,
     },
 }

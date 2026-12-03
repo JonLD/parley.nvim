@@ -522,7 +522,7 @@ vim.list_extend(tests, {
             H.eq(notes[1][2], vim.log.levels.WARN)
             local failures = child:lua([[return require("parley.watch").failures]])
             H.eq(#failures, 1)
-            H.eq(failures[1].gitdir, missing)
+            H.eq(failures[1].path, missing)
             H.eq(child:lua([[return require("parley.watch").watched()]]), {})
         end,
     },

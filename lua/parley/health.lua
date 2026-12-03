@@ -184,17 +184,19 @@ local function check_files(current)
 end
 
 local function check_watch()
-    health.start("parley.nvim: branch changes")
-    local failures = require("parley.watch").failures
-    if #failures == 0 then
-        health.ok("every checkout with threads shown is watched for branch changes")
+    health.start("parley.nvim: watches")
+    local Watch = require("parley.watch")
+    for _, dir in ipairs(Watch.folders()) do
+        health.ok("watching thread folder " .. dir)
+    end
+    if #Watch.failures == 0 then
+        health.ok("every checkout and thread folder in use is watched")
         return
     end
-    for _, failure in ipairs(failures) do
-        health.warn(
-            ("could not watch %s: %s"):format(failure.gitdir, failure.err),
-            { "Run :Parley reload after switching branch in that checkout" }
-        )
+    for _, failure in ipairs(Watch.failures) do
+        health.warn(("could not watch %s: %s"):format(failure.path, failure.err), {
+            "Run :Parley reload after switching branch in that checkout, or after a thread file in that folder changed",
+        })
     end
 end
 

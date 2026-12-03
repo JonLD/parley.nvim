@@ -34,7 +34,7 @@ folke's design principles, as parley applies them:
    users (section 15).
 4. **Classes for things with a lifetime.** Anything with several live instances, each with its own data,
    resources and lifetime (a code window's threads, a thread's buffer), is a class with a registry. A single store
-   or service for the whole of Neovim (the threads, the git watches) is a module; parley keeps its state in local
+   or service for the whole of Neovim (the threads, the watches) is a module; parley keeps its state in local
    tables.
 5. **Groups per module or object.** Each module that makes autocommands owns one augroup, `parley.<module path>`,
    created with `clear = true` where its autocommands are made, so calling its `setup` again replaces them.
@@ -97,7 +97,8 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
 - **The test runner.** folke's tests run busted-style specs in the Neovim under test (section 12). parley's
   `tests/run.lua` runs its own tests, and its screen tests drive a second Neovim over RPC (`tests/harness.lua`).
 - **Timers per key.** folke's `Util.debounce` (sidekick `lua/sidekick/util.lua`) keeps one timer per function;
-  parley debounces each thread's save and each checkout's watch separately, with timers it makes itself.
+  parley debounces each thread's save and each checkout's and each thread folder's watch separately, with timers it
+  makes itself.
 - **What the workarounds do.** The module is folke's pattern; floats laid over reserved virtual lines are
   parley's own.
 - **One-time subscriptions.** No folke plugin guards a subscription. A parley module that adds itself to another's
@@ -846,7 +847,7 @@ start if they fail.
 
 parley's `lua/parley/health.lua` follows which-key: it first says whether `setup()` was called and lists each of
 `Config.issues` as a warning, `opts.<key>: <msg>`, then reports the Neovim and git versions, what parley sees of
-the buffer `:checkhealth` was run from, its thread files and the git watches.
+the buffer `:checkhealth` was run from, its thread files and the watches of git folders and thread folders.
 
 ## 14. README and vimdoc
 
@@ -1012,8 +1013,8 @@ Where parley departs from folke on purpose. Each is also stated where it applies
   required; parley creates groups only in `setup`.
 - **The `parley: ` prefix** on messages, besides the title (section 9).
 - **The version check notifies and returns**, without `error()` (section 2).
-- **Hand-made timers per key** for saving each thread and watching each checkout, where folke's `Util.debounce`
-  keeps one timer per function ("Where to look").
+- **Hand-made timers per key** for saving each thread and watching each checkout and thread folder, where folke's
+  `Util.debounce` keeps one timer per function ("Where to look").
 - **parley's own test runner** (section 12).
 
 ## Review checklist

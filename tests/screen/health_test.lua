@@ -153,6 +153,17 @@ return {
         end,
     },
     {
+        "health lists watched thread folders",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "Claude", "hi" } } })
+            local child = start(p)
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.eq(#lines_with(report, "OK watching thread folder " .. t.rt.dir), 1)
+        end,
+    },
+    {
         "reports git folders that could not be watched",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })

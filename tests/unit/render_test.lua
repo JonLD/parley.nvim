@@ -36,6 +36,17 @@ return {
         end,
     },
     {
+        "the title shows with Claude, unread and changed by Claude",
+        function()
+            local marked = thread({ rt = { with_agent = true, unread = true, changed = true } })
+            H.eq(Render.title(marked, 7, 7), "you and Claude · with Claude · unread · changed by Claude")
+            H.eq(
+                Render.title(thread({ outdated = "lines removed", rt = { unread = true } }), 7, 7),
+                "you and Claude · lines removed · unread"
+            )
+        end,
+    },
+    {
         "header, joined header and footer fill the width",
         function()
             H.eq(text(Render.header(thread(), 30, false, 7, 7)), "╭─ AI you and Claude " .. ("─"):rep(9))

@@ -143,7 +143,7 @@ return {
             local report = table.concat(child:lua([[return vim.api.nvim_buf_get_lines(0, 0, -1, false)]]), "\n")
             H.has(report, "ERROR git is not on PATH")
             H.has(report, "parley.nvim: thread files")
-            H.has(report, "parley.nvim: branch changes")
+            H.has(report, "parley.nvim: watches")
         end,
     },
 }

@@ -36,6 +36,14 @@ local function emit(event, thread, buf)
     end
 end
 
+--- Reports that thread file `file` cannot be read, once until it can be read again.
+local function report(file, err)
+    if not reported[file] then
+        reported[file] = true
+        Util.warn(("could not read thread file %s: %s"):format(file, err))
+    end
+end
+
 local function load(dir)
     local folder = folders[dir]
     if folder then
@@ -54,10 +62,7 @@ local function load(dir)
         folder.threads[thread.id] = thread
     end
     for _, problem in ipairs(problems) do
-        if not reported[problem.file] then
-            reported[problem.file] = true
-            Util.warn(("could not read thread file %s: %s"):format(problem.file, problem.err))
-        end
+        report(problem.file, problem.err)
     end
     folders[dir] = folder
     return folder
@@ -124,11 +129,23 @@ local function focused_on(thread)
     return win ~= nil and require("parley.view.thread_buf").thread_of(vim.api.nvim_win_get_buf(win)) == thread
 end
 
+-- The fields that say where a thread is shown.
+local POSITION = { "path", "side", "first", "last", "base" }
+
+-- Defined below, with placing.
+local place_again
+
 --- Makes the live thread what merging it with its file gave, `disk` being the file's text it was merged with, and
---- marks what came in.
+--- marks what came in. A thread that came in moved is placed again, and one that came in resolved or reopened is
+--- folded or unfolded to match.
 ---@param result parley.MergeResult
 local function take_in(thread, result, disk)
     local merged = result.thread
+    local moved = false
+    for _, k in ipairs(POSITION) do
+        moved = moved or not vim.deep_equal(thread[k], merged[k])
+    end
+    local resolved = thread.resolved
     for k in pairs(thread) do
         if k ~= "rt" and merged[k] == nil then
             thread[k] = nil
@@ -140,6 +157,12 @@ local function take_in(thread, result, disk)
     thread.outdated = merged.outdated or false
     thread.rt.saved_outdated = thread.outdated
     thread.rt.disk = disk
+    if thread.resolved ~= resolved then
+        thread.rt.collapsed = thread.resolved
+    end
+    if moved then
+        place_again(thread)
+    end
     if result.answered then
         thread.rt.with_agent = nil
         if not focused_on(thread) then
@@ -260,19 +283,56 @@ end
 local function place(buf, thread, text)
     local snapshot = Store.get_snapshot(thread.rt.dir, thread.base.snapshot)
     local first, last, outdated
+    local missing = false
     if snapshot then
         local carried = Carry.carry(snapshot, text, thread.first, thread.last)
         first, last = carried.first, carried.last
         outdated = carried.outdated and "lines removed" or false
     else
         first, last, outdated = thread.first, thread.last, "position unsure"
-        if not thread.rt.saved_outdated then
-            thread.rt.saved_outdated = outdated
-            save(thread)
-        end
+        missing = not thread.rt.saved_outdated
     end
     set_marks(buf, thread, first, last, outdated)
+    -- Saved after the marks are set, as the save may take in a move from the file, which places the thread again.
+    if missing then
+        thread.rt.saved_outdated = outdated
+        save(thread)
+    end
     thread.outdated = thread.rt.saved_outdated or false
+end
+
+--- The attached buffers that show the files of `dir`, `path` and `side`, ascending.
+---@return integer[]
+local function bufs_of(dir, path, side)
+    local list = {}
+    for buf in pairs(attached) do
+        local info = vim.api.nvim_buf_is_valid(buf) and Pane.of(buf)
+        if info and info.dir == dir and info.path == path and info.side == side then
+            table.insert(list, buf)
+        end
+    end
+    table.sort(list)
+    return list
+end
+
+local function unplace(thread)
+    for buf, marks in pairs(attached) do
+        local mine = marks[thread.id]
+        if mine and mine.thread == thread then
+            if vim.api.nvim_buf_is_valid(buf) then
+                clear_marks(buf, mine)
+            end
+            marks[thread.id] = nil
+        end
+    end
+end
+
+--- Puts `thread` in every attached buffer of its path and side, and takes it out of every other.
+place_again = function(thread)
+    unplace(thread)
+    for _, buf in ipairs(bufs_of(thread.rt.dir, thread.path, thread.side)) do
+        place(buf, thread, Carry.text_of(buf))
+    end
 end
 
 local function valid_attached(buf)
@@ -436,6 +496,15 @@ function M.set_resolved(thread, resolved)
     emit("updated", thread)
 end
 
+--- Forgets a thread whose file is gone: its save, its marks and the thread itself.
+local function drop(thread)
+    cancel(thread)
+    failed[key(thread)] = nil
+    folders[thread.rt.dir].threads[thread.id] = nil
+    unplace(thread)
+    emit("deleted", thread)
+end
+
 --- Deletes the thread and its file. When the file cannot be deleted, that is reported and the thread stays.
 ---@return boolean deleted
 function M.delete(thread)
@@ -448,19 +517,7 @@ function M.delete(thread)
         Util.error(err)
         return false
     end
-    cancel(thread)
-    failed[key(thread)] = nil
-    folders[thread.rt.dir].threads[thread.id] = nil
-    for buf, marks in pairs(attached) do
-        local mine = marks[thread.id]
-        if mine and mine.thread == thread then
-            if vim.api.nvim_buf_is_valid(buf) then
-                clear_marks(buf, mine)
-            end
-            marks[thread.id] = nil
-        end
-    end
-    emit("deleted", thread)
+    drop(thread)
     return true
 end
 
@@ -557,6 +614,108 @@ function M.reload(opts)
     emit("reloaded")
 end
 
+--- Brings the live thread with `id` in line with its file in the loaded folder `dir`. A new file is loaded and placed
+--- in every attached buffer of its path and side, unread when anyone but "You" wrote in it. A changed file is merged
+--- with the live thread and taken in, never written back here. A file that is gone takes its thread with it. A file
+--- that cannot be read is reported once, and its live thread kept. A file whose text is the one Neovim last read or
+--- wrote, as when the event is for Neovim's own save, changes nothing.
+function M.sync_file(dir, id)
+    local folder = folders[dir]
+    if not folder then
+        return
+    end
+    local thread = folder.threads[id]
+    local theirs, text, err = Store.read(dir, id)
+    if thread and text ~= nil and text == thread.rt.disk then
+        return
+    end
+    if not text and not err then
+        if thread then
+            drop(thread)
+        end
+        return
+    end
+    local file = vim.fs.joinpath(dir, id .. ".md")
+    if not theirs then
+        report(file, err)
+        return
+    end
+    reported[file] = nil
+    if thread then
+        local base = thread.rt.disk and assert(Format.parse(thread.rt.disk)) or as_saved(thread)
+        take_in(thread, Merge.merge(base, as_saved(thread), theirs), text)
+        return
+    end
+    theirs.rt.saved_outdated = theirs.outdated
+    for _, comment in ipairs(theirs.comments) do
+        if comment.author ~= "You" then
+            theirs.rt.unread = true
+        end
+    end
+    folder.threads[id] = theirs
+    for _, buf in ipairs(bufs_of(dir, theirs.path, theirs.side)) do
+        place(buf, theirs, Carry.text_of(buf))
+    end
+    emit("created", theirs)
+end
+
+--- `sync_file` for each thread file named in `names`, a set of file names in `dir`, or, when `names` is nil, for
+--- every thread file in `dir` and every live thread of it.
+---@param names? table<string, true>
+function M.sync_dir(dir, names)
+    local folder = folders[dir]
+    if not folder then
+        return
+    end
+    local ids = {}
+    local function add(name)
+        if vim.endswith(name, ".md") then
+            ids[name:sub(1, -4)] = true
+        end
+    end
+    if names then
+        for name in pairs(names) do
+            add(name)
+        end
+    else
+        for id in pairs(folder.threads) do
+            ids[id] = true
+        end
+        if vim.fn.isdirectory(dir) == 1 then
+            for name, kind in vim.fs.dir(dir) do
+                if kind == "file" then
+                    add(name)
+                end
+            end
+        end
+    end
+    local list = vim.tbl_keys(ids)
+    table.sort(list)
+    for _, id in ipairs(list) do
+        M.sync_file(dir, id)
+    end
+end
+
+--- The cursor has been in `thread`: what Claude wrote or changed in it is no longer new.
+function M.seen(thread)
+    thread = live(thread)
+    if not thread or not (thread.rt.unread or thread.rt.changed) then
+        return
+    end
+    thread.rt.unread, thread.rt.changed = nil, nil
+    emit("updated", thread)
+end
+
+--- The live threads of folder `dir`, read first when it has not been, by id.
+---@return parley.Thread[]
+function M.all(dir)
+    local list = vim.tbl_values(load(dir).threads)
+    table.sort(list, function(a, b)
+        return a.id < b.id
+    end)
+    return list
+end
+
 --- Call after the HEAD of the checkout with git folder `gitdir` changed. Each attached buffer of that checkout whose
 --- thread folder changed with it is read again from disk when it has no unsaved changes (as `:checktime` does, so
 --- 'autoread' applies), then attached to the threads of its new folder. Other buffers are left as they are.
@@ -582,7 +741,8 @@ end
 
 ---@alias parley.ThreadEvent "placed"|"created"|"updated"|"merged"|"deleted"|"reloaded"
 
---- Calls `fn` after each change; "merged" is a live thread that took in a change made to its file.
+--- Calls `fn` after each change; "merged" is a live thread that took in a change made to its file. "created" and
+--- "deleted" are also heard for a thread file made or removed outside Neovim.
 ---@param fn fun(event: parley.ThreadEvent, thread: parley.Thread|nil, buf: integer|nil)
 function M.on_change(fn)
     table.insert(listeners, fn)

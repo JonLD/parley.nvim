@@ -59,6 +59,16 @@ function M.title(thread, first, last, outdated)
     if outdated then
         text = text .. SEP .. outdated
     end
+    local rt = thread.rt
+    if rt.with_agent then
+        text = text .. SEP .. "with Claude"
+    end
+    if rt.unread then
+        text = text .. SEP .. "unread"
+    end
+    if rt.changed then
+        text = text .. SEP .. "changed by Claude"
+    end
     return text
 end
 
