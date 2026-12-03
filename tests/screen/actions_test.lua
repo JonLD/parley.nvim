@@ -46,6 +46,11 @@ return {
             local child, p = open()
             child:keys("jj<leader>inhi<Esc>")
             child:settle()
+            -- The first keys a full config sees can be slow to arrive, so the reply is saved a little later.
+            vim.wait(3000, function()
+                local first = saved(p)[1]
+                return first ~= nil and vim.deep_equal(first.reply, { "hi" })
+            end, 50)
             local t = saved(p)[1]
             H.eq({ t.kind, t.first, t.last, t.reply }, { "ai", 3, 3, { "hi" } })
             H.has(child:screen()[4], "╭─ AI you and Claude ─")
