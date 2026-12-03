@@ -935,10 +935,11 @@ trouble's views (`lua/trouble/view/init.lua`, `M._views`) and windows (`lua/trou
 
 Which of the two shapes a new class takes depends on how other modules reach it:
 
-- **Other modules look it up or make it directly:** the class is the module. The file's `M` is the class table
-  (`M.__index = M`) and the file returns it; other files bind it by the class's name. sidekick
-  `lua/sidekick/cli/terminal.lua`, bound as `local Terminal = require("sidekick.cli.terminal")` in
-  `lua/sidekick/cli/state.lua`; parley's `CodeWin`.
+- **Other modules look it up or make it directly:** the class is the module. The file's class table is its
+  module (`M.__index = M` in sidekick, `CW.__index = CW` in parley) and the file returns it; other files bind it by
+  the class's name. sidekick `lua/sidekick/cli/terminal.lua`, bound as
+  `local Terminal = require("sidekick.cli.terminal")` in `lua/sidekick/cli/state.lua`; parley's `CodeWin`
+  (`lua/parley/view/code_win.lua` returns `CW`).
 - **Other modules reach it only through the module, by something else (a thread, a buffer, a window):** the class
   stays private. The file keeps the class table in a local and returns a module `M` whose functions take that
   other thing. snacks `lua/snacks/scroll.lua` (`local State`; `M.check(win)` finds the window's `State`); parley's
