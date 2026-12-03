@@ -15,6 +15,8 @@ local DESC = "parley: view"
 local busy = false
 local placing = false
 local subscribed = false
+-- The first line of each error a refresh has reported.
+local failures = {}
 -- The thread float last entered, as WinEnter tells it. The current window is no guide: Neovim makes a newly
 -- opened float current while its WinNew autocommands run, so a completion menu would look like leaving the thread.
 local entered
@@ -64,7 +66,10 @@ function M.refresh(full, scrolled)
             M.refresh(false)
         end)
     end
-    if not ok then
+    -- A refresh runs on most events, so an error is reported the first time only, by its message.
+    local message = not ok and err:match("^[^\n]*")
+    if message and not failures[message] then
+        failures[message] = true
         vim.schedule(function()
             util.error(err)
         end)

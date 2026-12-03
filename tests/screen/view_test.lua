@@ -50,6 +50,30 @@ return {
         end,
     },
     {
+        "a refresh that fails reports each distinct error once",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            local count = child:lua([[
+                _G.notes = {}
+                vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
+                local layout = require("parley.view.layout")
+                local view = require("parley.view")
+                layout.update = function() error("boom") end
+                view.refresh(true)
+                view.refresh(true)
+                vim.cmd("doautocmd VimResized")
+                vim.wait(50)
+                local first = #_G.notes
+                layout.update = function() error("bang") end
+                view.refresh(true)
+                view.refresh(true)
+                vim.wait(50)
+                return { first, #_G.notes }
+            ]])
+            H.eq(count, { 1, 2 })
+        end,
+    },
+    {
         "a thread about lines 5-7 sits under line 7",
         function()
             local child = open({ { first = 5, last = 7, comments = TWO } })
