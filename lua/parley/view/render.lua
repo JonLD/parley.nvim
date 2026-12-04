@@ -75,16 +75,23 @@ end
 --- `joined`: the thread sits directly under another open one, so its header is the divider between them.
 function M.header(thread, width, joined, first, last, outdated)
     local k = Highlights.kind(thread.kind)
-    local corner = joined and "├─ " or "╭─ "
-    return pad({
-        { corner .. k.label .. " ", k.hl },
-        { M.title(thread, first, last, outdated) .. " ", k.line_hl },
-    }, width, "─", k.line_hl)
+    local lead = (joined and "├─ " or "╭─ ") .. k.label .. " "
+    -- Room for the title, keeping a space, one "─" and the corner after it.
+    local room = math.max(width - fn.strdisplaywidth(lead) - 3, 0)
+    local title = M.title(thread, first, last, outdated)
+    if fn.strdisplaywidth(title) > room then
+        title = fit(title, math.max(room - 1, 0)) .. "…"
+    end
+    local chunks = pad({ { lead, k.hl }, { title .. " ", k.line_hl } }, width - 1, "─", k.line_hl)
+    table.insert(chunks, { joined and "┤" or "╮", k.line_hl })
+    return chunks
 end
 
 function M.footer(thread, width)
     local k = Highlights.kind(thread.kind)
-    return pad({ { "╰", k.line_hl } }, width, "─", k.line_hl)
+    local chunks = pad({ { "╰", k.line_hl } }, width - 1, "─", k.line_hl)
+    table.insert(chunks, { "╯", k.line_hl })
+    return chunks
 end
 
 --- One line standing for a folded thread: its title, how many comments, and the latest of them.

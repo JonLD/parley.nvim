@@ -153,7 +153,8 @@ end
 -- Other plugins' floats come and go on every keystroke; none of them changes where a thread sits.
 local WINDOW_EVENTS = { WinNew = true, WinEnter = true, BufWinEnter = true }
 
-local FULL_OPTIONS = { "wrap", "number", "relativenumber", "signcolumn", "foldcolumn", "statuscolumn", "diff" }
+local FULL_OPTIONS =
+    { "wrap", "number", "relativenumber", "signcolumn", "foldcolumn", "statuscolumn", "diff", "textwidth" }
 
 local function on(group, events, full, opts)
     opts = opts or {}

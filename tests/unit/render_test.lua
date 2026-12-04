@@ -47,11 +47,20 @@ return {
         end,
     },
     {
-        "header, joined header and footer fill the width",
+        "header, joined header and footer fill the width and close the box on the right",
         function()
-            H.eq(text(Render.header(thread(), 30, false, 7, 7)), "╭─ AI you and Claude " .. ("─"):rep(9))
-            H.ok(vim.startswith(text(Render.header(thread(), 30, true, 7, 7)), "├─ AI "))
-            H.eq(text(Render.footer(thread(), 5)), "╰────")
+            H.eq(text(Render.header(thread(), 30, false, 7, 7)), "╭─ AI you and Claude " .. ("─"):rep(8) .. "╮")
+            local joined = text(Render.header(thread(), 30, true, 7, 7))
+            H.ok(vim.startswith(joined, "├─ AI ") and vim.endswith(joined, "─┤"), joined)
+            H.eq(text(Render.footer(thread(), 5)), "╰───╯")
+        end,
+    },
+    {
+        "a title too long for the header is cut, so the corner stays",
+        function()
+            local header = text(Render.header(thread({ title = ("long "):rep(10) }), 30, false, 7, 7))
+            H.eq(vim.fn.strdisplaywidth(header), 30)
+            H.ok(vim.endswith(header, "… ─╮"), header)
         end,
     },
     {

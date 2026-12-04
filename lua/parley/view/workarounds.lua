@@ -354,7 +354,7 @@ end
 function M.place(code_win, focused)
     local win = code_win.win
     local info = fn.getwininfo(win)[1]
-    local width = math.max(info.width - info.textoff, 10)
+    local width = code_win:float_width(info)
     code_win:set_textoff(info.textoff)
     local starts = {}
     for id, pos in pairs(code_win.pos) do

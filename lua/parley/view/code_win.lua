@@ -1,5 +1,6 @@
 -- The threads shown in one code window: the floats laid over the rows reserved for them, where each sits, and the
 -- extmarks that reserve the rows.
+local Highlights = require("parley.view.highlights")
 local Keys = require("parley.keys")
 local Render = require("parley.view.render")
 local ThreadBuf = require("parley.view.thread_buf")
@@ -142,7 +143,8 @@ function CW:open_float(thread)
         width = 20,
         height = 1,
         style = "minimal",
-        border = "none",
+        -- The right side of the box; the left is the bar in its 'statuscolumn'.
+        border = { "", "", "", "│", "", "", "", "" },
         focusable = false,
         zindex = 30,
         hide = true,
@@ -156,7 +158,8 @@ function CW:open_float(thread)
         sidescrolloff = 0,
         winfixbuf = true,
         statuscolumn = STATUSCOLUMN,
-        winhighlight = "Normal:ParleyBody,NormalNC:ParleyBody,NormalFloat:ParleyBody,EndOfBuffer:ParleyBody",
+        winhighlight = "Normal:ParleyBody,NormalNC:ParleyBody,NormalFloat:ParleyBody,EndOfBuffer:ParleyBody,FloatBorder:"
+            .. Highlights.kind(thread.kind).line_hl,
     }, Workarounds.float_options())
     for name, value in pairs(options) do
         api.nvim_set_option_value(name, value, { win = float, scope = "local" })
@@ -167,13 +170,32 @@ function CW:open_float(thread)
     return float
 end
 
---- The virtual lines under each line of its buffer that has threads, as wide as its text, opening floats for the
---- open threads and noting where each sits.
+--- How wide its thread boxes are: its text's width, or its buffer's 'textwidth' when that is set and narrower.
+---@param info vim.fn.getwininfo.ret.item its window's info
+---@return integer
+function CW:width(info)
+    local width = info.width - info.textoff
+    local textwidth = vim.bo[self.buf].textwidth
+    if textwidth > 0 then
+        width = math.min(width, textwidth)
+    end
+    return math.max(width, 10)
+end
+
+--- How wide its floats are: a box's width less the float's right border.
+---@param info vim.fn.getwininfo.ret.item its window's info
+---@return integer
+function CW:float_width(info)
+    return self:width(info) - 1
+end
+
+--- The virtual lines under each line of its buffer that has threads, opening floats for the open threads and
+--- noting where each sits.
 ---@return table<integer, table> line -> virtual lines
 function CW:blocks()
     local by_line, lines = Threads.by_line(self.buf)
     local info = fn.getwininfo(self.win)[1]
-    local width = math.max(info.width - info.textoff, 10)
+    local width, float_width = self:width(info), self:float_width(info)
     local blocks, shown = {}, {}
     self.pos = {}
     self.tick = api.nvim_buf_get_changedtick(self.buf)
@@ -193,7 +215,7 @@ function CW:blocks()
             else
                 local float = self:open_float(thread)
                 shown[thread.id] = true
-                api.nvim_win_set_config(float, { width = width })
+                api.nvim_win_set_config(float, { width = float_width })
                 local rows = api.nvim_win_text_height(float, {}).all
                 table.insert(virt, Render.header(thread, width, open ~= nil, first, last, outdated))
                 self.pos[thread.id] = { line = line, off = #virt, rows = rows }

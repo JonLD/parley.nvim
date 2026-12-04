@@ -91,6 +91,24 @@ return {
         end,
     },
     {
+        "a box is closed on its right, on every row",
+        function()
+            local long = ("word "):rep(30):sub(1, -2)
+            local child = open({ { first = 7, comments = { { "Claude", long } } } })
+            child:cmd("setlocal textwidth=40")
+            child:settle()
+            local s = child:screen()
+            local header, footer = child:row("╭─ AI"), child:row("╰──")
+            H.ok(vim.endswith(s[header], "─╮"), s[header])
+            H.ok(vim.endswith(s[footer], "─╯"), s[footer])
+            local width = vim.fn.strdisplaywidth(s[header])
+            for r = header + 1, footer - 1 do
+                H.ok(vim.endswith(s[r], "│"), s[r])
+                H.eq(vim.fn.strdisplaywidth(s[r]), width)
+            end
+        end,
+    },
+    {
         "the code buffer's text is untouched",
         function()
             local child, p = open({ { first = 5, comments = TWO } })
@@ -148,6 +166,57 @@ return {
             local footer = child:row("╰──")
             H.ok(footer > 10, "the comment should take more than one row")
             H.has(s[footer + 1], "line 8")
+        end,
+    },
+    {
+        "a box's right side has its kind's line colour, and follows a user's change to it",
+        function()
+            local child = open({ { first = 7, comments = TWO } })
+            local function attrs()
+                local s = child:screen()
+                local header, body = child:row("╭─ AI"), child:row("│ Claude  first")
+                local col = vim.fn.strdisplaywidth(s[header])
+                return child:lua(
+                    [[
+                        local header, body, col = ...
+                        return { vim.fn.screenattr(header, col - 1), vim.fn.screenattr(body, col) }
+                    ]],
+                    header,
+                    body,
+                    col
+                )
+            end
+            local before = attrs()
+            H.eq(before[2], before[1])
+            child:cmd("highlight ParleyAiLine guifg=#ff0000 guibg=#000000")
+            child:settle()
+            local after = attrs()
+            H.eq(after[2], after[1])
+            H.ok(after[1] ~= before[1], "the override did not change the colour")
+        end,
+    },
+    {
+        "a box is no wider than the code buffer's 'textwidth', and follows it when it changes",
+        function()
+            local long = ("word "):rep(30):sub(1, -2)
+            local child = open({ { first = 7, comments = { { "Claude", long } } } })
+            local textoff = child:lua([[return vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff]])
+            local function widths()
+                local s = child:screen()
+                local header, footer = child:row("╭─ AI"), child:row("╰──")
+                local widest = 0
+                for r = header, footer do
+                    widest = math.max(widest, vim.fn.strdisplaywidth(s[r]))
+                end
+                return { vim.fn.strdisplaywidth(s[header]), widest }
+            end
+            H.eq(widths(), { 80, 80 })
+            child:cmd("setlocal textwidth=40")
+            child:settle()
+            H.eq(widths(), { textoff + 40, textoff + 40 })
+            child:cmd("setlocal textwidth=0")
+            child:settle()
+            H.eq(widths(), { 80, 80 })
         end,
     },
     {
