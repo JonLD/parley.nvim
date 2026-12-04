@@ -331,9 +331,9 @@ nvim --clean --headless -l tests/run.lua
 nvim --clean --headless -l tests/run.lua render_test view_test
 ```
 
-Arguments run only the test files whose path contains one of them. Each file runs in its own Neovim, as many at once
-as there are CPUs (`-j <jobs>` sets how many). Only failures and a summary are printed; `-v` also lists each test
-that passed.
+Arguments run only the test files whose path contains one of them. Each file runs in its own Neovim, four at once
+(`-j <jobs>` sets how many; more makes the screen tests flaky under load). Only failures and a summary are printed;
+`-v` also lists each test that passed.
 
 To run the screen tests under your own Neovim config instead of a minimal one, set `PARLEY_TEST_INIT=real`:
 

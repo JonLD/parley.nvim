@@ -1,7 +1,7 @@
 -- Usage: nvim --clean --headless -l tests/run.lua [-v] [-j <jobs>] [<filter> ...]
 -- Runs the test files whose path contains any of the plain-text filters (every file without one), each file in its
--- own Neovim, up to <jobs> at once (default: the number of CPUs). Prints failures and a summary; -v also prints each
--- test that passed.
+-- own Neovim, up to <jobs> at once (default 4: more makes the screen tests' waits time out under load, worst with
+-- PARLEY_TEST_INIT=real). Prints failures and a summary; -v also prints each test that passed.
 local script = vim.fs.normalize(vim.fn.fnamemodify(arg[0], ":p"))
 local root = vim.fs.dirname(vim.fs.dirname(script))
 package.path = root .. "/?.lua;" .. root .. "/?/init.lua;" .. package.path
@@ -16,7 +16,7 @@ local function usage(msg)
     os.exit(2)
 end
 
-local verbose, jobs, only = false, vim.uv.available_parallelism(), nil
+local verbose, jobs, only = false, 4, nil
 local filters = {}
 local i = 1
 while i <= #arg do
