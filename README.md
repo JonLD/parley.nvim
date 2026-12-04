@@ -207,9 +207,10 @@ and submits it. With `agent.focus = true`, claudecode.nvim then shows the termin
 When no Claude terminal is running, a send starts one through claudecode.nvim, as `:ClaudeCode` would, but leaves the
 cursor where it is unless `agent.focus` is set. The threads are with Claude at once, and parley types the prompt when
 Claude is ready; a send made meanwhile joins that prompt. If Claude is not ready within 30 seconds, or its terminal
-closes first, parley says so and the threads are no longer with Claude; their sent comments stay. claudecode.nvim must
-be loaded already: a send does not load it. Without claudecode.nvim, set `agent.send` to a function that hands the
-prompt to your agent; parley then starts nothing.
+closes first, parley says so and the threads are no longer with Claude; their sent comments stay. A send loads
+claudecode.nvim if it is not loaded yet, so a plugin manager that loads it lazily sets it up then; nothing else in
+parley loads it. Without claudecode.nvim, set `agent.send` to a function that hands the prompt to your agent; parley
+then starts nothing.
 
 Claude writes its answers into the thread files, and parley takes them into the threads on screen. If Claude changes
 an unsent reply you are typing in, your text is kept and you are told. A thread's title line carries marks:

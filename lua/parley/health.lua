@@ -214,8 +214,8 @@ local function check_agent()
         health.info("no Claude terminal is running: a send starts one")
     else
         -- Sending to Claude is optional, so this is not a warning.
-        health.info("claudecode.nvim is not loaded, so threads cannot be sent")
-        health.info("load claudecode.nvim, or set agent.send to a function of your own")
+        health.info("claudecode.nvim is not loaded yet: a send loads it, if it is installed, and starts Claude")
+        health.info("without claudecode.nvim, set agent.send to a function of your own")
     end
 end
 

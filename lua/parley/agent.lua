@@ -9,7 +9,7 @@ local M = {}
 local api = vim.api
 local uv = vim.uv or vim.loop
 
-local NOT_LOADED = "claudecode.nvim is not loaded: load it to send threads to Claude, or set agent.send"
+local NOT_INSTALLED = "claudecode.nvim is not installed: install it to send threads to Claude, or set agent.send"
 local NO_TERMINAL = "no Claude terminal is running"
 local CLOSED = "the Claude terminal closed before Claude was ready; nothing was sent"
 local TIMED_OUT = "Claude did not start in time; the threads stay waiting"
@@ -76,11 +76,22 @@ function M.session()
     return nil
 end
 
---- Whether claudecode.nvim is loaded, so the default sender can start Claude when no terminal is running.
+--- Whether claudecode.nvim is loaded, so the default sender can start Claude when no terminal is running. It reads
+--- `package.loaded` only, and never loads claudecode.
 ---@return boolean
 function M.available()
     local main = package.loaded["claudecode"]
     return claudecode() ~= nil and type(main) == "table" and type(main.is_claude_connected) == "function"
+end
+
+--- Loads claudecode.nvim for a send that finds no Claude terminal; under lazy.nvim, requiring it loads the plugin and
+--- runs its setup. Only that send calls this, so parley loads claudecode only when the user sends. An optional plugin
+--- found with `pcall(require, ...)`, as sidekick's `lua/sidekick/cli/picker/init.lua` finds a picker.
+---@return boolean available
+local function load_claudecode()
+    pcall(require, "claudecode")
+    pcall(require, "claudecode.terminal")
+    return M.available()
 end
 
 --- Whether claudecode.nvim has Claude connected to it.
@@ -236,8 +247,8 @@ function M.send(threads)
     end)
 
     local send = Config.agent.send
-    if not send and not starting and not M.session() and not M.available() then
-        Util.warn(NOT_LOADED)
+    if not send and not starting and not M.session() and not M.available() and not load_claudecode() then
+        Util.warn(NOT_INSTALLED)
         return false
     end
 

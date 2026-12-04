@@ -72,10 +72,12 @@ end
 -- Stands in for claudecode.nvim: its terminal module, with a terminal buffer as its Claude terminal (_G.term) unless
 -- `running` is false, and its main module, whose Claude is connected once _G.connected is set. `open` and
 -- `ensure_visible` make the terminal when there is none, and list their names in _G.opened. Each text it is given to
--- type is listed in _G.typed; the last is _G.got, and the options it came with _G.got_opts.
-local function stub_claudecode(child, running)
+-- type is listed in _G.typed; the last is _G.got, and the options it came with _G.got_opts. With `preload`, the
+-- modules are not loaded yet but can be required, as a plugin that lazy.nvim loads on its first require.
+local function stub_claudecode(child, running, preload)
     child:lua(
         [[
+            local running, preload = ...
             _G.typed, _G.opened = {}, {}
             local function make()
                 if not _G.active then
@@ -84,10 +86,11 @@ local function stub_claudecode(child, running)
                     _G.active = _G.term
                 end
             end
-            if ... then
+            if running then
                 make()
             end
-            package.loaded["claudecode.terminal"] = {
+            local modules = {}
+            modules["claudecode.terminal"] = {
                 get_active_terminal_bufnr = function()
                     return _G.active
                 end,
@@ -105,14 +108,36 @@ local function stub_claudecode(child, running)
                     make()
                 end,
             }
-            package.loaded["claudecode"] = {
+            modules["claudecode"] = {
                 is_claude_connected = function()
                     return _G.connected == true
                 end,
             }
+            for name, module in pairs(modules) do
+                if preload then
+                    package.loaded[name] = nil
+                    package.preload[name] = function()
+                        return module
+                    end
+                else
+                    package.loaded[name] = module
+                end
+            end
         ]],
-        running ~= false
+        running ~= false,
+        preload == true
     )
+end
+-- Makes claudecode.nvim impossible to require, as when it is not installed, also where the user's config has it.
+local function no_claudecode(child)
+    child:lua([[
+        for _, name in ipairs({ "claudecode", "claudecode.terminal" }) do
+            package.loaded[name] = nil
+            package.preload[name] = function()
+                error("module '" .. name .. "' not found")
+            end
+        end
+    ]])
 end
 local function typed(child)
     return child:lua([[return _G.typed]])
@@ -224,11 +249,12 @@ return {
             local p = H.project({ ["a.lua"] = numbered(40) })
             local t = H.seed(p, { path = "a.lua", first = 5, comments = WHY, reply = { "please check" } })
             local child = start(p, false)
+            no_claudecode(child)
             local before = H.read(file_of(t))
             send_line(child, 5)
             local warned = warnings(child)
             H.eq(#warned, 1, vim.inspect(warned))
-            H.has(warned[1], "claudecode.nvim is not loaded")
+            H.has(warned[1], "claudecode.nvim is not installed")
             H.eq(H.read(file_of(t)), before)
             H.ok(child:row("You (draft)  please check"), "the float does not show the reply")
             H.ok(not with_claude(child), "the header says with Claude: " .. header(child))
@@ -290,6 +316,31 @@ return {
             child:settle(READY_MS)
             H.eq(typed(child), { prompt(t.id) })
             H.ok(with_claude(child), "the header does not say with Claude: " .. header(child))
+            H.eq(warnings(child), {})
+        end,
+    },
+    {
+        "a send loads claudecode.nvim when it is not loaded yet, then starts Claude and types the prompt once ready",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = WHY, reply = { "please check" } })
+            local child = start(p, false)
+            stub_claudecode(child, false, true)
+            H.eq(
+                child:lua(
+                    [[return { package.loaded["claudecode"] == nil, package.loaded["claudecode.terminal"] == nil }]]
+                ),
+                {
+                    true,
+                    true,
+                }
+            )
+            send_line(child, 5)
+            H.eq(opened(child), { "ensure_visible" })
+            H.ok(with_claude(child), "the header does not say with Claude: " .. header(child))
+            child:lua([[_G.connected = true]])
+            child:settle(READY_MS)
+            H.eq(typed(child), { prompt(t.id) })
             H.eq(warnings(child), {})
         end,
     },

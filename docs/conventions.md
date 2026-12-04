@@ -90,7 +90,8 @@ the pattern a structural choice follows, or say that folke has none.
   `ready` timer, polling every 100 ms with a deadline, and `send_queue`, drained by `M:on_ready`). parley's default
   sender starts claudecode.nvim's terminal and waits the same way, in `agent.lua`'s module-local `starting`, taking
   claudecode's connection, held for a settle delay, as the sign that Claude is ready, where sidekick waits for the
-  terminal's output to stop changing.
+  terminal's output to stop changing. Only that send loads claudecode, with `pcall(require, ...)`, as sidekick's
+  `lua/sidekick/cli/picker/init.lua` finds an installed picker; everything else reads `package.loaded`.
 - **Context sent to a CLI tool:** sidekick `lua/sidekick/cli/context/` (`selection.lua`, `location.lua`,
   `diagnostics.lua`, gathered by `context/init.lua`).
 - **Processes:** sidekick `lua/sidekick/cli/procs.lua` (a process's parent, children, folder and environment), and

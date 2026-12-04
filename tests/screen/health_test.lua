@@ -70,8 +70,9 @@ return {
             edit(child, p.root .. "/a.lua")
             local report = health(child)
             H.eq(lines_with(report, "claudecode.nvim is not loaded"), {
-                "- claudecode.nvim is not loaded, so threads cannot be sent",
+                "- claudecode.nvim is not loaded yet: a send loads it, if it is installed, and starts Claude",
             })
+            H.ok(child:lua([[return package.loaded["claudecode"] == nil]]), "the health check loaded claudecode.nvim")
             H.eq(lines_with(report, "WARNING"), {})
             child:lua([[
                 _G.buf = nil
