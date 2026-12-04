@@ -855,7 +855,8 @@ jobs:
 installed locally to confirm)*
 
 parley's tests have no folke pattern. `tests/run.lua` runs every `tests/unit/*_test.lua` and
-`tests/screen/*_test.lua` file (or those whose path contains its argument) in `nvim --clean --headless -l`. Screen
+`tests/screen/*_test.lua` file (or those whose path contains one of its arguments), each file in its own
+`nvim --clean --headless -l`, several at once. Screen
 tests start a second Neovim and drive it over RPC (`tests/harness.lua`), so they see what a user sees. Tests guard
 conventions too: `tests/unit/config_test.lua` fails if a known Neovim workaround appears outside
 `lua/parley/view/workarounds.lua`.
