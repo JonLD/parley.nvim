@@ -1009,8 +1009,8 @@ parley:
   methods.
 - `threads`, `pane`, `store`, `watch`, `carry`, `format`, `merge` and `agent` are modules, each one store or
   service for the whole of Neovim. `agent` keeps its state in module locals (the Claude terminal last sent to, and
-  the start that waits for Claude to be ready), as sidekick's `status.lua` does. `cli` is a module of the tool's commands, run by `claude/skills/parley/parley.lua`
-  outside the editor; `claude/` holds no Lua module.
+  the start that waits for Claude to be ready), as sidekick's `status.lua` does. `cli` is a module of the tool's
+  commands, run by `claude/skills/parley/parley.lua` outside the editor; `claude/` holds no Lua module.
 
 Who may change what:
 
