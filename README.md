@@ -203,9 +203,11 @@ a shell). Claude Code may replace a cached copy only when the plugin's `version`
 Send threads to Claude in claudecode.nvim's terminal. `:Parley send` sends the AI thread under the cursor, waiting or
 not; `:Parley send all` sends every AI thread of the current buffer's thread folder that waits for Claude: not
 resolved, not already with Claude, and with an unsent reply or your comment last. Each thread's unsent reply becomes a
-sent comment, and parley types `Answer parley threads <id> <id> ..., using the parley skill.` into the Claude terminal
-and submits it. Anything you had already typed at Claude's prompt stays, with the prompt on a new line below it, and
-goes with it. With `agent.focus = true`, claudecode.nvim then shows the terminal and puts the cursor in it.
+sent comment, and parley types `/parley:parley Answer parley threads <id> <id> ..., using the parley skill.` into the
+Claude terminal and submits it. The slash command loads the skill with the prompt; it needs parley's Claude Code
+plugin, and works only with nothing typed before it at Claude's prompt. After text you had typed, the prompt is added
+to it and Claude loads the skill itself. With `agent.focus = true`, claudecode.nvim then shows the terminal and puts
+the cursor in it.
 
 When no Claude terminal is running, a send starts one through claudecode.nvim, as `:ClaudeCode` would, but leaves the
 cursor where it is unless `agent.focus` is set. The threads are with Claude at once, and parley types the prompt when
@@ -238,7 +240,7 @@ nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command> [--dir <
 | Command | What it does |
 | --- | --- |
 | `list [--all\|--waiting]` | Print the unresolved threads (`--all`: every thread; `--waiting`: AI threads whose last comment is yours), each with its thread file |
-| `show <id>` | Print a thread: where it is now, its code lines, its comments and its unsent reply |
+| `show <id> [<id> ...]` | Print each thread: where it is now, its code lines, its comments and its unsent reply |
 | `reply <id>` | Add Claude's comment, read from standard input, to an AI thread |
 | `new <path> <first> [<last>] [--title <t>] [--severity <s>]` | Start an AI thread on those lines with Claude's comment from standard input, and print its id |
 | `draft <id>` | Replace a GitLab thread's unsent text with standard input |

@@ -60,9 +60,10 @@ end
 local function prompt(...)
     return ("Answer parley threads %s, using the parley skill."):format(table.concat({ ... }, " "))
 end
--- What the default sender types: the prompt on a line of its own, below anything already typed at Claude's prompt.
+-- What the default sender types: the prompt after the parley skill's slash command, and a newline that makes claudecode
+-- send it as a paste.
 local function typed_prompt(...)
-    return "\n" .. prompt(...)
+    return "/parley:parley " .. prompt(...) .. "\n"
 end
 local function warnings(child)
     local out = {}
@@ -272,7 +273,7 @@ return {
             stub_claudecode(child)
             H.eq(
                 child:lua([[return { { require("parley.agent").terminal_send("hello") }, _G.got }]]),
-                { { true }, "\nhello" }
+                { { true }, "/parley:parley hello\n" }
             )
             H.eq(
                 child:lua([[

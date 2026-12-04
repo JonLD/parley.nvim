@@ -14,6 +14,8 @@ local NO_TERMINAL = "no Claude terminal is running"
 local CLOSED = "the Claude terminal closed before Claude was ready; nothing was sent"
 local TIMED_OUT = "Claude did not start in time; the threads stay waiting"
 local PROMPT = "Answer parley threads %s, using the parley skill."
+-- The skill's command in Claude Code, as the plugin in this repo installs it.
+local SKILL_COMMAND = "/parley:parley"
 
 -- How often a start checks whether Claude is ready, and how long it waits, in milliseconds.
 local READY_CHECK_MS = 100
@@ -104,8 +106,8 @@ local function connected()
     return ok and yes == true
 end
 
---- The default sender: types `prompt` into claudecode.nvim's Claude terminal, on a line of its own below anything
---- already typed there, and submits both. With `agent.focus`, claudecode then shows the terminal and focuses it.
+--- The default sender: types `prompt` into claudecode.nvim's Claude terminal after the parley skill's slash command,
+--- and submits it. With `agent.focus`, claudecode then shows the terminal and focuses it.
 ---@param prompt string
 ---@return boolean sent, string|nil why_not
 function M.terminal_send(prompt)
@@ -118,11 +120,12 @@ function M.terminal_send(prompt)
         M.setup()
     end
     terminal = buf
-    -- Text with a newline goes as one bracketed paste, so the newline starts a new line in Claude's input instead of
-    -- submitting it, and the Enter claudecode adds after the paste's end is read as a key press. Plain text and its
-    -- Enter in one write are read as typing too fast to be keys when Claude has just started: the Enter then adds a
-    -- line instead of submitting. Claude drops the blank first line when nothing was typed before it.
-    local text = "\n" .. prompt
+    -- The slash command loads the skill with the prompt, saving Claude a step, but only as the first thing in Claude's
+    -- input: after text already typed there it is read as words, and Claude loads the skill itself. The trailing
+    -- newline makes claudecode send the text as one bracketed paste, so the Enter it adds after the paste's end is
+    -- read as a key press: plain text and its Enter in one write are read as typing too fast to be keys when Claude
+    -- has just started, and the Enter then adds a line instead of submitting. Claude drops the trailing newline.
+    local text = SKILL_COMMAND .. " " .. prompt .. "\n"
     local ok, sent = pcall(term.send_to_terminal, text, Config.agent.focus and { focus = true } or nil)
     if ok and sent then
         return true
