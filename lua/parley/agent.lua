@@ -119,7 +119,9 @@ function M.terminal_send(prompt)
     end
     terminal = buf
     -- Text with a newline goes as one bracketed paste, so the newline starts a new line in Claude's input instead of
-    -- submitting it. Claude drops the blank first line when nothing was typed before it.
+    -- submitting it, and the Enter claudecode adds after the paste's end is read as a key press. Plain text and its
+    -- Enter in one write are read as typing too fast to be keys when Claude has just started: the Enter then adds a
+    -- line instead of submitting. Claude drops the blank first line when nothing was typed before it.
     local text = "\n" .. prompt
     local ok, sent = pcall(term.send_to_terminal, text, Config.agent.focus and { focus = true } or nil)
     if ok and sent then
