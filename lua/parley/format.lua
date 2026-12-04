@@ -4,6 +4,8 @@ local M = {}
 ---@field author string "You", "Claude", or a reviewer's name
 ---@field time string UTC, "2026-12-02T16:47:00Z"
 ---@field lines string[]
+---@field ready_to_resolve? boolean Claude judged, in this comment, that the thread needs no more discussion; written
+--- only when true
 
 ---@class parley.Thread
 ---@field id string "20261202T164700Z-3fa2"; the file is <id>.md
@@ -32,7 +34,7 @@ local M = {}
 
 local THREAD_ORDER =
     { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
-local COMMENT_ORDER = { "author", "time" }
+local COMMENT_ORDER = { "author", "time", "ready_to_resolve" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
@@ -92,6 +94,7 @@ local THREAD_RULES = {
 local COMMENT_RULES = {
     { "author", "a string", is_string },
     { "time", "a string", is_string },
+    { "ready_to_resolve", "true or false", is_optional_boolean },
 }
 
 ---@return string|nil err
@@ -310,6 +313,15 @@ function M.parse(text)
     close()
     thread.reply = reply_holder and reply_holder.lines or nil
     return thread
+end
+
+--- Whether `thread` is an unresolved AI thread whose last comment marks it ready to resolve. Any comment after the
+--- marked one ends it.
+---@param thread parley.Thread
+---@return boolean
+function M.ready_to_resolve(thread)
+    local last = thread.comments[#thread.comments]
+    return thread.kind == "ai" and not thread.resolved and last ~= nil and last.ready_to_resolve == true
 end
 
 return M

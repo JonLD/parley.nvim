@@ -282,8 +282,14 @@ your text is kept and you are told. A thread's title line carries marks:
                        cleared when the cursor goes into it
     changed by Claude  a GitLab thread whose unsent text Claude changed since
                        the cursor was last in it; cleared the same way
+    ready to resolve   Claude's last comment says the thread needs no more
+                       discussion; resolving is still yours. Cleared when
+                       anyone comments after it; hidden while the thread is
+                       resolved
 
-The marks live in memory only: a restart or `:Parley reload` clears them.
+"with Claude", "unread" and "changed by Claude" live in memory only: a
+restart or `:Parley reload` clears them. "ready to resolve" is saved with
+Claude's comment in the thread file.
 
 When Claude's turn ends, the `Stop` hook runs >
     nvim -l <plugin>/skills/parley/parley.lua stop
@@ -302,8 +308,10 @@ inside a repo, as below. Any command also takes `--dir <base folder>`. >
                        yours), each with its thread file.
     show <id> ...      Print each thread: where it is now, its code lines,
                        its comments and its unsent reply.
-    reply <id>         Add Claude's comment, read from standard input, to an
-                       AI thread.
+    reply <id> [--ready-to-resolve]
+                       Add Claude's comment, read from standard input, to an
+                       AI thread. With "--ready-to-resolve" the comment marks
+                       the thread ready to resolve.
     new <path> <first> [<last>] [--title <t>] [--severity <s>]
                        Start an AI thread on those lines with Claude's
                        comment from standard input, and print its id.

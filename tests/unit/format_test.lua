@@ -29,6 +29,35 @@ return {
         end,
     },
     {
+        "a comment ready to resolve keeps its mark, written after its time",
+        function()
+            local t = thread()
+            t.comments[2] = { author = "Claude", time = "2026-12-02T16:48:00Z", lines = { "done" } }
+            t.comments[2].ready_to_resolve = true
+            local text = Format.serialise(t, { "local x = 1" })
+            H.has(text, '<!-- comment {"author":"Claude","time":"2026-12-02T16:48:00Z","ready_to_resolve":true} -->')
+            H.eq(Format.parse(text), t)
+        end,
+    },
+    {
+        "a thread is ready to resolve while its last comment carries the mark and it is not resolved",
+        function()
+            local t = thread()
+            H.eq(Format.ready_to_resolve(t), false)
+            t.comments[1].ready_to_resolve = true
+            H.eq(Format.ready_to_resolve(t), false)
+            t.comments[2].ready_to_resolve = true
+            H.eq(Format.ready_to_resolve(t), true)
+            t.resolved = true
+            H.eq(Format.ready_to_resolve(t), false)
+            t.resolved = false
+            H.eq(Format.ready_to_resolve(t), true, "unresolving shows the mark again")
+            t.kind = "gl"
+            H.eq(Format.ready_to_resolve(t), false, "only AI threads are ready to resolve")
+            H.eq(Format.ready_to_resolve(thread({ comments = {} })), false)
+        end,
+    },
+    {
         "first line is the thread marker and the quote is fenced",
         function()
             local text = Format.serialise(thread(), { "local x = 1" })
@@ -133,6 +162,7 @@ return {
                 { comment({ author = vim.NIL }), "author" },
                 { comment({ author = 5 }), "author" },
                 { comment({ time = false }), "time" },
+                { comment({ ready_to_resolve = "yes" }), "ready_to_resolve" },
             }
             for _, case in ipairs(cases) do
                 local t, err = Format.parse(case[1])

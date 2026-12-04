@@ -47,6 +47,16 @@ return {
         end,
     },
     {
+        "the title says ready to resolve while Claude's last comment carries the mark",
+        function()
+            local done = { author = "Claude", time = "t", lines = { "fixed" }, ready_to_resolve = true }
+            local ready = thread({ comments = { done }, rt = { unread = true } })
+            H.eq(Render.title(ready, 7, 7), "you and Claude · ready to resolve · unread")
+            local answered = { author = "You", time = "t", lines = { "not quite" } }
+            H.eq(Render.title(thread({ comments = { done, answered } }), 7, 7), "you and Claude")
+        end,
+    },
+    {
         "header, joined header and footer fill the width and close the box on the right",
         function()
             H.eq(text(Render.header(thread(), 30, false, 7, 7)), "╭─ AI you and Claude " .. ("─"):rep(8) .. "╮")

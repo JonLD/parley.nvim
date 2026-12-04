@@ -44,6 +44,20 @@ return {
         end,
     },
     {
+        "Claude's comment marked ready to resolve keeps its mark beside a reply being typed",
+        function()
+            local base = thread({ comments = { comment("You", T1, "why?") } })
+            local mine = with(base, { reply = { "half typed" } })
+            local done = comment("Claude", T2, "fixed")
+            done.ready_to_resolve = true
+            local theirs = with(base, { comments = { base.comments[1], done } })
+            local result = Merge.merge(base, mine, theirs)
+            H.eq(result.thread.comments[2], done)
+            H.eq(result.thread.reply, { "half typed" })
+            H.eq(require("parley.format").ready_to_resolve(result.thread), true)
+        end,
+    },
+    {
         "a comment on both sides is not doubled",
         function()
             local base = thread()

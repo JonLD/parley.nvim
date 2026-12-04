@@ -1,5 +1,6 @@
 local Carry = require("parley.carry")
 local Config = require("parley.config")
+local Format = require("parley.format")
 local Store = require("parley.store")
 
 local M = {}
@@ -25,7 +26,8 @@ local M = {}
 -- Every command, in the order the tool names them.
 local NAMES = { "list", "show", "reply", "new", "draft", "stop" }
 -- The flags a thread can have, in the order they are printed.
-local FLAG_ORDER = { "waiting", "draft", "resolved", "lines removed", "position unsure", "file missing" }
+local FLAG_ORDER =
+    { "waiting", "draft", "ready to resolve", "resolved", "lines removed", "position unsure", "file missing" }
 local SUMMARY_CHARS = 60
 local is_windows = vim.fn.has("win32") == 1
 
@@ -129,6 +131,7 @@ local function flags_of(thread, where)
     local set = vim.tbl_extend("force", {}, where.flags)
     set.waiting = is_waiting(thread) or nil
     set.draft = has_draft(thread) or nil
+    set["ready to resolve"] = Format.ready_to_resolve(thread) or nil
     set.resolved = thread.resolved or nil
     local list = {}
     for _, flag in ipairs(FLAG_ORDER) do
@@ -356,13 +359,26 @@ local function change_thread(run, name, args, change)
     return 0
 end
 
---- Adds Claude's comment, the text on standard input, to an AI thread.
+--- Adds Claude's comment, the text on standard input, to an AI thread. With `--ready-to-resolve` the comment marks the
+--- thread ready to resolve.
 function M.commands.reply(run, args)
-    return change_thread(run, "reply", args, function(thread, lines)
+    local ids, ready = {}, false
+    for _, a in ipairs(args) do
+        if a == "--ready-to-resolve" then
+            ready = true
+        elseif vim.startswith(a, "--") then
+            return fail(run.io, "reply does not take " .. a)
+        else
+            table.insert(ids, a)
+        end
+    end
+    return change_thread(run, "reply", ids, function(thread, lines)
         if thread.kind ~= "ai" then
             return ("%s is a GitLab thread; use draft to change its unsent text"):format(thread.id)
         end
-        table.insert(thread.comments, claude_comment(lines))
+        local comment = claude_comment(lines)
+        comment.ready_to_resolve = ready or nil
+        table.insert(thread.comments, comment)
     end)
 end
 

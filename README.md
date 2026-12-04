@@ -225,8 +225,10 @@ an unsent reply you are typing in, your text is kept and you are told. A thread'
 | `with Claude` | Sent, and not answered yet | Claude answers it, its turn ends, its terminal closes, or a Claude it started is not ready in time |
 | `unread` | Claude wrote in it since the cursor was last in it | The cursor goes into it |
 | `changed by Claude` | A GitLab thread whose unsent text Claude changed since the cursor was last in it | The cursor goes into it |
+| `ready to resolve` | Claude's last comment says the thread needs no more discussion; resolving is still yours | Anyone comments after it; hidden while the thread is resolved |
 
-The marks live in memory only: a restart or `:Parley reload` clears them.
+`with Claude`, `unread` and `changed by Claude` live in memory only: a restart or `:Parley reload` clears them.
+`ready to resolve` is saved with Claude's comment in the thread file.
 
 When Claude's turn ends, the `Stop` hook runs `nvim -l <plugin>/skills/parley/parley.lua stop`, which clears
 `with Claude` in the Neovim that `$NVIM` names, the one whose terminal Claude runs in. Outside Neovim it does nothing.
@@ -241,7 +243,7 @@ nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command> [--dir <
 | --- | --- |
 | `list [--all\|--waiting]` | Print the unresolved threads (`--all`: every thread; `--waiting`: AI threads whose last comment is yours), each with its thread file |
 | `show <id> [<id> ...]` | Print each thread: where it is now, its code lines, its comments and its unsent reply |
-| `reply <id>` | Add Claude's comment, read from standard input, to an AI thread |
+| `reply <id> [--ready-to-resolve]` | Add Claude's comment, read from standard input, to an AI thread (`--ready-to-resolve`: the comment marks the thread ready to resolve) |
 | `new <path> <first> [<last>] [--title <t>] [--severity <s>]` | Start an AI thread on those lines with Claude's comment from standard input, and print its id |
 | `draft <id>` | Replace a GitLab thread's unsent text with standard input |
 | `stop` | Clear `with Claude` in the Neovim that `$NVIM` names (the `Stop` hook) |

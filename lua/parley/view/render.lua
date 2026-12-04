@@ -1,3 +1,4 @@
+local Format = require("parley.format")
 local Highlights = require("parley.view.highlights")
 
 local M = {}
@@ -58,6 +59,9 @@ function M.title(thread, first, last, outdated)
     end
     if outdated then
         text = text .. SEP .. outdated
+    end
+    if Format.ready_to_resolve(thread) then
+        text = text .. SEP .. "ready to resolve"
     end
     local rt = thread.rt
     if rt.with_agent then

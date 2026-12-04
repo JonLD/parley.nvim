@@ -341,6 +341,35 @@ return {
         end,
     },
     {
+        "reply --ready-to-resolve marks Claude's comment, and the thread is ready to resolve until anyone says more",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "why" } } })
+
+            H.eq(ok_run(p, "reply", t.id, "--ready-to-resolve", { stdin = "fixed it" }), "")
+            local saved = on_disk(p, t.id)
+            H.eq({ saved.comments[2].lines, saved.comments[2].ready_to_resolve }, { { "fixed it" }, true })
+            H.eq(heads(ok_run(p, "list")), { t.id .. " ai a.lua:2  ready to resolve  why" })
+            H.has(ok_run(p, "show", t.id), ("thread %s (ai) a.lua lines 2-2  ready to resolve\n"):format(t.id))
+
+            ok_run(p, "reply", t.id, { stdin = "one more thing" })
+            H.eq(on_disk(p, t.id).comments[3].ready_to_resolve, nil)
+            H.eq(heads(ok_run(p, "list")), { t.id .. " ai a.lua:2  -  why" })
+        end,
+    },
+    {
+        "reply takes no other flag, and --ready-to-resolve on a GitLab thread is refused",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "q" } } })
+            refused(p, t, "reply does not take --ready", "reply", t.id, "--ready", { stdin = "hi" })
+            refused(p, t, "reply takes one thread id", "reply", t.id, t.id, { stdin = "hi" })
+            local gl = H.seed(p, { path = "a.lua", first = 3, kind = "gl", comments = { { "You", "q" } } })
+            local msg = gl.id .. " is a GitLab thread; use draft to change its unsent text"
+            refused(p, gl, msg, "reply", gl.id, "--ready-to-resolve", { stdin = "hi" })
+        end,
+    },
+    {
         "draft refuses an AI thread",
         function()
             local p = H.project({ ["a.lua"] = LINES })
