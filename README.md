@@ -203,9 +203,9 @@ a shell). Claude Code may replace a cached copy only when the plugin's `version`
 Send threads to Claude in claudecode.nvim's terminal. `:Parley send` sends the AI thread under the cursor, waiting or
 not; `:Parley send all` sends every AI thread of the current buffer's thread folder that waits for Claude: not
 resolved, not already with Claude, and with an unsent reply or your comment last. Each thread's unsent reply becomes a
-sent comment, and parley types `/parley:parley Answer parley threads <id> <id> ..., using the parley skill.` into the
-Claude terminal and submits it. The slash command loads the skill with the prompt; it needs parley's Claude Code
-plugin, and works only with nothing typed before it at Claude's prompt. After text you had typed, the prompt is added
+sent comment, and parley types `/parley Answer parley threads <id> <id> ..., using the parley skill.` into the Claude
+terminal and submits it. The slash command loads the skill with the prompt, whether it came with parley's Claude Code
+plugin or you linked it into `~/.claude/skills`, and works only with nothing typed before it at Claude's prompt. After text you had typed, the prompt is added
 to it and Claude loads the skill itself. With `agent.focus = true`, claudecode.nvim then shows the terminal and puts
 the cursor in it.
 

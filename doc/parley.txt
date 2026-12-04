@@ -250,15 +250,14 @@ Send threads to Claude in claudecode.nvim's terminal with |:Parley-send| or
 |:Parley-send-all|. A thread waits for Claude when it is an AI thread, not
 resolved, not already with Claude, with an unsent reply or your comment last.
 Each thread's unsent reply becomes a sent comment, and parley types >
-    /parley:parley Answer parley threads <id> <id> ...,
-    using the parley skill.
+    /parley Answer parley threads <id> <id> ..., using the parley skill.
 <
-(on one line) into the Claude terminal and submits it. The slash command
-loads the skill with the prompt; it needs parley's Claude Code plugin, and
-works only with nothing typed before it at Claude's prompt. After text you
-had typed, the prompt is added to it and Claude loads the skill itself. With
-`agent.focus = true`, claudecode.nvim then shows the terminal and puts the
-cursor in it.
+into the Claude terminal and submits it. The slash command loads the skill
+with the prompt, whether it came with parley's Claude Code plugin or you
+linked it into `~/.claude/skills`, and works only with nothing typed before
+it at Claude's prompt. After text you had typed, the prompt is added to it
+and Claude loads the skill itself. With `agent.focus = true`, claudecode.nvim
+then shows the terminal and puts the cursor in it.
 
 When no Claude terminal is running, a send starts one through
 claudecode.nvim, as `:ClaudeCode` would, but leaves the cursor where it is

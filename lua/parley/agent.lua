@@ -14,8 +14,9 @@ local NO_TERMINAL = "no Claude terminal is running"
 local CLOSED = "the Claude terminal closed before Claude was ready; nothing was sent"
 local TIMED_OUT = "Claude did not start in time; the threads stay waiting"
 local PROMPT = "Answer parley threads %s, using the parley skill."
--- The skill's command in Claude Code, as the plugin in this repo installs it.
-local SKILL_COMMAND = "/parley:parley"
+-- The skill's command in Claude Code. The short name finds the skill however it was installed: Claude Code takes it
+-- for the plugin's `/parley:parley` too.
+local SKILL_COMMAND = "/parley"
 
 -- How often a start checks whether Claude is ready, and how long it waits, in milliseconds.
 local READY_CHECK_MS = 100

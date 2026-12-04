@@ -63,7 +63,7 @@ end
 -- What the default sender types: the prompt after the parley skill's slash command, and a newline that makes claudecode
 -- send it as a paste.
 local function typed_prompt(...)
-    return "/parley:parley " .. prompt(...) .. "\n"
+    return "/parley " .. prompt(...) .. "\n"
 end
 local function warnings(child)
     local out = {}
@@ -273,7 +273,7 @@ return {
             stub_claudecode(child)
             H.eq(
                 child:lua([[return { { require("parley.agent").terminal_send("hello") }, _G.got }]]),
-                { { true }, "/parley:parley hello\n" }
+                { { true }, "/parley hello\n" }
             )
             H.eq(
                 child:lua([[
