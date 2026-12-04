@@ -14,14 +14,16 @@ local ns = vim.api.nvim_create_namespace("parley_pos")
 local folders = {}
 -- buf -> { [id] = { thread = parley.Thread, first = extmark id|nil, last = extmark id } }
 local attached = {}
--- dir .. "/" .. id -> { timer = uv timer|nil, thread = parley.Thread }: a save that is waiting, or that failed and is
--- tried again by the next flush
+-- dir .. "/" .. id -> { timer = uv timer|nil, thread = parley.Thread, retried = boolean|nil }: a save that is waiting,
+-- or that failed and is tried again once after a moment (`retried`), then by the next edit or flush
 local pending = {}
 -- files whose read problem was reported in this Neovim
 local reported = {}
 -- dir .. "/" .. id -> true for a thread whose last save failed and was reported
 local failed = {}
 local listeners = {}
+-- Milliseconds before a failed save is tried once more, before it is reported.
+local RETRY_MS = 250
 
 local function bufnr(buf)
     return (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
@@ -206,9 +208,12 @@ local function write(thread)
     return text, err
 end
 
---- Writes the thread's file. A write that fails stays pending, and is reported once until one works again.
+--- Writes the thread's file. A write that fails stays pending. Unless `now`, it is first tried once more after
+--- `RETRY_MS`, since another program holding the file open only blocks it for an instant; a failure is reported once
+--- until a write works again.
+---@param now? boolean report a failure at once, as when flushing
 ---@return boolean saved
-local function save(thread)
+local function save(thread, now)
     local k = key(thread)
     local ok, err = write(thread)
     if ok then
@@ -216,7 +221,22 @@ local function save(thread)
         failed[k] = nil
         return true
     end
-    stop_timer(pending_entry(thread))
+    local entry = pending_entry(thread)
+    stop_timer(entry)
+    if err and not now and not entry.retried then
+        entry.retried = true
+        entry.timer = assert(vim.uv.new_timer())
+        entry.timer:start(
+            RETRY_MS,
+            0,
+            vim.schedule_wrap(function()
+                if pending[k] == entry then
+                    save(entry.thread)
+                end
+            end)
+        )
+        return false
+    end
     if err and not failed[k] then
         failed[k] = true
         Util.error(err)
@@ -610,7 +630,7 @@ end
 function M.flush()
     local entries = vim.tbl_values(pending)
     for _, entry in ipairs(entries) do
-        save(entry.thread)
+        save(entry.thread, true)
     end
 end
 

@@ -250,6 +250,76 @@ return {
         end,
     },
     {
+        "update tries again when the file is held open as its write is renamed over it",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-000b")
+            Store.save(dir, t)
+            local rename, calls = vim.uv.fs_rename, 0
+            vim.uv.fs_rename = function(...)
+                calls = calls + 1
+                if calls <= 2 then
+                    return nil, "EPERM: operation not permitted", "EPERM"
+                end
+                return rename(...)
+            end
+            local ok, text, err = pcall(Store.update, dir, t.id, function(thread)
+                thread.reply = { "mine" }
+                return thread
+            end)
+            vim.uv.fs_rename = rename
+            assert(ok, text)
+            H.eq({ type(text), err, calls }, { "string", nil, 3 })
+            H.eq(Store.read(dir, t.id).reply, { "mine" })
+            H.eq(files(dir), { t.id .. ".md" })
+        end,
+    },
+    {
+        "update gives the rename's error when the file stays held open",
+        function()
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-000c")
+            Store.save(dir, t)
+            local rename, calls = vim.uv.fs_rename, 0
+            vim.uv.fs_rename = function()
+                calls = calls + 1
+                return nil, "EBUSY: resource busy or locked", "EBUSY"
+            end
+            local ok, text, err = pcall(Store.update, dir, t.id, function(thread)
+                thread.reply = { "mine" }
+                return thread
+            end)
+            vim.uv.fs_rename = rename
+            assert(ok, text)
+            H.eq({ text, calls }, { nil, 5 })
+            H.has(err, "could not write " .. dir .. "/" .. t.id .. ".md: EBUSY")
+            H.eq(Store.read(dir, t.id).reply, { "hi" })
+            H.eq(files(dir), { t.id .. ".md" })
+        end,
+    },
+    {
+        "on Windows, a file another program holds open is written once it lets go",
+        function()
+            if not win then
+                return
+            end
+            local dir = H.tmpdir()
+            local t = sample("20261202T164700Z-000d")
+            Store.save(dir, t)
+            local held = assert(io.open(dir .. "/" .. t.id .. ".md", "rb"))
+            local function change(thread)
+                thread.reply = { "mine" }
+                return thread
+            end
+            local text, err = Store.update(dir, t.id, change)
+            H.eq(text, nil)
+            H.ok(err:match(": EPERM") or err:match(": EACCES") or err:match(": EBUSY"), err)
+            held:close()
+            H.ok(Store.update(dir, t.id, change))
+            H.eq(Store.read(dir, t.id).reply, { "mine" })
+        end,
+    },
+    {
         "update keeps a missing file's place only while it is missing",
         function()
             local dir = H.tmpdir()

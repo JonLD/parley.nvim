@@ -9,6 +9,11 @@ local is_windows = vim.fn.has("win32") == 1
 local SNAPSHOT_GRACE_S = 600
 -- How many times `update` reads, changes and writes a thread file that another program writes each time in between.
 local UPDATE_TRIES = 5
+-- Milliseconds `update` waits before its first try again when the rename was refused; each wait doubles.
+local HELD_WAIT_MS = 10
+-- The errors of a rename refused because another program has the file open at that instant, as on Windows while
+-- the other writer reads it.
+local HELD = { EPERM = true, EACCES = true, EBUSY = true }
 
 local function read_file(path)
     local f = io.open(path, "rb")
@@ -40,7 +45,7 @@ end
 --- Writes `text` beside `path`, in a file of this process's own, then renames it over `path`. With `unchanged`, the
 --- rename happens only when `unchanged()` is true just before it; otherwise nothing is written and the result is false.
 ---@param unchanged? fun(): boolean
----@return boolean|nil ok, string|nil err
+---@return boolean|nil ok, string|nil err, boolean|nil held the rename was refused as `HELD` names
 local function write_file(path, text, unchanged)
     local tmp = ("%s.%d.tmp"):format(path, vim.uv.os_getpid())
     local function fail(err)
@@ -64,9 +69,10 @@ local function write_file(path, text, unchanged)
         vim.uv.fs_unlink(tmp)
         return false
     end
-    local renamed, rename_err = vim.uv.fs_rename(tmp, path)
+    local renamed, rename_err, rename_name = vim.uv.fs_rename(tmp, path)
     if not renamed then
-        return fail(rename_err)
+        local _, err = fail(rename_err)
+        return nil, err, HELD[rename_name] == true
     end
     return true
 end
@@ -299,28 +305,35 @@ end
 --- the tool). `change` is given what `read` gives, and returns the thread to write and the lines it quotes, or nil
 --- and why not (nil to write nothing without a word). The file is renamed into place only while it still holds the
 --- text that was read, or is still missing: when another writer got in between, all of it runs again from a new read.
+--- So it does, after a short wait, when the rename is refused because another program has the file open.
 ---@param change fun(thread?: parley.Thread, text?: string, err?: string): parley.Thread?, string[]|string|nil
 ---@return string|nil text what was written, string|nil err
 function M.update(dir, id, change)
     local path = vim.fs.joinpath(dir, id .. ".md")
-    for _ = 1, UPDATE_TRIES do
+    local wait, last_err = HELD_WAIT_MS, nil
+    for try = 1, UPDATE_TRIES do
         local thread, text, read_err = M.read(dir, id)
         local new, quote = change(thread, text, read_err)
         if not new then
             return nil, quote --[[@as string|nil]]
         end
         local written = serialise(new, quote --[[@as string[]|nil]])
-        local ok, err = write_file(path, written, function()
+        local ok, err, held = write_file(path, written, function()
             local now, now_err = read_text(path)
             return not now_err and now == text
         end)
         if ok then
             return written
-        elseif ok == nil then
+        elseif ok == nil and not held then
             return nil, err
         end
+        last_err = held and err or nil
+        if held and try < UPDATE_TRIES then
+            vim.uv.sleep(wait)
+            wait = wait * 2
+        end
     end
-    return nil, ("could not write %s: another program changed it each time"):format(path)
+    return nil, last_err or ("could not write %s: another program changed it each time"):format(path)
 end
 
 --- Deletes a thread's file. One that is gone already counts as deleted.

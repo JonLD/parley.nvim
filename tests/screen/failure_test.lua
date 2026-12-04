@@ -79,6 +79,48 @@ return {
         end,
     },
     {
+        "a save that fails once is tried again shortly, and only a second failure is reported",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = TWO })
+            local child = start(p)
+            edit(child, p.root .. "/a.lua")
+            local function fail_next(n)
+                child:lua(
+                    [[
+                        local Store = require("parley.store")
+                        _G.real_update = _G.real_update or Store.update
+                        _G.fails = ...
+                        Store.update = function(...)
+                            if _G.fails > 0 then
+                                _G.fails = _G.fails - 1
+                                return nil, "could not write it: EPERM: operation not permitted"
+                            end
+                            return _G.real_update(...)
+                        end
+                    ]],
+                    n
+                )
+            end
+            local function reply(text)
+                child:lua([[local Threads = require("parley.threads") Threads.set_reply(Threads.for_buf(0)[1], ...)]], {
+                    text,
+                })
+                child:settle(800)
+            end
+
+            fail_next(1)
+            reply("once")
+            H.eq(reply_on_disk(t), { "once" })
+            H.eq(errors(child), {})
+
+            fail_next(2)
+            reply("twice")
+            H.eq(#errors(child), 1)
+            H.has(errors(child)[1][1], "EPERM")
+        end,
+    },
+    {
         "a thread file that cannot be deleted is reported and the thread stays",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
