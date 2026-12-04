@@ -58,16 +58,19 @@ parley maps none of its actions to keys. A suggested `keys` spec for them:
 
 ```lua
 keys = {
-    { "<leader>in", function() require("parley").new_thread() end, mode = { "n", "x" }, desc = "New thread (Parley)" },
-    { "<leader>ir", function() require("parley").reply() end, desc = "Reply to thread (Parley)" },
-    { "<leader>id", function() require("parley").resolve() end, desc = "Resolve thread (Parley)" },
-    { "<leader>ix", function() require("parley").delete() end, desc = "Delete thread (Parley)" },
-    { "<leader>is", function() require("parley").send() end, desc = "Send thread to Claude (Parley)" },
-    { "<leader>iS", function() require("parley").send_all() end, desc = "Send waiting threads to Claude (Parley)" },
-    { "]r", function() require("parley").jump(1) end, desc = "Next thread (Parley)" },
-    { "[r", function() require("parley").jump(-1) end, desc = "Previous thread (Parley)" },
+    { "<leader>in", "<Cmd>Parley new<CR>", mode = { "n", "x" }, desc = "New thread (Parley)" },
+    { "<leader>ir", "<Cmd>Parley reply<CR>", desc = "Reply to thread (Parley)" },
+    { "<leader>id", "<Cmd>Parley resolve<CR>", desc = "Resolve thread (Parley)" },
+    { "<leader>ix", "<Cmd>Parley delete<CR>", desc = "Delete thread (Parley)" },
+    { "<leader>is", "<Cmd>Parley send<CR>", desc = "Send thread to Claude (Parley)" },
+    { "<leader>iS", "<Cmd>Parley send all<CR>", desc = "Send waiting threads to Claude (Parley)" },
+    { "]r", "<Cmd>Parley next<CR>", desc = "Next thread (Parley)" },
+    { "[r", "<Cmd>Parley prev<CR>", desc = "Previous thread (Parley)" },
 },
 ```
+
+`<Cmd>` runs the command without showing the command line. In visual mode `:Parley new` gets no range from it and
+takes the selection instead, so the one key works in both modes.
 
 ## Configuration
 
