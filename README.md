@@ -108,6 +108,9 @@ parley.nvim comes with the following defaults:
         -- Claude terminal. A function(prompt) returning true, or false
         -- and why not, replaces that, for another agent or terminal.
         send = nil,
+        -- Whether the default sender shows and focuses the Claude
+        -- terminal after typing the prompt, and focuses one it starts.
+        focus = false,
     },
 }
 ```
@@ -195,19 +198,25 @@ If Claude Code runs a cached copy, refresh it after the skill or the hook change
 a shell). Claude Code may replace a cached copy only when the plugin's `version` in
 `claude/.claude-plugin/plugin.json` changes.
 
-Start Claude in Neovim with claudecode.nvim (`:ClaudeCode`), then send it threads. `:Parley send` sends the AI thread
-under the cursor, waiting or not; `:Parley send all` sends every AI thread of the current buffer's thread folder that
-waits for Claude: not resolved, not already with Claude, and with an unsent reply or your comment last. Each
-thread's unsent reply becomes a sent comment, and parley types
-`Answer parley threads <id> <id> ..., using the parley skill.` into the Claude terminal and submits it. Without
-claudecode.nvim, set `agent.send` to a function that hands the prompt to your agent.
+Send threads to Claude in claudecode.nvim's terminal. `:Parley send` sends the AI thread under the cursor, waiting or
+not; `:Parley send all` sends every AI thread of the current buffer's thread folder that waits for Claude: not
+resolved, not already with Claude, and with an unsent reply or your comment last. Each thread's unsent reply becomes a
+sent comment, and parley types `Answer parley threads <id> <id> ..., using the parley skill.` into the Claude terminal
+and submits it. With `agent.focus = true`, claudecode.nvim then shows the terminal and puts the cursor in it.
+
+When no Claude terminal is running, a send starts one through claudecode.nvim, as `:ClaudeCode` would, but leaves the
+cursor where it is unless `agent.focus` is set. The threads are with Claude at once, and parley types the prompt when
+Claude is ready; a send made meanwhile joins that prompt. If Claude is not ready within 30 seconds, or its terminal
+closes first, parley says so and the threads are no longer with Claude; their sent comments stay. claudecode.nvim must
+be loaded already: a send does not load it. Without claudecode.nvim, set `agent.send` to a function that hands the
+prompt to your agent; parley then starts nothing.
 
 Claude writes its answers into the thread files, and parley takes them into the threads on screen. If Claude changes
 an unsent reply you are typing in, your text is kept and you are told. A thread's title line carries marks:
 
 | Mark | Means | Cleared when |
 | --- | --- | --- |
-| `with Claude` | Sent, and not answered yet | Claude answers it, its turn ends, or its terminal closes |
+| `with Claude` | Sent, and not answered yet | Claude answers it, its turn ends, its terminal closes, or a Claude it started is not ready in time |
 | `unread` | Claude wrote in it since the cursor was last in it | The cursor goes into it |
 | `changed by Claude` | A GitLab thread whose unsent text Claude changed since the cursor was last in it | The cursor goes into it |
 
@@ -299,7 +308,7 @@ branch and thread folder (or why it has none) and whether the folder can be writ
 temporary probe file), thread files that could not be
 read, the thread folders watched for changes made outside Neovim, checkouts and thread folders that could not be
 watched, default keys that a buffer-local map of yours keeps parley from mapping in the current buffer, and how
-threads reach Claude (claudecode.nvim's terminal, if one is running, or your `agent.send`).
+threads reach Claude (claudecode.nvim's terminal, running or started by a send, or your `agent.send`).
 
 ## Tests
 

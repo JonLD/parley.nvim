@@ -63,24 +63,29 @@ return {
         end,
     },
     {
-        "the Claude section names the sender, or says that no Claude terminal runs",
+        "the Claude section names the sender, or says that a send starts Claude",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })
             local child = start(p)
             edit(child, p.root .. "/a.lua")
             local report = health(child)
-            H.eq(
-                lines_with(report, "Claude terminal"),
-                { "- no Claude terminal is running, so threads cannot be sent" }
-            )
+            H.eq(lines_with(report, "claudecode.nvim is not loaded"), {
+                "- claudecode.nvim is not loaded, so threads cannot be sent",
+            })
             H.eq(lines_with(report, "WARNING"), {})
-            local buf = child:lua([[
-                local buf = vim.api.nvim_create_buf(false, true)
+            child:lua([[
+                _G.buf = nil
                 package.loaded["claudecode.terminal"] = {
-                    get_active_terminal_bufnr = function() return buf end,
+                    get_active_terminal_bufnr = function() return _G.buf end,
                     send_to_terminal = function() return true end,
                 }
-                return buf
+                package.loaded["claudecode"] = { is_claude_connected = function() return false end }
+            ]])
+            child:cmd("bwipeout!")
+            H.eq(lines_with(health(child), "Claude terminal"), { "- no Claude terminal is running: a send starts one" })
+            local buf = child:lua([[
+                _G.buf = vim.api.nvim_create_buf(false, true)
+                return _G.buf
             ]])
             child:cmd("bwipeout!")
             H.has(health(child), ("OK threads are typed into claudecode.nvim's Claude terminal, buffer %d"):format(buf))

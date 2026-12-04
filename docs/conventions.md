@@ -86,6 +86,11 @@ the pattern a structural choice follows, or say that folke has none.
   and `lua/sidekick/cli/terminal.lua` (the terminal a tool runs in). parley's sender is one replaceable function
   (`agent.send`), as its spec decided, not sidekick's named backends with `is_running`. With a custom sender, "with
   Claude" clears only on an answer or a `Stop`.
+- **Starting a CLI tool and sending once it is ready:** sidekick `lua/sidekick/cli/terminal.lua` (`M:start`'s
+  `ready` timer, polling every 100 ms with a deadline, and `send_queue`, drained by `M:on_ready`). parley's default
+  sender starts claudecode.nvim's terminal and waits the same way, in `agent.lua`'s module-local `starting`, taking
+  claudecode's connection, held for a settle delay, as the sign that Claude is ready, where sidekick waits for the
+  terminal's output to stop changing.
 - **Context sent to a CLI tool:** sidekick `lua/sidekick/cli/context/` (`selection.lua`, `location.lua`,
   `diagnostics.lua`, gathered by `context/init.lua`).
 - **Processes:** sidekick `lua/sidekick/cli/procs.lua` (a process's parent, children, folder and environment), and
@@ -1002,8 +1007,8 @@ parley:
   `thread_of`, `sync`, `wipe`, ...) works on threads and buffers, and its autocommand handlers call the object's
   methods.
 - `threads`, `pane`, `store`, `watch`, `carry`, `format`, `merge` and `agent` are modules, each one store or
-  service for the whole of Neovim. `agent` keeps its state in module locals (the Claude terminal last sent to), as
-  sidekick's `status.lua` does. `cli` is a module of the tool's commands, run by `claude/skills/parley/parley.lua`
+  service for the whole of Neovim. `agent` keeps its state in module locals (the Claude terminal last sent to, and
+  the start that waits for Claude to be ready), as sidekick's `status.lua` does. `cli` is a module of the tool's commands, run by `claude/skills/parley/parley.lua`
   outside the editor; `claude/` holds no Lua module.
 
 Who may change what:

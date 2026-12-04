@@ -11,6 +11,7 @@ local M = {}
 
 ---@class parley.AgentOpts
 ---@field send? fun(prompt: string): boolean, string|nil
+---@field focus? boolean
 
 ---@class parley.KeysOpts
 ---@field down? string|false
@@ -63,6 +64,9 @@ local defaults = {
         -- Claude terminal. A function(prompt) returning true, or false
         -- and why not, replaces that, for another agent or terminal.
         send = nil,
+        -- Whether the default sender shows and focuses the Claude
+        -- terminal after typing the prompt, and focuses one it starts.
+        focus = false,
     },
 }
 
@@ -121,8 +125,13 @@ local function check(opts)
     local agent = opts.agent
     if not expect("agent", type(agent) == "table", "a table", agent) then
         opts.agent = fresh.agent
-    elseif not expect("agent.send", agent.send == nil or type(agent.send) == "function", "a function", agent.send) then
-        agent.send = fresh.agent.send
+    else
+        if not expect("agent.send", agent.send == nil or type(agent.send) == "function", "a function", agent.send) then
+            agent.send = fresh.agent.send
+        end
+        if not expect("agent.focus", type(agent.focus) == "boolean", "true or false", agent.focus) then
+            agent.focus = fresh.agent.focus
+        end
     end
 
     if not expect("keys", type(opts.keys) == "table", "a table of keys", opts.keys) then

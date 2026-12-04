@@ -134,7 +134,8 @@ return {
                 },
                 { { keys = { down = 1 } }, "keys.down", "j" },
                 { { keys = { down = "" } }, "keys.down", "j" },
-                { { agent = 3 }, "agent", {} },
+                { { agent = 3 }, "agent", { focus = false } },
+                { { agent = { focus = "yes" } }, "agent.focus", false },
             }
             for _, case in ipairs(cases) do
                 local opts, key, default = case[1], case[2], case[3]
@@ -202,6 +203,7 @@ return {
                         send = function()
                             return true
                         end,
+                        focus = true,
                     },
                 })
                 H.eq(notes, {})

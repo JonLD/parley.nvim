@@ -206,13 +206,16 @@ local function check_agent()
         health.ok("threads are sent through agent.send, a function of your own")
         return
     end
-    local buf = require("parley.agent").session()
+    local Agent = require("parley.agent")
+    local buf = Agent.session()
     if buf then
         health.ok(("threads are typed into claudecode.nvim's Claude terminal, buffer %d"):format(buf))
+    elseif Agent.available() then
+        health.info("no Claude terminal is running: a send starts one")
     else
         -- Sending to Claude is optional, so this is not a warning.
-        health.info("no Claude terminal is running, so threads cannot be sent")
-        health.info("start one with :ClaudeCode, from claudecode.nvim, or set agent.send to a function of your own")
+        health.info("claudecode.nvim is not loaded, so threads cannot be sent")
+        health.info("load claudecode.nvim, or set agent.send to a function of your own")
     end
 end
 
