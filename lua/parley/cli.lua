@@ -154,15 +154,25 @@ local function file_of(repo, id)
     return vim.fs.joinpath(repo.dir, id .. ".md")
 end
 
---- The one thread id command `name` takes in `args`. Only letters, digits and "-" pass, so an id cannot name a path.
+--- Why `id` is not a thread id, or nil when it is. Only letters, digits and "-" pass, so an id cannot name a path.
+---@param id string
+---@return string|nil
+local function not_an_id(id)
+    if not id:match("^[%w%-]+$") then
+        return "not a thread id: " .. id
+    end
+end
+
+--- The one thread id command `name` takes in `args`.
 ---@return string|nil id, string|nil err
 local function id_in(name, args)
     local id = args[1]
     if not id or #args > 1 then
         return nil, name .. " takes one thread id"
     end
-    if not id:match("^[%w%-]+$") then
-        return nil, "not a thread id: " .. id
+    local bad = not_an_id(id)
+    if bad then
+        return nil, bad
     end
     return id
 end
@@ -210,22 +220,17 @@ function M.commands.list(run, args)
     return 0
 end
 
---- Prints one thread: where it is, its code lines, its comments and its unsent reply.
-function M.commands.show(run, args)
-    local id, bad = id_in("show", args)
-    if not id then
-        return fail(run.io, bad)
-    end
-    local repo, err = repo_of(run)
-    if not repo then
-        return fail(run.io, err)
-    end
+--- Thread `id` as `show` prints it: where it is, its code lines, its comments and its unsent reply.
+---@param repo parley.Repo
+---@param id string
+---@return string[]|nil lines, string|nil err
+local function shown(repo, id)
     local file = file_of(repo, id)
     local thread, _, read_err = Store.read(repo.dir, id)
     if read_err then
-        return fail(run.io, ("%s: %s"):format(file, read_err))
+        return nil, ("%s: %s"):format(file, read_err)
     elseif not thread then
-        return fail(run.io, ("no thread %s in %s"):format(id, repo.dir))
+        return nil, ("no thread %s in %s"):format(id, repo.dir)
     end
 
     local where = place(repo, thread)
@@ -261,8 +266,39 @@ function M.commands.show(run, args)
         vim.list_extend(out, { "", "unsent (draft):" })
         vim.list_extend(out, thread.reply)
     end
+    return out
+end
+
+--- Prints each thread named, in the order given, a line of dashes between them. An id with no readable thread is
+--- reported and the others still printed.
+function M.commands.show(run, args)
+    if #args == 0 then
+        return fail(run.io, "show takes one or more thread ids")
+    end
+    for _, id in ipairs(args) do
+        local bad = not_an_id(id)
+        if bad then
+            return fail(run.io, bad)
+        end
+    end
+    local repo, err = repo_of(run)
+    if not repo then
+        return fail(run.io, err)
+    end
+    local out, code = {}, 0
+    for _, id in ipairs(args) do
+        local lines, why = shown(repo, id)
+        if lines then
+            if #out > 0 then
+                vim.list_extend(out, { "", ("-"):rep(40), "" })
+            end
+            vim.list_extend(out, lines)
+        else
+            code = fail(run.io, why)
+        end
+    end
     print_lines(run.io, out)
-    return 0
+    return code
 end
 
 --- Standard input as lines: CRLF made LF and one trailing newline dropped. Nil when it holds no text.

@@ -212,6 +212,39 @@ return {
         end,
     },
     {
+        "show prints several threads in the order given, a line of dashes between them",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local a = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "first" } } })
+            local b = H.seed(p, { path = "a.lua", first = 4, comments = { { "You", "second" } } })
+            local out = ok_run(p, "show", b.id, a.id)
+            local one, two = ok_run(p, "show", b.id), ok_run(p, "show", a.id)
+            H.eq(out, one .. "\n" .. ("-"):rep(40) .. "\n\n" .. two)
+        end,
+    },
+    {
+        "show with an unknown id among several prints the others and fails",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local a = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "first" } } })
+            local res = tool(p.root, p.base, "show", "20260101T000000Z-ffff", a.id)
+            H.eq(res.code, 1)
+            H.has(res.stderr, "parley: no thread 20260101T000000Z-ffff in ")
+            H.eq(res.stdout, ok_run(p, "show", a.id))
+        end,
+    },
+    {
+        "show with no id or a bad id prints nothing",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local a = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "first" } } })
+            local res = tool(p.root, p.base, "show")
+            H.eq({ res.code, res.stderr, res.stdout }, { 1, "parley: show takes one or more thread ids\n", "" })
+            res = tool(p.root, p.base, "show", a.id, "../x")
+            H.eq({ res.code, res.stderr, res.stdout }, { 1, "parley: not a thread id: ../x\n", "" })
+        end,
+    },
+    {
         "show gives the title and severity when set",
         function()
             local p = H.project({ ["a.lua"] = LINES })

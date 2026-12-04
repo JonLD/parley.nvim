@@ -38,7 +38,8 @@ are some, and you are in the checkout their code is in, theirs live under anothe
   `list --all` every thread. Each thread is two lines,
   `<id> <kind> <path>:<lines>  <flags>  <title or first words>` and then `  file: <thread file>`. `kind` is `ai`
   (a thread between the user and you) or `gl` (a GitLab thread).
-- `show <id>` prints one thread: where it is now, its code lines, its comments, and any unsent draft.
+- `show <id> [<id> ...]` prints each thread: where it is now, its code lines, its comments, and any unsent draft,
+  with a line of dashes between threads. Give it every id you were sent in one call.
 - `reply <id>` adds your comment to an AI thread.
 - `draft <id>` replaces the whole unsent text of a GitLab thread.
 - `new <path> <first> [<last>] [--title <t>] [--severity <s>]` starts an AI thread on those lines of a file, with
