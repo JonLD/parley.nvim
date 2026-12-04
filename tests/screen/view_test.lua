@@ -100,6 +100,22 @@ return {
         end,
     },
     {
+        "undoing a line added above a thread on the last line moves it back without an error",
+        function()
+            local child = open({ { first = 40, comments = TWO } })
+            child:keys("40GO<Esc>")
+            child:settle()
+            child:keys("u")
+            child:settle()
+            local messages = child:lua([[return vim.fn.execute("messages")]])
+            H.ok(not messages:find("parley:"), messages)
+            H.eq(child:lua([[return select(2, require("parley.threads").by_line(0))]]), { 40 })
+            child:keys("zt")
+            child:settle()
+            H.ok(child:row("Claude  first"), table.concat(child:screen(), "\n"))
+        end,
+    },
+    {
         "a resolved thread is one summary line",
         function()
             local child = open({ { first = 7, comments = TWO, resolved = true } })

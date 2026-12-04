@@ -18,6 +18,7 @@ local STATUSCOLUMN = "%{%v:lua.require'parley.view.thread_buf'.bar()%}"
 ---@field floats table<string, integer> thread id -> float window
 ---@field cfg table<string, vim.api.keyset.win_config> thread id -> config last set
 ---@field pos table<string, { line: integer, off: integer, rows: integer }> thread id -> where its rows sit
+---@field tick? integer the buffer's changedtick when `pos` was worked out
 ---@field marks integer[] extmark ids, in line order
 ---@field mark_rows table<integer, { n: integer, above: boolean }> extmark id -> rows it reserves
 ---@field textoff? integer the text column its floats were last placed at
@@ -58,6 +59,13 @@ function CW.ensure(win)
         self.pos, self.marks, self.mark_rows, self.buf = {}, {}, {}, buf
     end
     return self
+end
+
+--- Whether the buffer's text has changed since `pos` was worked out, so its line numbers may name lines that are
+--- gone. An undo can move the cursor, and so place the floats, before the change that lays them out again.
+---@return boolean
+function CW:stale()
+    return self.tick ~= nil and api.nvim_buf_is_valid(self.buf) and api.nvim_buf_get_changedtick(self.buf) ~= self.tick
 end
 
 --- The live objects, by window. Read-only to callers.
@@ -168,6 +176,7 @@ function CW:blocks()
     local width = math.max(info.width - info.textoff, 10)
     local blocks, shown = {}, {}
     self.pos = {}
+    self.tick = api.nvim_buf_get_changedtick(self.buf)
     for _, line in ipairs(lines) do
         local virt = {}
         -- The open thread whose box still needs its bottom edge.

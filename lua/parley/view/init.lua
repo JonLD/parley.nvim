@@ -32,7 +32,8 @@ function M.focused()
     return nil
 end
 
---- `full`: measure every thread and reserve its rows, then place the floats. Otherwise place the floats only.
+--- `full`: measure every thread and reserve its rows, then place the floats. Otherwise place the floats only, unless
+--- a code window's text changed since it was measured.
 --- `scrolled`: the windows that scrolled, as a set, when a scroll is the reason for the refresh.
 ---@param full? boolean
 ---@param scrolled? table<integer, true>
@@ -42,6 +43,14 @@ function M.refresh(full, scrolled)
     end
     busy = true
     local ok, err = xpcall(function()
+        if not full then
+            for _, code_win in pairs(CodeWin.all()) do
+                if code_win:stale() then
+                    full = true
+                    break
+                end
+            end
+        end
         if full then
             Layout.update()
         end
