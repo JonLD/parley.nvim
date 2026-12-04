@@ -3,6 +3,10 @@
 -- $PARLEY_NVIM; the parley that the Neovim named by $NVIM runs; lazy.nvim's default install folder. Claude Code may run
 -- this file from a copy in its plugin cache, outside any checkout; the later ones find parley from there.
 
+-- The tool interface this skill was written for, { major, minor }. parley.nvim's code is installed apart from this
+-- file, so it may be older or newer: it fits when it has the same major and the same or a later minor.
+local NEEDS = { 1, 1 }
+
 local function has_parley(dir)
     return dir ~= nil and vim.uv.fs_stat(vim.fs.joinpath(dir, "lua", "parley", "cli.lua")) ~= nil
 end
@@ -43,6 +47,37 @@ local finders = {
     end,
 }
 
+--- The command: the first argument that is not --dir or its folder.
+local function command()
+    local i = 1
+    while arg[i] == "--dir" do
+        i = i + 2
+    end
+    return arg[i]
+end
+
+--- Why parley.nvim's `interface` does not fit `NEEDS`, or nil when it does.
+---@param interface any
+---@return string|nil
+local function misfit(interface, root)
+    local needs = ("%d.%d"):format(NEEDS[1], NEEDS[2])
+    local valid = type(interface) == "table" and type(interface[1]) == "number" and type(interface[2]) == "number"
+    if valid and interface[1] == NEEDS[1] and interface[2] >= NEEDS[2] then
+        return nil
+    end
+    local has = valid and ("%d.%d"):format(interface[1], interface[2]) or "no tool interface"
+    if valid and interface[1] > NEEDS[1] then
+        return (
+            "the parley.nvim at %s has tool interface %s, newer than the %s this skill was written for; "
+            .. "update the parley Claude plugin"
+        ):format(root, has, needs)
+    end
+    return (
+        "this skill needs tool interface %s or a later %d.x, but the parley.nvim at %s has %s; "
+        .. "update parley.nvim"
+    ):format(needs, NEEDS[1], root, has)
+end
+
 local root
 for _, find in ipairs(finders) do
     local dir = find()
@@ -52,13 +87,8 @@ for _, find in ipairs(finders) do
     end
 end
 if not root then
-    -- The command is the first argument that is not --dir or its folder.
-    local i = 1
-    while arg[i] == "--dir" do
-        i = i + 2
-    end
     -- The Stop hook runs wherever Claude does; without parley there is nothing for it to do.
-    if arg[i] == "stop" then
+    if command() == "stop" then
         os.exit(0)
     end
     io.stderr:write("parley: could not find parley.nvim; set $PARLEY_NVIM to its folder\n")
@@ -72,7 +102,17 @@ vim.opt.rtp:prepend(root)
 -- meets itself; what parley's modules would also notify in Neovim, such as git not running, would print it twice.
 vim.notify = function() end
 local ran, code = pcall(function()
-    return require("parley.cli").main(arg, {
+    local cli = require("parley.cli")
+    local why = misfit(cli.INTERFACE, root)
+    if why then
+        -- The Stop hook stays quiet, as it does when parley cannot be found.
+        if command() == "stop" then
+            return 0
+        end
+        io.stderr:write("parley: " .. why .. "\n")
+        return 1
+    end
+    return cli.main(arg, {
         stdin = function()
             return io.stdin:read("*a")
         end,

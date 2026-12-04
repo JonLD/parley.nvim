@@ -82,6 +82,21 @@ local function refused(p, t, msg, ...)
     H.eq(H.read(file_of(t)), before)
 end
 
+--- Runs a copy of the tool, as Claude Code's plugin cache holds it, against a stand-in parley.nvim whose cli.lua
+--- declares `interface` (nil: none) and prints the arguments it ran with.
+---@return vim.SystemCompleted
+local function tool_with_interface(interface, ...)
+    local skill, fake = H.tmpdir(), H.tmpdir()
+    vim.fn.writefile(vim.fn.readfile(H.root .. "/claude/skills/parley/parley.lua", "b"), skill .. "/parley.lua", "b")
+    vim.fn.mkdir(fake .. "/lua/parley", "p")
+    vim.fn.writefile({
+        ("return { INTERFACE = %s,"):format(vim.inspect(interface)),
+        '    main = function(args, io) io.out("ran " .. table.concat(args, " ") .. "\\n") return 0 end }',
+    }, fake .. "/lua/parley/cli.lua")
+    local cmd = { vim.v.progpath, "--clean", "-l", skill .. "/parley.lua", ... }
+    return vim.system(cmd, { text = true, env = { NVIM = "", PARLEY_NVIM = fake } }):wait()
+end
+
 return {
     {
         "list shows each unresolved thread with its file",
@@ -583,6 +598,53 @@ return {
         function()
             local nobody = vim.fn.has("win32") == 1 and "\\\\.\\pipe\\parley-test-nobody" or vim.fn.tempname()
             local res = tool(H.tmpdir(), H.tmpdir(), "stop", { env = { NVIM = nobody } })
+            H.eq({ res.code, res.stdout, res.stderr }, { 0, "", "" })
+        end,
+    },
+    {
+        "the skill needs the tool interface this checkout provides",
+        function()
+            local text = table.concat(H.read(H.root .. "/claude/skills/parley/parley.lua"), "\n")
+            local major, minor = text:match("local NEEDS = { (%d+), (%d+) }")
+            H.eq({ tonumber(major), tonumber(minor) }, require("parley.cli").INTERFACE)
+        end,
+    },
+    {
+        "the tool runs a parley.nvim whose interface has the skill's major and the same or a later minor",
+        function()
+            local major, minor = unpack(require("parley.cli").INTERFACE)
+            for _, interface in ipairs({ { major, minor }, { major, minor + 1 } }) do
+                local res = tool_with_interface(interface, "list", "--all")
+                H.eq({ res.code, res.stdout, res.stderr }, { 0, "ran list --all\n", "" })
+            end
+        end,
+    },
+    {
+        "the tool refuses a parley.nvim whose interface does not fit, and says which side to update",
+        function()
+            local major, minor = unpack(require("parley.cli").INTERFACE)
+            local needs = ("%d.%d"):format(major, minor)
+            local cases = {
+                { { major, minor - 1 }, ("%d.%d"):format(major, minor - 1), "update parley.nvim" },
+                { { major - 1, 9 }, ("%d.9"):format(major - 1), "update parley.nvim" },
+                { nil, "no tool interface", "update parley.nvim" },
+                { { major + 1, 0 }, ("%d.0"):format(major + 1), "update the parley Claude plugin" },
+            }
+            for _, case in ipairs(cases) do
+                local res = tool_with_interface(case[1], "list")
+                H.eq({ res.code, res.stdout }, { 1, "" }, vim.inspect(case))
+                H.ok(vim.startswith(res.stderr, "parley: "), res.stderr)
+                H.eq(select(2, res.stderr:gsub("\n", "")), 1, res.stderr)
+                H.has(res.stderr, needs)
+                H.has(res.stderr, case[2])
+                H.has(res.stderr, case[3])
+            end
+        end,
+    },
+    {
+        "stop says nothing when the interface does not fit",
+        function()
+            local res = tool_with_interface(nil, "stop")
             H.eq({ res.code, res.stdout, res.stderr }, { 0, "", "" })
         end,
     },

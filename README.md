@@ -252,6 +252,10 @@ The tool cannot resolve, delete or post. It finds the thread folder as `dir` doe
 given by `--dir` or `$PARLEY_DIR`. A `dir` function cannot reach the tool, so with one Claude cannot find the
 threads. Claude Code may ask before running `nvim -l`; allow it, or add a permission rule for it.
 
+The Claude plugin and parley.nvim are installed and updated apart. Before each command the tool checks that the
+parley.nvim it finds has the tool interface the skill was written for (the same major version, and the same or a
+later minor), and otherwise stops with one line saying which of the two to update.
+
 ## Highlights
 
 Every group is defined with `default = true`, so a colourscheme or your config can set it first. The colours are

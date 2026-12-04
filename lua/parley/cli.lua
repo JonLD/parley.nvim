@@ -5,6 +5,11 @@ local Store = require("parley.store")
 
 local M = {}
 
+--- The tool interface this code provides, { major, minor }, which the skill's parley.lua checks before running a
+--- command. A new command or flag raises the minor; removing or changing one raises the major and resets the minor.
+--- Change `NEEDS` in claude/skills/parley/parley.lua to match.
+M.INTERFACE = { 1, 1 }
+
 --- Where the tool reads and writes.
 ---@class parley.CliIO
 ---@field stdin fun(): string

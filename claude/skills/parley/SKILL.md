@@ -30,7 +30,8 @@ EOF
 
 A failure is one `parley: ` line on stderr and exit code 1. If the tool finds no threads where the user says there
 are some, and you are in the checkout their code is in, theirs live under another base folder: ask for it and pass
-`--dir <folder>`.
+`--dir <folder>`. If the failure says to update parley.nvim or the parley Claude plugin, the two are out of step:
+stop, and pass that line on to the user.
 
 ## Commands
 
