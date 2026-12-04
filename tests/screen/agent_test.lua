@@ -60,6 +60,10 @@ end
 local function prompt(...)
     return ("Answer parley threads %s, using the parley skill."):format(table.concat({ ... }, " "))
 end
+-- What the default sender types: the prompt on a line of its own, below anything already typed at Claude's prompt.
+local function typed_prompt(...)
+    return "\n" .. prompt(...)
+end
 local function warnings(child)
     local out = {}
     for _, note in ipairs(child:lua([[return _G.notes]])) do
@@ -268,7 +272,7 @@ return {
             stub_claudecode(child)
             H.eq(
                 child:lua([[return { { require("parley.agent").terminal_send("hello") }, _G.got }]]),
-                { { true }, "hello" }
+                { { true }, "\nhello" }
             )
             H.eq(
                 child:lua([[
@@ -314,7 +318,7 @@ return {
             child:settle(300)
             H.eq(#typed(child), 0, "typed as soon as Claude connected")
             child:settle(READY_MS)
-            H.eq(typed(child), { prompt(t.id) })
+            H.eq(typed(child), { typed_prompt(t.id) })
             H.ok(with_claude(child), "the header does not say with Claude: " .. header(child))
             H.eq(warnings(child), {})
         end,
@@ -340,7 +344,7 @@ return {
             H.ok(with_claude(child), "the header does not say with Claude: " .. header(child))
             child:lua([[_G.connected = true]])
             child:settle(READY_MS)
-            H.eq(typed(child), { prompt(t.id) })
+            H.eq(typed(child), { typed_prompt(t.id) })
             H.eq(warnings(child), {})
         end,
     },
@@ -400,7 +404,7 @@ return {
             child:settle(READY_MS)
             local ids = { a.id, b.id }
             table.sort(ids)
-            H.eq(typed(child), { prompt(unpack(ids)) })
+            H.eq(typed(child), { typed_prompt(unpack(ids)) })
             H.eq(warnings(child), {})
         end,
     },
@@ -442,7 +446,7 @@ return {
             local child = start(p, false)
             stub_claudecode(child)
             send_line(child, 5)
-            H.eq(child:lua([[return _G.got]]), prompt(t.id))
+            H.eq(child:lua([[return _G.got]]), typed_prompt(t.id))
             H.ok(with_claude(child), "the header does not say with Claude: " .. header(child))
             child:lua([[
                 local other = vim.api.nvim_create_buf(false, true)

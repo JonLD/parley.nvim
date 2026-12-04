@@ -253,8 +253,10 @@ resolved, not already with Claude, with an unsent reply or your comment last.
 Each thread's unsent reply becomes a sent comment, and parley types >
     Answer parley threads <id> <id> ..., using the parley skill.
 <
-into the Claude terminal and submits it. With `agent.focus = true`,
-claudecode.nvim then shows the terminal and puts the cursor in it.
+into the Claude terminal and submits it. Anything you had already typed at
+Claude's prompt stays, with the prompt on a new line below it, and goes with
+it. With `agent.focus = true`, claudecode.nvim then shows the terminal and
+puts the cursor in it.
 
 When no Claude terminal is running, a send starts one through
 claudecode.nvim, as `:ClaudeCode` would, but leaves the cursor where it is

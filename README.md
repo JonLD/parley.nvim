@@ -202,7 +202,8 @@ Send threads to Claude in claudecode.nvim's terminal. `:Parley send` sends the A
 not; `:Parley send all` sends every AI thread of the current buffer's thread folder that waits for Claude: not
 resolved, not already with Claude, and with an unsent reply or your comment last. Each thread's unsent reply becomes a
 sent comment, and parley types `Answer parley threads <id> <id> ..., using the parley skill.` into the Claude terminal
-and submits it. With `agent.focus = true`, claudecode.nvim then shows the terminal and puts the cursor in it.
+and submits it. Anything you had already typed at Claude's prompt stays, with the prompt on a new line below it, and
+goes with it. With `agent.focus = true`, claudecode.nvim then shows the terminal and puts the cursor in it.
 
 When no Claude terminal is running, a send starts one through claudecode.nvim, as `:ClaudeCode` would, but leaves the
 cursor where it is unless `agent.focus` is set. The threads are with Claude at once, and parley types the prompt when

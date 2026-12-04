@@ -104,8 +104,8 @@ local function connected()
     return ok and yes == true
 end
 
---- The default sender: types `prompt` into claudecode.nvim's Claude terminal, and submits it. With `agent.focus`,
---- claudecode then shows the terminal and focuses it.
+--- The default sender: types `prompt` into claudecode.nvim's Claude terminal, on a line of its own below anything
+--- already typed there, and submits both. With `agent.focus`, claudecode then shows the terminal and focuses it.
 ---@param prompt string
 ---@return boolean sent, string|nil why_not
 function M.terminal_send(prompt)
@@ -118,7 +118,10 @@ function M.terminal_send(prompt)
         M.setup()
     end
     terminal = buf
-    local ok, sent = pcall(term.send_to_terminal, prompt, Config.agent.focus and { focus = true } or nil)
+    -- Text with a newline goes as one bracketed paste, so the newline starts a new line in Claude's input instead of
+    -- submitting it. Claude drops the blank first line when nothing was typed before it.
+    local text = "\n" .. prompt
+    local ok, sent = pcall(term.send_to_terminal, text, Config.agent.focus and { focus = true } or nil)
     if ok and sent then
         return true
     end
