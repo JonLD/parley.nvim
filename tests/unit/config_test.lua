@@ -61,6 +61,29 @@ return {
         end,
     },
     {
+        "the thread store requires nothing of the view",
+        function()
+            H.eq(read("lua/parley/threads.lua"):find("parley%.view"), nil)
+            -- Nor do the modules it loads.
+            local script = vim.fn.tempname() .. ".lua"
+            vim.fn.writefile({
+                ("vim.opt.rtp:prepend(%q)"):format(H.root),
+                'require("parley.threads")',
+                "local views = {}",
+                "for name in pairs(package.loaded) do",
+                '    if name:find("^parley%.view") then',
+                "        table.insert(views, name)",
+                "    end",
+                "end",
+                "table.sort(views)",
+                'io.stdout:write(table.concat(views, " "))',
+            }, script)
+            local res = vim.system({ vim.v.progpath, "--clean", "--headless", "-l", script }, { text = true }):wait()
+            os.remove(script)
+            H.eq({ res.code, res.stderr, res.stdout }, { 0, "", "" })
+        end,
+    },
+    {
         "setup merges options over the defaults",
         function()
             Config.setup({ save_delay_ms = 20, keys = { down = false } })

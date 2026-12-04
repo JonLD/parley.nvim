@@ -236,6 +236,44 @@ return {
         end,
     },
     {
+        "an answer the watcher takes in is unread only when the cursor is not in its thread",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            local function unread()
+                return child:lua([[
+                    return require("parley.threads").for_buf(vim.fn.bufnr("a.lua"))[1].rt.unread or false
+                ]])
+            end
+            child:keys("]rj")
+            child:settle()
+            H.ok(child:lua([[return require("parley.view").focused() ~= nil]]), "the cursor is not in the thread")
+            add_comment(t, "Claude", "looks fine")
+            H.ok(
+                settle_until(child, function()
+                    return child:row("looks fine") ~= nil
+                end),
+                "the float does not show Claude's comment"
+            )
+            H.eq(unread(), false)
+            local header = line_with(child, "AI you and Claude")
+            H.ok(header and not header:find("unread", 1, true), ("the header says unread: %s"):format(header))
+
+            child:lua([[require("parley.view").leave(5)]])
+            child:settle()
+            add_comment(t, "Claude", "one more thing")
+            H.ok(
+                settle_until(child, function()
+                    return child:row("one more thing") ~= nil
+                end),
+                "the float does not show Claude's second comment"
+            )
+            H.eq(unread(), true)
+            H.has(line_with(child, "AI you and Claude"), "unread")
+        end,
+    },
+    {
         "a thread Claude creates appears on its line",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })

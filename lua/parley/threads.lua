@@ -123,12 +123,6 @@ local function as_saved(thread)
     return copy
 end
 
---- Whether the cursor is in `thread`'s float.
-local function focused_on(thread)
-    local win = require("parley.view").focused()
-    return win ~= nil and require("parley.view.thread_buf").thread_of(vim.api.nvim_win_get_buf(win)) == thread
-end
-
 -- The fields that say where a thread is shown.
 local POSITION = { "path", "side", "first", "last", "base" }
 
@@ -165,9 +159,7 @@ local function take_in(thread, result, disk)
     end
     if result.answered then
         thread.rt.with_agent = nil
-        if not focused_on(thread) then
-            thread.rt.unread = true
-        end
+        thread.rt.unread = true
     end
     if result.reply_changed and thread.kind == "gl" then
         thread.rt.changed = true
@@ -735,6 +727,19 @@ function M.seen(thread)
     end
     thread.rt.unread, thread.rt.changed = nil, nil
     emit("updated", thread)
+end
+
+--- What Claude wrote in `thread` has been read: it is no longer unread. Unlike `seen`, a draft Claude changed stays
+--- marked.
+---@return boolean changed whether `thread` was unread
+function M.read(thread)
+    thread = live(thread)
+    if not thread or not thread.rt.unread then
+        return false
+    end
+    thread.rt.unread = nil
+    emit("updated", thread)
+    return true
 end
 
 --- The live threads of folder `dir`, read first when it has not been, by id.

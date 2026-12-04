@@ -218,7 +218,13 @@ function M.setup()
 
     if not did_subscribe then
         did_subscribe = true
-        Threads.on_change(function()
+        Threads.on_change(function(event, thread)
+            -- An answer that comes in while the cursor is in its thread is read as it arrives. Clearing the mark
+            -- emits "updated", which refreshes.
+            local focused = event == "merged" and M.focused()
+            if focused and ThreadBuf.thread_of(api.nvim_win_get_buf(focused)) == thread and Threads.read(thread) then
+                return
+            end
             M.refresh(true)
         end)
         ThreadBuf.on_redraw(function()
