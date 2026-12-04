@@ -167,7 +167,8 @@ return {
                     end
                     return out
                 ]],
-                HEADER
+                -- A narrow window shortens the title, so only its start is sure to show.
+                "╭─ AI "
             )
             H.eq(#result, 2)
             H.ok(result[1].width ~= result[2].width, "windows of one width: " .. vim.inspect(result))
