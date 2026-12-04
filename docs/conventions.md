@@ -83,7 +83,9 @@ the pattern a structural choice follows, or say that folke has none.
 - **Driving a CLI tool:** sidekick `lua/sidekick/cli/tool.lua` (a tool's config, `M.get(name)`),
   `lua/sidekick/cli/session/init.lua` (sessions, with `session/tmux.lua` and `session/zellij.lua` as backends
   registered by name), `lua/sidekick/cli/state.lua` (each tool with its session and terminal, found by a filter)
-  and `lua/sidekick/cli/terminal.lua` (the terminal a tool runs in).
+  and `lua/sidekick/cli/terminal.lua` (the terminal a tool runs in). parley's sender is one replaceable function
+  (`agent.send`), as its spec decided, not sidekick's named backends with `is_running`. With a custom sender, "with
+  Claude" clears only on an answer or a `Stop`.
 - **Context sent to a CLI tool:** sidekick `lua/sidekick/cli/context/` (`selection.lua`, `location.lua`,
   `diagnostics.lua`, gathered by `context/init.lua`).
 - **Processes:** sidekick `lua/sidekick/cli/procs.lua` (a process's parent, children, folder and environment), and
@@ -106,11 +108,16 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   it twice (section 8).
 - **The merge.** No folke plugin merges a file changed outside Neovim into state it holds. `lua/parley/merge.lua`
   is a module of pure functions, as `carry` and `format` are: comments merge as a union, every other field takes
-  the side that changed it, and Neovim's side wins when both did.
+  the side that changed it, and Neovim's side wins when both did. Anything both Neovim and the tool compute about a
+  thread (where it is, what its base text is, the record's defaults) lives in a pure module both load, not in
+  `threads` or `cli`.
 - **Two writers of one file.** No folke plugin shares a file with another process. Neovim and the tool both change
   a thread file through `Store.update`: read it, build the new text from what was read, write a temporary file named
   for the process, and rename it into place only while the file still holds the text that was read (or is still
-  missing); otherwise read and change it again, a few times at most. There is no lock file.
+  missing); otherwise read and change it again, a few times at most. There is no lock file. So `Store.update` may
+  call its `change` several times, and each call must be safe to repeat: it acts only on what changed since the
+  previous call. A writer that holds no live thread (the tool, a GitLab fetch) keeps `change` pure and acts once
+  after `update` returns.
 - **The command-line tool.** No folke plugin ships one. `lua/parley/cli.lua` is a module of commands
   (`M.commands`, a name to function table, as lazydev's `cmd.lua` has for `:LazyDev`), writing through
   `Store.update` as Neovim does. Its entry script, `claude/skills/parley/parley.lua`, finds parley.nvim's Lua code
@@ -1004,6 +1011,10 @@ Who may change what:
 - **Reads are free; writes go through the methods.** Any module may read a `CodeWin`'s fields; only `code_win.lua`
   writes them. Other modules change an object through its methods (`code_win:configure(id, float, cfg)`,
   `code_win:set_textoff(n)`).
+- **A store tells the view; it never asks it.** A store or service may tell the view that something changed (as
+  sidekick's `nes/init.lua` calls `require("sidekick.nes.ui").update()`); it never asks the view for state to decide
+  its own data. `threads` marks every answer unread, and the view, which knows where the cursor is, clears the mark
+  with `Threads.read` when the answer's thread has the cursor.
 - **Plain records are writable by their users.** A thread is a plain record that `threads` owns, not a class
   instance, and its users set its fields: `actions` and `threads` write `thread.rt.collapsed`. folke does the same
   with records (flash's `lua/flash/labeler.lua` sets `m.label = label` on a match, which-key's
