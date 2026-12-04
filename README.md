@@ -58,8 +58,7 @@ parley maps none of its actions to keys. A suggested `keys` spec for them:
 
 ```lua
 keys = {
-    { "<leader>in", function() require("parley").new_thread() end, desc = "New thread (Parley)" },
-    { "<leader>in", ":Parley new<CR>", mode = "x", desc = "New thread on the selection (Parley)" },
+    { "<leader>in", function() require("parley").new_thread() end, mode = { "n", "x" }, desc = "New thread (Parley)" },
     { "<leader>ir", function() require("parley").reply() end, desc = "Reply to thread (Parley)" },
     { "<leader>id", function() require("parley").resolve() end, desc = "Resolve thread (Parley)" },
     { "<leader>ix", function() require("parley").delete() end, desc = "Delete thread (Parley)" },
