@@ -4,7 +4,7 @@ local M = {}
 --- Where a checkout's code is hosted.
 ---@class parley.Remote
 ---@field host string lower case
----@field project string "group/sub/repo"
+---@field repo string "group/sub/repo"
 
 ---@param value string
 ---@return string
@@ -14,7 +14,7 @@ local function decode(value)
     end))
 end
 
---- The host and project of a remote URL: `user@host:path`, or an `ssh://`, `http://` or `https://` URL. Errors never
+--- The host and repo of a remote URL: `user@host:path`, or an `ssh://`, `http://` or `https://` URL. Errors never
 --- hold the URL, which may carry credentials.
 ---@param url string
 ---@return parley.Remote|nil, string|nil err
@@ -37,14 +37,14 @@ function M.parse(url)
         end
     end
 
-    local project = decode(path):gsub("^/+", ""):gsub("/+$", ""):gsub("%.git$", "")
-    if not project:find("/", 1, true) then
+    local repo = decode(path):gsub("^/+", ""):gsub("/+$", ""):gsub("%.git$", "")
+    if not repo:find("/", 1, true) then
         return nil, "the remote's path names no group or owner"
     end
-    return { host = host:lower(), project = project }
+    return { host = host:lower(), repo = repo }
 end
 
---- The host and project of the checkout's `origin` remote, or nil and why not. Notifies nothing.
+--- The host and repo of the checkout's `origin` remote, or nil and why not. Notifies nothing.
 ---@param toplevel string
 ---@return parley.Remote|nil, string|nil err
 function M.of(toplevel)

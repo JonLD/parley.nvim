@@ -136,8 +136,8 @@ merged over its default. The defaults:
             -- The forge of each host it cannot tell by name, as
             -- { ["code.example.com"] = "gitlab" }.
             hosts = {},
-            -- Whether opening a file fetches the discussions of its branch's
-            -- merge request, once per branch a session.
+            -- Whether opening a file fetches the review threads of its
+            -- branch's merge request, once per branch a session.
             auto_fetch = true,
         },
     }
@@ -160,17 +160,17 @@ merged over its default. The defaults:
 
 :Parley resolve                                              *:Parley-resolve*
                         Resolve the thread under the cursor, or unresolve a
-                        resolved one. Not a fetched discussion.
+                        resolved one. Not a fetched review thread.
 
 :Parley delete                                                *:Parley-delete*
                         Delete the thread under the cursor, asking first when
-                        it has any text. Not a fetched discussion the next
+                        it has any text. Not a fetched review thread the next
                         fetch would bring back (see |parley-forge|).
 
 :Parley fetch [{number}]                                       *:Parley-fetch*
-                        Fetch the discussions of the current branch's merge
-                        request, or of merge request {number}, as review
-                        threads. See |parley-forge|.
+                        Fetch the review threads of the current branch's
+                        merge request, or of merge request {number}. See
+                        |parley-forge|.
 
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
@@ -366,10 +366,10 @@ update.
 ==============================================================================
 9. Merge requests                                               *parley-forge*
 
-parley reads the inline discussions of a branch's merge request (the comments
-on lines of code) and writes each as a review thread in the branch's thread
-folder, where it is shown like any other thread. Comments that are not on a
-line of code are not fetched.
+parley reads the inline review threads of a branch's merge request (the
+comments on lines of code) and writes each as a `review` thread in the
+branch's thread folder, where it is shown like any other thread. Comments
+that are not on a line of code are not fetched.
 
 A fetch runs:
 
@@ -385,12 +385,12 @@ A fetch runs:
   it;
 - on `:Parley fetch {number}`: that merge request.
 
-Each fetch takes in what changed on the forge: new discussions and comments,
-edits and resolved discussions. An unsent reply you are typing is kept. A
-discussion deleted on the forge takes its thread with it, unless the thread
-holds your unsent reply; then it stays, marked "not on GitLab any more". A
-discussion on a commit this repo does not have is shown once a `git fetch`
-brings the commit and parley fetches again.
+Each fetch takes in what changed on the forge: new review threads and
+comments, edits and resolved review threads. An unsent reply you are typing is
+kept. A review thread deleted on the forge takes its thread with it, unless
+the thread holds your unsent reply; then it stays, marked "not on GitLab any
+more". A review thread on a commit this repo does not have is shown once a
+`git fetch` brings the commit and parley fetches again.
 
 GitLab is the forge built so far; other forges, such as GitHub, are providers
 still to be added. parley takes gitlab.com, and any host with "gitlab" in its
@@ -425,12 +425,12 @@ fetch.
 The suggested `keys` spec of |parley-installation| maps `<leader>if` to
 |:Parley-fetch|.
 
-Nothing is posted to the forge yet. A fetched discussion cannot be resolved
+Nothing is posted to the forge yet. A fetched review thread cannot be resolved
 from parley; a review draft of your own, which is not on the forge, can. Nor
-can a fetched discussion be deleted while the next fetch would bring it back:
-one of the merge request last fetched for the branch that is still on the
-forge. A discussion of another merge request, or one marked "not on GitLab
-any more", deletes like any thread, asking first when it has any text.
+can a fetched review thread be deleted while the next fetch would bring it
+back: one of the merge request last fetched for the branch that is still on
+the forge. A review thread of another merge request, or one marked "not on
+GitLab any more", deletes like any thread, asking first when it has any text.
 
 The forge code started from atlas.nvim
 (https://github.com/emrearmagan/atlas.nvim), by Emre Armagan, under the MIT
@@ -507,7 +507,7 @@ temporary probe file), thread files that could not be read, the thread folders
 watched for changes made outside Neovim, checkouts and thread folders that
 could not be watched, default keys that a buffer-local map of yours keeps
 parley from mapping in the current buffer, the forge (whether `curl` is on
-PATH, the current buffer's host and project, the forge that serves the host
+PATH, the current buffer's host and repo, the forge that serves the host
 or why none does, where its token would come from, and the merge request last
 fetched for the branch, with when), and how threads reach Claude
 (claudecode.nvim's terminal, running or started by a send, or your
@@ -544,7 +544,7 @@ threads; delete them like any other.
 ==============================================================================
 14. Not yet                                                   *parley-not-yet*
 
-- Posting drafts and replies to the forge, and resolving discussions there
+- Posting drafts and replies to the forge, and resolving review threads there
 - Forges other than GitLab
 - A list of every thread in the repo
 

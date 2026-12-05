@@ -239,7 +239,7 @@ function M.resolve()
     if not thread then
         return
     elseif Format.is_fetched(thread) then
-        Util.warn("resolving a posted discussion comes with posting, which is not built yet")
+        Util.warn("resolving a posted review thread comes with posting, which is not built yet")
         return
     end
     if inside then
@@ -281,7 +281,7 @@ function M.delete()
     if not thread then
         return
     elseif Forge.refetched(thread) then
-        Util.warn("a posted discussion cannot be deleted from here")
+        Util.warn("a posted review thread cannot be deleted from here")
         return
     end
     if has_text(thread) and not ask("Delete this thread?") then
@@ -295,8 +295,8 @@ function M.delete()
     end
 end
 
---- Fetches the discussions of the current buffer's branch's request, or of request `number`, from the forge of the
---- checkout's `origin`, and shows them as review threads. From inside a thread, the buffer is its code buffer's.
+--- Fetches the review threads of the current buffer's branch's request, or of request `number`, from the forge of
+--- the checkout's `origin`, and shows them as threads. From inside a thread, the buffer is its code buffer's.
 ---@param number? integer
 function M.fetch(number)
     local _, buf = where()

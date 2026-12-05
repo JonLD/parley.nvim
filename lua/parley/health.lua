@@ -208,7 +208,7 @@ local function check_forge(info)
     if fn.executable("curl") == 1 then
         health.ok("curl is on PATH")
     else
-        health.warn("curl is not on PATH", { "parley fetches review discussions with curl" })
+        health.warn("curl is not on PATH", { "parley fetches review threads with curl" })
     end
     if not info then
         health.info("run :checkhealth parley from a file in a git repository to check its forge")
@@ -220,7 +220,7 @@ local function check_forge(info)
         return
     end
     health.ok("host: " .. remote.host)
-    health.ok("project: " .. remote.project)
+    health.ok("repo: " .. remote.repo)
     local Forge = require("parley.forge")
     local forge = Forge.of(remote.host)
     if not forge then
@@ -245,7 +245,7 @@ local function check_forge(info)
         -- The file may have been edited by hand: a field that is not a string is shown as missing.
         local title = type(request.title) == "string" and request.title or "[title missing]"
         local state = type(request.state) == "string" and request.state or "state missing"
-        health.ok(("%s %s (%s), its discussions fetched %s"):format(ref, title, state, request.fetched))
+        health.ok(("%s %s (%s), its review threads fetched %s"):format(ref, title, state, request.fetched))
     else
         health.info("nothing has been fetched for this branch: run :Parley fetch")
     end

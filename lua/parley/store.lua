@@ -489,8 +489,8 @@ end
 ---@class parley.RequestFile: parley.ForgeRequest
 ---@field forge string the forge's name
 ---@field host string
----@field project string
----@field fetched string when its discussions were last fetched, as Format.now() writes it
+---@field repo string
+---@field fetched string when its review threads were last fetched, as Format.now() writes it
 
 local function request_path(dir)
     return vim.fs.joinpath(dir, "request.json")
@@ -504,7 +504,7 @@ function M.read_request(dir)
     if not ok or type(request) ~= "table" then
         return nil
     end
-    for _, key in ipairs({ "forge", "host", "project", "fetched" }) do
+    for _, key in ipairs({ "forge", "host", "repo", "fetched" }) do
         if type(request[key]) ~= "string" then
             return nil
         end

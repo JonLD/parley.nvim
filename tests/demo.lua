@@ -3,7 +3,7 @@
 --     :luafile C:/dev/parley.nvim/tests/demo.lua
 --
 -- It adds, for the current file: an AI thread with a short conversation and an unsent reply on the cursor line, a
--- GitLab draft on the same line, a resolved AI thread a few lines down, and a GitLab discussion about a range of
+-- GitLab draft on the same line, a resolved AI thread a few lines down, and a GitLab review thread about a range of
 -- lines further down. Running it again adds none that are still there. They are deleted like any other thread.
 local CodeWin = require("parley.view.code_win")
 local Store = require("parley.store")

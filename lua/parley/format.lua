@@ -11,12 +11,12 @@ local M = {}
 --- only when true
 ---@field forge_id? integer|string the forge's id for the comment
 
----@class parley.ForgeRef what a thread remembers of the discussion it is on a forge
+---@class parley.ForgeRef what a thread remembers of the review thread it is on a forge
 ---@field name string the forge's name, its provider's key in the registry
 ---@field host string
----@field project string "group/sub/repo"
+---@field repo string "group/sub/repo"
 ---@field number integer the request's
----@field discussion string the forge's id for it
+---@field thread_id string the forge's id for the review thread
 ---@field position table the forge's own position object, read only by its provider
 
 ---@class parley.Thread
@@ -29,7 +29,7 @@ local M = {}
 ---@field base parley.Base the text the lines refer to
 ---@field resolved boolean
 ---@field outdated string|false Carry.REMOVED, Carry.UNSURE, Carry.CHANGED for a fetched thread, the fetch's word for
---- a discussion gone from its forge, or false, as saved; `threads.outdated` says as shown
+--- a review thread gone from its forge, or false, as saved; `threads.outdated` says as shown
 ---@field title string|nil
 ---@field severity string|nil
 ---@field forge? parley.ForgeRef
@@ -444,11 +444,11 @@ function M.new(fields)
     return thread
 end
 
---- Whether `thread` is on a discussion fetched from a forge: it has a forge ref naming the discussion.
+--- Whether `thread` is on a review thread fetched from a forge: it has a forge ref naming the review thread.
 ---@param thread table a thread, or the fields of one
 ---@return boolean
 function M.is_fetched(thread)
-    return type(thread.forge) == "table" and type(thread.forge.discussion) == "string"
+    return type(thread.forge) == "table" and type(thread.forge.thread_id) == "string"
 end
 
 --- Whether `thread` has an unsent reply with any text in it.

@@ -88,10 +88,10 @@ local function shown_at(child)
 end
 local REVIEWER = "Rhea Viewer"
 local GONE = "not on Fake any more"
---- Discussion `n` of request 7 on the made-up forge, on line `line` of a.lua at commit `head`, with `comments` given as
---- { author, text } pairs.
+--- Review thread `n` of request 7 on the made-up forge, on line `line` of a.lua at commit `head`, with `comments` given
+--- as { author, text } pairs.
 ---@return parley.ForgeThread
-local function discussion(head, n, line, comments, fields)
+local function review_thread(head, n, line, comments, fields)
     local list = {}
     for i, c in ipairs(comments) do
         local time = ("2026-12-02T16:%02d:00Z"):format(i)
@@ -109,9 +109,9 @@ local function discussion(head, n, line, comments, fields)
         forge = {
             name = "fake",
             host = "forge.example",
-            project = "group/repo",
+            repo = "group/repo",
             number = 7,
-            discussion = "d" .. n,
+            thread_id = "d" .. n,
             position = { line = line },
         },
     }, fields or {})
@@ -601,15 +601,15 @@ return {
         end,
     },
     {
-        "a fetch draws each discussion under its line, unread unless resolved or only yours",
+        "a fetch draws each review thread under its line, unread unless resolved or only yours",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
             local head = H.git(p.root, "rev-parse", "HEAD")
             local child = start_forge(p, { lines = 40 })
             fetch_in(child, {
-                discussion(head, 1, 5, { { REVIEWER, "please rename" } }),
-                discussion(head, 2, 12, { { REVIEWER, "fine now" } }, { resolved = true }),
-                discussion(head, 3, 18, { { "You", "note to self" } }),
+                review_thread(head, 1, 5, { { REVIEWER, "please rename" } }),
+                review_thread(head, 2, 12, { { REVIEWER, "fine now" } }, { resolved = true }),
+                review_thread(head, 3, 18, { { "You", "note to self" } }),
             })
             local header = under(child, "line 5")
             H.has(header, "MR discussion")
@@ -637,8 +637,8 @@ return {
             local p = H.project({ ["a.lua"] = numbered(40) })
             local head = H.git(p.root, "rev-parse", "HEAD")
             local child = start_forge(p)
-            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
-            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            local a = review_thread(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = review_thread(head, 2, 12, { { REVIEWER, "and this" } })
             fetch_in(child, { a, b })
             local dir = dir_of(child)
             child:keys("]r<leader>ir")
@@ -666,8 +666,8 @@ return {
             local p = H.project({ ["a.lua"] = numbered(40) })
             local head = H.git(p.root, "rev-parse", "HEAD")
             local child = start_forge(p)
-            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
-            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            local a = review_thread(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = review_thread(head, 2, 12, { { REVIEWER, "and this" } })
             fetch_in(child, { a, b })
             child:lua([[
                 local Threads = require("parley.threads")
@@ -692,7 +692,7 @@ return {
             local head = H.git(p.root, "rev-parse", "HEAD")
             local draft = H.seed(p, { path = "a.lua", first = 6, kind = "review", reply = { "mine" } })
             local child = start_forge(p, { lines = 40 })
-            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
+            local a = review_thread(head, 1, 5, { { REVIEWER, "please rename" } })
             fetch_in(child, { a })
             local dir = dir_of(child)
             child:lua([[vim.api.nvim_buf_set_lines(0, 4, 6, false, { "line five", "line six" })]])
@@ -719,13 +719,13 @@ return {
         end,
     },
     {
-        "a discussion gone from the forge with your unsent reply stays marked, placed again and saved",
+        "a review thread gone from the forge with your unsent reply stays marked, placed again and saved",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
             local head = H.git(p.root, "rev-parse", "HEAD")
             local child = start_forge(p, { lines = 40 })
-            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
-            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            local a = review_thread(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = review_thread(head, 2, 12, { { REVIEWER, "and this" } })
             fetch_in(child, { a, b })
             local dir = dir_of(child)
             child:keys("]r<leader>irmy draft<Esc>")
@@ -748,13 +748,13 @@ return {
         end,
     },
     {
-        "a fetch that drops the discussion a reply is being typed in keeps the typed text and its file",
+        "a fetch that drops the review thread a reply is being typed in keeps the typed text and its file",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
             local head = H.git(p.root, "rev-parse", "HEAD")
             local child = start_forge(p)
-            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
-            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            local a = review_thread(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = review_thread(head, 2, 12, { { REVIEWER, "and this" } })
             fetch_in(child, { a, b })
             local dir = dir_of(child)
             child:keys("]r<leader>ir")

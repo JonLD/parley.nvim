@@ -5,8 +5,8 @@ local GitLab = require("parley.forge.gitlab")
 local H = require("tests.harness")
 local Map = require("parley.forge.gitlab.map")
 
-local CTX = { host = "gitlab.example.com", project = "group/repo", number = 7, me = "jon" }
-local CONN = { host = "gitlab.example.com", project = "group/sub/repo", token = "t" }
+local CTX = { host = "gitlab.example.com", repo = "group/repo", number = 7, me = "jon" }
+local CONN = { host = "gitlab.example.com", repo = "group/sub/repo", token = "t" }
 local PROJECT = "https://gitlab.example.com/api/v4/projects/group%2Fsub%2Frepo"
 local DISCUSSIONS = PROJECT .. "/merge_requests/7/discussions?per_page=100&page="
 local REQUEST = { number = 7, title = "A", url = "W", state = "open" }
@@ -65,7 +65,7 @@ end
 
 --- The threads of `discussions` that map, as `Map.thread` gives them for the connection's request 7.
 local function mapped(discussions)
-    local ctx = { host = CONN.host, project = CONN.project, number = 7, me = "jon" }
+    local ctx = { host = CONN.host, repo = CONN.repo, number = 7, me = "jon" }
     local list = {}
     for _, discussion in ipairs(discussions) do
         local thread = Map.thread(discussion, ctx)
@@ -115,9 +115,9 @@ return {
             H.eq(t.forge, {
                 name = "gitlab",
                 host = CTX.host,
-                project = CTX.project,
+                repo = CTX.repo,
                 number = 7,
-                discussion = d[1].id,
+                thread_id = d[1].id,
                 position = d[1].notes[1].position,
             })
             H.eq(t.id, "20261202T164700Z-" .. d[1].id:sub(1, 12))

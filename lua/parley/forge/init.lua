@@ -11,7 +11,7 @@ local M = {}
 
 ---@class parley.FetchResult
 ---@field names table<string, true> the thread file names written or removed
----@field total integer the discussions given
+---@field total integer the review threads given
 ---@field new integer
 ---@field changed integer
 ---@field removed integer
@@ -45,9 +45,9 @@ local did_subscribe = false
 ---@field state "open"|"merged"|"closed"
 ---@field refs? table the forge's own commit ids for it
 
---- The fields of one inline discussion, for Format.new.
+--- The fields of one inline review thread, for Format.new.
 ---@class parley.ForgeThread
----@field id string the thread id to use when the discussion has no file yet
+---@field id string the thread id to use when the review thread has no file yet
 ---@field path string
 ---@field side "new"|"old"
 ---@field first integer
@@ -57,7 +57,7 @@ local did_subscribe = false
 ---@field comments parley.Comment[] authors already "You" for the user
 ---@field forge parley.ForgeRef
 
---- What a provider module returns. `threads` gives every inline discussion or nil: never a part of them. Every `cb`
+--- What a provider module returns. `threads` gives every inline review thread or nil: never a part of them. Every `cb`
 --- runs on the main loop, and gives the HTTP status with an error that has one.
 ---@class parley.Forge
 ---@field name string its key in `M.forges` and in thread files
@@ -138,7 +138,7 @@ local function no_forge(host)
     return msg:format(known, host)
 end
 
---- Whether `thread` is on a discussion of `request`.
+--- Whether `thread` is on a review thread of `request`.
 ---@param thread parley.Thread
 ---@param request parley.RequestFile
 ---@return boolean
@@ -147,11 +147,11 @@ local function of_request(thread, request)
     return Format.is_fetched(thread)
         and ref.name == request.forge
         and ref.host == request.host
-        and ref.project == request.project
+        and ref.repo == request.repo
         and ref.number == request.number
 end
 
---- The word a fetch of `request` marks a thread with when its discussion is gone from the forge.
+--- The word a fetch of `request` marks a thread with when its review thread is gone from the forge.
 ---@param request parley.RequestFile
 ---@return string
 local function gone_mark(request)
@@ -159,8 +159,8 @@ local function gone_mark(request)
     return ("not on %s any more"):format(forge and forge.title or request.forge)
 end
 
---- Whether the next fetch of `thread`'s folder would bring it back: it is on a discussion of the request last fetched
---- for the folder, and not marked as gone from the forge.
+--- Whether the next fetch of `thread`'s folder would bring it back: it is on a review thread of the request last
+--- fetched for the folder, and not marked as gone from the forge.
 ---@param thread parley.Thread
 ---@return boolean
 function M.refetched(thread)
@@ -177,17 +177,17 @@ local function as_file(thread)
     return copy
 end
 
---- Why `given` is not a discussion of `request` that a thread can be made of, or nil when it is.
+--- Why `given` is not a review thread of `request` that a thread can be made of, or nil when it is.
 ---@param given any
 ---@param request parley.RequestFile
 ---@return string|nil
-local function not_a_discussion(given, request)
+local function not_a_review_thread(given, request)
     if type(given) ~= "table" then
         return "it is not a table"
     elseif not Format.is_id(given.id) then
         return "its id is not a thread id"
     elseif not of_request(given, request) then
-        return "it is not a discussion of this request"
+        return "it is not a review thread of this request"
     end
 end
 
@@ -232,11 +232,12 @@ local function unreadable(dir, id, text, err)
     return err
 end
 
---- Writes the thread files of `request`'s discussions in `dir` from `threads`, each the fields of one, and removes
---- those of discussions no longer given, unless an unsent reply keeps one; none when an entry of `threads` names no
---- discussion. A discussion its file cannot hold is in `errors`, and its file is left. Each file is found by its
---- discussion, so its id is kept, and is written when what would be written differs, quote included. Files of
---- anything else are left alone. Every file is changed through `Store.update`, and nothing of Neovim's is touched.
+--- Writes the thread files of `request`'s review threads in `dir` from `threads`, each the fields of one, and removes
+--- those of review threads no longer given, unless an unsent reply keeps one; none when an entry of `threads` names
+--- no review thread. A review thread its file cannot hold is in `errors`, and its file is left. Each file is found by
+--- its review thread's id, so its id is kept, and is written when what would be written differs, quote included.
+--- Files of anything else are left alone. Every file is changed through `Store.update`, and nothing of Neovim's is
+--- touched.
 ---@param dir string
 ---@param request parley.RequestFile
 ---@param threads parley.ForgeThread[]
@@ -249,13 +250,13 @@ function M.apply(dir, request, threads)
 
     local files = {} ---@type table<string, parley.Thread>
     for _, thread in ipairs((Store.load(dir))) do
-        local discussion = of_request(thread, request) and thread.forge.discussion
-        if discussion and not files[discussion] then
-            files[discussion] = thread
+        local thread_id = of_request(thread, request) and thread.forge.thread_id
+        if thread_id and not files[thread_id] then
+            files[thread_id] = thread
         end
     end
 
-    -- The commit texts the files and the discussions name, read at once rather than one git process each.
+    -- The commit texts the files and the review threads name, read at once rather than one git process each.
     local bases = {} ---@type parley.Base[]
     for _, thread in pairs(files) do
         table.insert(bases, thread.base)
@@ -267,36 +268,36 @@ function M.apply(dir, request, threads)
     end
     Store.prime(dir, bases)
 
-    -- The discussions given, refused ones too, so that no file of theirs is taken for gone; false when an entry names
-    -- none, as then any discussion may be among those given.
+    -- The review threads given, refused ones too, so that no file of theirs is taken for gone; false when an entry
+    -- names none, as then any review thread may be among those given.
     local given = {} ---@type table<string, true>|false
     for _, fields in ipairs(threads) do
         if not (type(fields) == "table" and Format.is_fetched(fields)) then
             given = false
             break
         end
-        given[fields.forge.discussion] = true
+        given[fields.forge.thread_id] = true
     end
 
     for _, fields in ipairs(threads) do
-        local bad = not_a_discussion(fields, request)
+        local bad = not_a_review_thread(fields, request)
         if bad then
-            table.insert(result.errors, ("a discussion was not written: %s"):format(bad))
+            table.insert(result.errors, ("a review thread was not written: %s"):format(bad))
         else
-            local discussion = fields.forge.discussion
-            local id = files[discussion] and files[discussion].id or fields.id
+            local thread_id = fields.forge.thread_id
+            local id = files[thread_id] and files[thread_id].id or fields.id
             -- What the last run of `change` made, and whether the file was new to it.
             local made, new
             local written, err = Store.update(dir, id, function(theirs, text, read_err)
                 made = nil
                 if not theirs and (text or read_err) then
                     return nil, unreadable(dir, id, text, read_err)
-                elseif theirs and not (of_request(theirs, request) and theirs.forge.discussion == discussion) then
+                elseif theirs and not (of_request(theirs, request) and theirs.forge.thread_id == thread_id) then
                     return nil, ("%s holds another thread"):format(vim.fs.joinpath(dir, id .. ".md"))
                 end
                 local thread, why = build(fields, theirs, gone)
                 if not thread then
-                    return nil, ("discussion %s was not written: %s"):format(discussion, why)
+                    return nil, ("review thread %s was not written: %s"):format(thread_id, why)
                 end
                 made, new = thread, theirs == nil
                 -- Compared as written, so a quote that can be read now, as of a commit fetched since, is written.
@@ -320,8 +321,8 @@ function M.apply(dir, request, threads)
         end
     end
 
-    for discussion, file in pairs(files) do
-        if given and not given[discussion] then
+    for thread_id, file in pairs(files) do
+        if given and not given[thread_id] then
             local id = file.id
             -- Whether the last run of `change` found an unsent reply, or nil when the file is no longer this one's.
             local keep
@@ -329,7 +330,7 @@ function M.apply(dir, request, threads)
                 keep = nil
                 if not theirs then
                     return nil, (text or read_err) and unreadable(dir, id, text, read_err) or nil
-                elseif not (of_request(theirs, request) and theirs.forge.discussion == discussion) then
+                elseif not (of_request(theirs, request) and theirs.forge.thread_id == thread_id) then
                     return nil
                 end
                 keep = Format.has_reply(theirs)
@@ -386,12 +387,12 @@ local function summary(forge, number, result)
     if result.hidden > 0 then
         table.insert(parts, ("%d on a commit that is not in this repo (git fetch may bring it)"):format(result.hidden))
     end
-    local noun = result.total == 1 and "discussion" or "discussions"
+    local noun = result.total == 1 and "review thread" or "review threads"
     return ("fetched %s: %d %s, %s"):format(forge.ref(number), result.total, noun, table.concat(parts, ", "))
 end
 
---- Fetches the discussions of the request of `buf`'s branch, or of `opts.number`, from the forge of the checkout's
---- `origin`, and writes them as review threads in the branch's thread folder. Without a number, the request last
+--- Fetches the review threads of the request of `buf`'s branch, or of `opts.number`, from the forge of the
+--- checkout's `origin`, and writes them as threads in the branch's thread folder. Without a number, the request last
 --- fetched for the folder is fetched again while it is open, else the branch's open one, chosen with `vim.ui.select`
 --- when there are several. Says what it did, or why it did nothing; with `opts.quiet`, says nothing when there is
 --- nothing to fetch, and chooses no request. `opts.done` is called once, when the fetch is over, with the result or
@@ -500,7 +501,7 @@ function M.fetch(buf, opts)
                     local file = {
                         forge = forge.name,
                         host = host,
-                        project = remote.project,
+                        repo = remote.repo,
                         number = request.number,
                         title = request.title,
                         url = request.url,
@@ -558,7 +559,7 @@ function M.fetch(buf, opts)
                         if fallback then
                             return cb(fallback)
                         end
-                        local where = ("in %s on %s"):format(remote.project, host)
+                        local where = ("in %s on %s"):format(remote.repo, host)
                         return refuse(("no open %s for branch %s %s"):format(forge.noun, branch, where))
                     elseif #list == 1 then
                         return fetch_request(list[1].number, cb)
@@ -595,7 +596,7 @@ function M.fetch(buf, opts)
                 return fetch_request(opts.number, cb)
             end
             local stored = Store.read_request(info.dir)
-            if stored and stored.forge == forge.name and stored.host == host and stored.project == remote.project then
+            if stored and stored.forge == forge.name and stored.host == host and stored.repo == remote.repo then
                 return fetch_request(stored.number, function(request)
                     if request.state == "open" then
                         return cb(request)
@@ -634,7 +635,7 @@ function M.fetch(buf, opts)
                 if not token then
                     return fail(token_err)
                 end
-                conn = { host = host, project = remote.project, token = token }
+                conn = { host = host, repo = remote.repo, token = token }
                 who(function(me)
                     choose(function(request)
                         fetch_threads(me, request)

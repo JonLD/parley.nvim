@@ -92,7 +92,7 @@ return {
     {
         "unknown keys are kept",
         function()
-            local t = thread({ gitlab = { discussion = "d1" } })
+            local t = thread({ other_tool = { thread_id = "d1" } })
             t.comments[1].note_id = 42
             H.eq(Format.parse(Format.serialise(t)), t)
         end,
@@ -266,9 +266,9 @@ return {
                 forge = {
                     name = "fake",
                     host = "h",
-                    project = "g/p",
+                    repo = "g/p",
                     number = 7,
-                    discussion = "d",
+                    thread_id = "d",
                     position = { new_line = 3 },
                 },
             })
@@ -292,10 +292,10 @@ return {
         end,
     },
     {
-        "a fetched discussion is a thread with a forge ref whose discussion is a string",
+        "a fetched review thread is a thread with a forge ref whose thread_id is a string",
         function()
-            H.eq(Format.is_fetched(thread({ forge = { name = "fake", discussion = "d1" } })), true)
-            H.eq(Format.is_fetched(thread({ forge = { name = "fake", discussion = 7 } })), false)
+            H.eq(Format.is_fetched(thread({ forge = { name = "fake", thread_id = "d1" } })), true)
+            H.eq(Format.is_fetched(thread({ forge = { name = "fake", thread_id = 7 } })), false)
             H.eq(Format.is_fetched(thread({ forge = { name = "fake" } })), false)
             H.eq(Format.is_fetched(thread({ forge = "d1" })), false)
             H.eq(Format.is_fetched(thread()), false)

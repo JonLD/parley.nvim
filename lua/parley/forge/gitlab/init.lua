@@ -13,7 +13,7 @@ local M = {
 ---@param conn parley.Conn
 ---@return string
 local function project(conn)
-    return "/projects/" .. Api.encode(conn.project)
+    return "/projects/" .. Api.encode(conn.repo)
 end
 
 ---@param number integer
@@ -101,7 +101,7 @@ function M.threads(conn, request, me, cb)
         if err then
             return cb(nil, err, status)
         end
-        local ctx = { host = conn.host, project = conn.project, number = request.number, me = me }
+        local ctx = { host = conn.host, repo = conn.repo, number = request.number, me = me }
         local threads = {}
         for _, discussion in ipairs(discussions) do
             local thread = type(discussion) == "table" and Map.thread(discussion, ctx) or nil

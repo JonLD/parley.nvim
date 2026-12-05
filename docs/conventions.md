@@ -139,7 +139,7 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   `lua/parley/forge/ATLAS-LICENSE`, and each adapted file names its source). `parley.Forge`, declared in
   `lua/parley/forge/init.lua`, is the whole of what a provider must give: its name, title, noun and `ref` for
   messages, `serves` and `env_token` for a host, and the four calls `user`, `open_requests`, `request` and
-  `threads`, the last giving each inline discussion as a `parley.ForgeThread`. Adding a forge, GitHub say, takes a
+  `threads`, the last giving each inline review thread as a `parley.ForgeThread`. Adding a forge, GitHub say, takes a
   folder `lua/parley/forge/github/` whose `init.lua` returns a `parley.Forge` (`serves` taking `github.com`,
   `env_token` reading the forge's own environment variable, the four calls made through `Http.request` with the
   forge's own authorisation header and paging, and its own mapping of review comments to `parley.ForgeThread`), one
@@ -154,7 +154,7 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   from with `Token.source` and runs nothing. A fetch holds no live thread, so it keeps `Store.update`'s `change` pure
   and tells `threads` once after (`Threads.sync_dir`), as "Two writers of one file" says.
 - **The two forms of a base.** A thread's `base` is a snapshot of the text (`{ snapshot }`) or a commit and path
-  (`{ commit, path }`), the form a fetched discussion has. The text a base names is read only through
+  (`{ commit, path }`), the form a fetched review thread has. The text a base names is read only through
   `Store.base_text` (a fetch first reads the commit texts it needs with one git process, `Store.prime`, into what
   `base_text` keeps), and `Carry.place` is the one function that finds a thread's lines from it; `Carry.outdated` is
   the one rule for the outdated word a thread shows.
@@ -208,11 +208,11 @@ parley: `init.lua` (`setup`, forwarding to `actions.lua`), `config.lua`, `util.l
 `store`, `watch`, `carry`, `format`, `merge`, `agent`), `cli.lua` (the command-line tool's commands), `keys.lua`,
 `command.lua` (`:Parley`), and `view/` for drawing: `view/init.lua` (the autocommands that keep threads drawn),
 `view/code_win.lua` and `view/thread_buf.lua` (the classes of section 15), `view/layout.lua`, `view/render.lua`,
-`view/highlights.lua` and `view/workarounds.lua`, and `forge/` for reading a forge's review discussions:
+`view/highlights.lua` and `view/workarounds.lua`, and `forge/` for reading a forge's review threads:
 `forge/init.lua` (the registry of forges, `apply`, the fetch and `setup`, which fetches when a branch's first file is
-opened), `forge/remote.lua` (a checkout's host and project), `forge/token.lua` (where a host's token comes from),
+opened), `forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
 `forge/http.lua` (a request through `curl`), `forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/`
-(`init.lua`, the provider; `api.lua`, its requests and paging; `map.lua`, its discussions as thread fields). Outside
+(`init.lua`, the provider; `api.lua`, its requests and paging; `map.lua`, its review threads as thread fields). Outside
 `lua/`, `claude/` is the Claude Code plugin (its
 `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's entry script,
 `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
@@ -920,7 +920,7 @@ parley's `lua/parley/health.lua` follows which-key: it first says whether `setup
 `Config.issues` as a warning, `opts.<key>: <msg>`, then reports the Neovim and git versions, what parley sees of
 the buffer `:checkhealth` was run from, its thread files, the watches of git folders and thread folders, and the
 forge: whether `curl` is on `PATH` (as sidekick's `lua/sidekick/health.lua` checks executables), the buffer's host
-and project, the forge that serves it, where its token would come from, and the request last fetched.
+and repo, the forge that serves it, where its token would come from, and the request last fetched.
 
 ## 14. README and vimdoc
 

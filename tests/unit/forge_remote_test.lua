@@ -3,12 +3,12 @@ local Remote = require("parley.forge.remote")
 
 local function p(url)
     local r = Remote.parse(url)
-    return r and (r.host .. " " .. r.project)
+    return r and (r.host .. " " .. r.repo)
 end
 
 return {
     {
-        "parse reads the host and project of ssh and https remotes",
+        "parse reads the host and repo of ssh and https remotes",
         function()
             H.eq(p("git@code.example.com:group/sub/repo.git"), "code.example.com group/sub/repo")
             H.eq(p("ssh://git@Code.Example.com:2222/group/repo.git"), "code.example.com group/repo")
@@ -36,22 +36,22 @@ return {
     {
         "of reads the origin remote of a checkout",
         function()
-            local project = H.project({ ["a.lua"] = { "x" } })
-            H.git(project.root, "remote", "add", "origin", "git@code.example.com:group/repo.git")
-            H.eq(Remote.of(project.root), { host = "code.example.com", project = "group/repo" })
+            local checkout = H.project({ ["a.lua"] = { "x" } })
+            H.git(checkout.root, "remote", "add", "origin", "git@code.example.com:group/repo.git")
+            H.eq(Remote.of(checkout.root), { host = "code.example.com", repo = "group/repo" })
         end,
     },
     {
         "of in a checkout with no origin gives nil and why, notifying nothing",
         function()
-            local project = H.project({ ["a.lua"] = { "x" } })
+            local checkout = H.project({ ["a.lua"] = { "x" } })
             local notes = {}
             local notify = vim.notify
             vim.notify = function(msg)
                 table.insert(notes, msg)
             end
             local ok, err = pcall(function()
-                local r, why = Remote.of(project.root)
+                local r, why = Remote.of(checkout.root)
                 H.eq({ r, why }, { nil, "this checkout has no origin remote" })
                 H.eq(notes, {})
             end)

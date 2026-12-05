@@ -98,8 +98,8 @@ local defaults = {
         -- The forge of each host it cannot tell by name, as
         -- { ["code.example.com"] = "gitlab" }.
         hosts = {},
-        -- Whether opening a file fetches the discussions of its branch's
-        -- merge request, once per branch a session.
+        -- Whether opening a file fetches the review threads of its
+        -- branch's merge request, once per branch a session.
         auto_fetch = true,
     },
 }

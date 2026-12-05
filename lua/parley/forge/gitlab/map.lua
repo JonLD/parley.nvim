@@ -84,7 +84,7 @@ end
 --- The fields of the thread a discussion is shown as, or nil when it is not shown inline: when its first note that
 --- is not a system note has no position on a line of the text.
 ---@param discussion table
----@param ctx { host: string, project: string, number: integer, me: string }
+---@param ctx { host: string, repo: string, number: integer, me: string }
 ---@return parley.ForgeThread|nil
 function M.thread(discussion, ctx)
     local notes = vim.tbl_filter(function(note)
@@ -122,9 +122,9 @@ function M.thread(discussion, ctx)
         forge = {
             name = "gitlab",
             host = ctx.host,
-            project = ctx.project,
+            repo = ctx.repo,
             number = ctx.number,
-            discussion = discussion.id,
+            thread_id = discussion.id,
             position = head.position,
         },
     }

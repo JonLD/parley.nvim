@@ -700,7 +700,7 @@ return {
             local request = {
                 forge = "fake",
                 host = "forge.example",
-                project = "group/repo",
+                repo = "group/repo",
                 number = 7,
                 title = "First",
                 url = "https://forge.example/group/repo/7",

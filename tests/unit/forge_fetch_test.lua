@@ -50,7 +50,7 @@ end
 local REQUEST = {
     forge = "fake",
     host = "forge.example",
-    project = "group/repo",
+    repo = "group/repo",
     number = 7,
     title = "First",
     url = "https://forge.example/group/repo/7",
@@ -58,9 +58,9 @@ local REQUEST = {
     fetched = "2026-12-02T16:47:00Z",
 }
 
---- Discussion `n` of request 7, a reviewer's note on line 5n of a.lua at the head commit.
+--- Review thread `n` of request 7, a reviewer's note on line 5n of a.lua at the head commit.
 ---@return parley.ForgeThread
-local function discussion(p, n, number)
+local function review_thread(p, n, number)
     return {
         id = ("20261202T1647%02dZ-d%d"):format(n, n),
         path = "a.lua",
@@ -75,22 +75,22 @@ local function discussion(p, n, number)
         forge = {
             name = "fake",
             host = "forge.example",
-            project = "group/repo",
+            repo = "group/repo",
             number = number or 7,
-            discussion = "d" .. n,
+            thread_id = "d" .. n,
             position = { line = 5 * n },
         },
     }
 end
 
---- Six discussions of request `number`, 7 by default: a plain one, a resolved one, one on the old side, one with
+--- Six review threads of request `number`, 7 by default: a plain one, a resolved one, one on the old side, one with
 --- three comments, one on a range and one more.
 ---@param number? integer
 ---@return parley.ForgeThread[]
 local function six(p, number)
     local list = {}
     for n = 1, 6 do
-        list[n] = discussion(p, n, number)
+        list[n] = review_thread(p, n, number)
     end
     list[2].resolved = true
     list[3].side, list[3].base = "old", { commit = p.old, path = "a.lua" }
@@ -101,8 +101,8 @@ local function six(p, number)
     return list
 end
 
---- What the made-up forge answers: `requests`, and six discussions of whichever request is asked for, with `fields`
---- over that.
+--- What the made-up forge answers: `requests`, and six review threads of whichever request is asked for, with
+--- `fields` over that.
 ---@param requests parley.ForgeRequest[]
 ---@param fields? parley.FakeForgeSpec
 ---@return parley.FakeForgeSpec
@@ -316,7 +316,7 @@ end
 
 return {
     {
-        "a first apply writes one review thread file for each discussion, with the lines it is on",
+        "a first apply writes one thread file for each review thread, with the lines it is on",
         function()
             local p = project()
             with_fake({}, function()
@@ -348,7 +348,7 @@ return {
         end,
     },
     {
-        "an apply reads the commit texts of its discussions with one git process",
+        "an apply reads the commit texts of its review threads with one git process",
         function()
             local p = project()
             with_fake({}, function()
@@ -369,7 +369,7 @@ return {
         end,
     },
     {
-        "a second apply of the same discussions changes no file",
+        "a second apply of the same review threads changes no file",
         function()
             local p = project()
             with_fake({}, function()
@@ -446,7 +446,7 @@ return {
         end,
     },
     {
-        "a discussion's file is found by the discussion, whatever its id",
+        "a review thread's file is found by the review thread's id, whatever the file's id",
         function()
             local p = project()
             with_fake({}, function()
@@ -464,7 +464,7 @@ return {
         end,
     },
     {
-        "a discussion gone from the forge takes its file, unless the file holds a reply",
+        "a review thread gone from the forge takes its file, unless the file holds a reply",
         function()
             local p = project()
             with_fake({}, function()
@@ -496,13 +496,13 @@ return {
             local p = project()
             with_fake({}, function()
                 local others = {}
-                local eight = discussion(p, 7, 8)
+                local eight = review_thread(p, 7, 8)
                 eight.id = "20261201T000000Z-0008"
-                local elsewhere = discussion(p, 8)
+                local elsewhere = review_thread(p, 8)
                 elsewhere.id, elsewhere.forge.name = "20261201T000000Z-0009", "other"
-                local draft = discussion(p, 9)
+                local draft = review_thread(p, 9)
                 draft.id, draft.forge, draft.comments, draft.reply = "20261201T000000Z-000a", nil, {}, { "mine" }
-                local ai = discussion(p, 10)
+                local ai = review_thread(p, 10)
                 ai.id, ai.forge = "20261201T000000Z-000b", nil
                 for i, fields in ipairs({ eight, elsewhere, draft, ai }) do
                     fields.kind = i == 4 and "ai" or "review"
@@ -530,7 +530,7 @@ return {
         end,
     },
     {
-        "a discussion on a commit that is not in the repo is written and counted hidden",
+        "a review thread on a commit that is not in the repo is written and counted hidden",
         function()
             local p = project()
             with_fake({}, function()
@@ -559,16 +559,16 @@ return {
         end,
     },
     {
-        "a discussion with fields a thread cannot have is named in errors, and the others are written",
+        "a review thread with fields a thread cannot have is named in errors, and the others are written",
         function()
             local p = project()
             with_fake({}, function()
                 local list = six(p)
                 for n = 7, 9 do
-                    list[n] = discussion(p, n)
+                    list[n] = review_thread(p, n)
                 end
                 list[1].first = 0
-                list[2] = "not a discussion"
+                list[2] = "not a review thread"
                 list[3].id = "../outside"
                 list[4].comments = "x"
                 list[5].comments = { "a string" }
@@ -581,7 +581,7 @@ return {
                 H.eq(#result.errors, 6)
                 local errors = table.concat(result.errors, "\n")
                 for n = 4, 6 do
-                    H.has(errors, "discussion d" .. n .. " was not written")
+                    H.has(errors, "review thread d" .. n .. " was not written")
                 end
                 H.eq(result.new, 3)
                 H.eq(md_files(p), { list[7].id .. ".md", list[8].id .. ".md", list[9].id .. ".md" })
@@ -591,7 +591,7 @@ return {
         end,
     },
     {
-        "a refused discussion keeps its file, and an entry that names no discussion takes no file away",
+        "a refused review thread keeps its file, and an entry that names no review thread takes no file away",
         function()
             local p = project()
             with_fake({}, function()
@@ -602,7 +602,7 @@ return {
                 broken[1].comments = "x"
                 local result = apply(p, broken)
                 H.eq({ #result.errors, result.removed, result.kept }, { 1, 0, 0 })
-                H.has(result.errors[1], "discussion d1 was not written")
+                H.has(result.errors[1], "review thread d1 was not written")
                 H.eq(folder(p), before)
 
                 local nameless = vim.list_slice(list, 1, 5)
@@ -618,7 +618,7 @@ return {
         function()
             with_fetch(nil, function(p)
                 local other = H.git_repo({ ["a.lua"] = numbered(50, "far") })
-                local d = discussion(p, 1)
+                local d = review_thread(p, 1)
                 d.base = { commit = H.git(other, "rev-parse", "HEAD"), path = "a.lua" }
                 Fake.install({ requests = { request(7, "First") }, threads = { d } })
                 H.ok(Threads.attach(p.buf), "a.lua is not attached")
@@ -644,7 +644,7 @@ return {
                 Fake.install(serve(p, { request(7, "First", { refs = { head = "h7" } }) }))
                 local result = fetch(p)
                 H.eq(call_names(), { "user", "open_requests", "request", "threads" })
-                local conn = { host = "forge.example", project = "group/repo", token = TOKEN }
+                local conn = { host = "forge.example", repo = "group/repo", token = TOKEN }
                 H.eq(Fake.calls[2], { "open_requests", conn, "main" })
                 H.eq(Fake.calls[3], { "request", conn, 7 })
                 H.eq(Fake.calls[4][4], "fake-user")
@@ -656,14 +656,14 @@ return {
                 H.eq(stored, {
                     forge = "fake",
                     host = "forge.example",
-                    project = "group/repo",
+                    repo = "group/repo",
                     number = 7,
                     title = "First",
                     url = "https://forge.example/group/repo/7",
                     state = "open",
                     refs = { head = "h7" },
                 })
-                H.eq(notes, { { "parley: fetched #7: 6 discussions, 6 new", vim.log.levels.INFO } })
+                H.eq(notes, { { "parley: fetched #7: 6 review threads, 6 new", vim.log.levels.INFO } })
                 for name, file in pairs(folder(p)) do
                     H.eq(holds_token(file.text), false, name .. " holds the token")
                 end
@@ -679,7 +679,7 @@ return {
                 local from = #Fake.calls + 1
                 fetch(p)
                 H.eq(call_names(from), { "request", "threads" })
-                H.eq(messages()[2], "parley: fetched #7: 6 discussions, nothing new")
+                H.eq(messages()[2], "parley: fetched #7: 6 review threads, nothing new")
             end)
         end,
     },
@@ -716,7 +716,7 @@ return {
                 H.eq(Fake.calls[3][3], 9)
                 H.eq(Fake.calls[4][3].number, 9)
                 H.eq(result and result.new, 6)
-                H.eq(messages(), { "parley: fetched #9: 6 discussions, 6 new" })
+                H.eq(messages(), { "parley: fetched #9: 6 review threads, 6 new" })
             end)
             with_fetch(nil, function(p)
                 Fake.install(serve(p, { request(7, "First"), request(9, "Second") }))
@@ -737,7 +737,7 @@ return {
                 fetch(p, { number = 9 })
                 H.eq(call_names(), { "user", "request", "threads" })
                 H.eq(Fake.calls[2][3], 9)
-                H.eq(messages(), { "parley: fetched #9: 6 discussions, 6 new" })
+                H.eq(messages(), { "parley: fetched #9: 6 review threads, 6 new" })
             end)
         end,
     },
@@ -829,9 +829,9 @@ return {
                 )
                 H.ok(first, "the first fetch failed")
                 H.eq(call_names(), { "user", "open_requests", "request", "threads" })
-                H.eq(messages(), { "parley: already fetching", "parley: fetched #7: 6 discussions, 6 new" })
+                H.eq(messages(), { "parley: already fetching", "parley: fetched #7: 6 review threads, 6 new" })
                 fetch(p)
-                H.eq(messages()[3], "parley: fetched #7: 6 discussions, nothing new")
+                H.eq(messages()[3], "parley: fetched #7: 6 review threads, nothing new")
             end)
         end,
     },
@@ -904,7 +904,7 @@ return {
                 H.eq(call_names(), { "user", "request", "open_requests", "request", "threads" })
                 H.eq({ Fake.calls[2][3], Fake.calls[4][3], Fake.calls[5][3].number }, { 5, 9, 9 })
                 H.eq(result and result.new, 6)
-                H.eq(messages(), { "parley: fetched #9: 6 discussions, 6 new" })
+                H.eq(messages(), { "parley: fetched #9: 6 review threads, 6 new" })
                 H.eq(assert(Store.read_request(p.dir)).number, 9)
 
                 notes = {}
@@ -957,7 +957,7 @@ return {
             })
             local ok, err = pcall(noting, function()
                 local result = fetch(p)
-                H.eq(messages(), { "parley: fetched !7: 6 discussions, 6 new" })
+                H.eq(messages(), { "parley: fetched !7: 6 review threads, 6 new" })
                 H.eq(result and result.hidden, 0)
                 local threads = Store.load(p.dir)
                 H.eq(#threads, 6)
@@ -970,7 +970,7 @@ return {
                 before["request.json"] = nil
                 vim.wait(20)
                 result = fetch(p)
-                H.eq(messages()[2], "parley: fetched !7: 6 discussions, nothing new")
+                H.eq(messages()[2], "parley: fetched !7: 6 review threads, nothing new")
                 H.eq(result and result.names, {})
                 local after = folder(p)
                 after["request.json"] = nil
@@ -995,7 +995,7 @@ return {
                     return #notes > 0
                 end, "opening a.lua fetched nothing")
                 H.eq(call_names(), { "user", "open_requests", "request", "threads" })
-                H.eq(messages(), { "parley: fetched #7: 6 discussions, 6 new" })
+                H.eq(messages(), { "parley: fetched #7: 6 review threads, 6 new" })
                 local b = open_file(p, "b.lua")
                 vim.wait(200)
                 H.eq(#Fake.calls, 4)

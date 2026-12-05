@@ -206,7 +206,7 @@ return {
             assert(Store.write_request(assert(Store.locate(p.root)).dir, {
                 forge = "fake",
                 host = "forge.example",
-                project = "group/repo",
+                repo = "group/repo",
                 number = 7,
                 title = "First",
                 url = "https://forge.example/group/repo/7",
@@ -234,10 +234,10 @@ return {
                 H.has(report, "WARNING curl is not on PATH")
             end
             H.has(report, "OK host: forge.example")
-            H.has(report, "OK project: group/repo")
+            H.has(report, "OK repo: group/repo")
             H.has(report, "OK Fake serves forge.example")
             H.has(report, "OK the token comes from forge.token")
-            H.has(report, "OK #7 First (open), its discussions fetched 2026-12-02T16:47:00Z")
+            H.has(report, "OK #7 First (open), its review threads fetched 2026-12-02T16:47:00Z")
             H.eq(report:find("s3cret-TOKEN", 1, true), nil)
 
             -- A function or a command for the token is not run to say so.
@@ -287,7 +287,7 @@ return {
             local request = {
                 forge = "fake",
                 host = "forge.example",
-                project = "group/repo",
+                repo = "group/repo",
                 number = 7,
                 title = { "not", "a", "title" },
                 fetched = "2026-12-02T16:47:00Z",
@@ -304,7 +304,7 @@ return {
             child:lua([[require("parley").setup(...)]], { dir = p.base, forge = { auto_fetch = false } })
             edit(child, p.root .. "/a.lua")
             local report = health(child)
-            H.has(report, "OK #7 [title missing] (state missing), its discussions fetched 2026-12-02T16:47:00Z")
+            H.has(report, "OK #7 [title missing] (state missing), its review threads fetched 2026-12-02T16:47:00Z")
         end,
     },
     {
