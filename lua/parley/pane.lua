@@ -50,16 +50,25 @@ local function two_way(symbols)
     return true
 end
 
+-- The commit a diffview file shows, or nil for the index, the working tree, or a file or a diffview whose revisions
+-- are not what is read here.
+---@return string|nil
+local function diffview_commit(file)
+    local Rev = package.loaded["diffview.vcs.rev"]
+    local commit_type = type(Rev) == "table" and type(Rev.RevType) == "table" and Rev.RevType.COMMIT
+    local rev = type(file.rev) == "table" and file.rev
+    return commit_type and rev and rev.type == commit_type and rev.commit or nil
+end
+
 ---@return parley.DiffviewFile|nil
 local function diffview_entry(file)
     local ok, entry = pcall(function()
-        local Rev = package.loaded["diffview.vcs.rev"]
         return {
             buf = file.bufnr,
             side = SIDES[file.symbol],
             path = file.path,
             toplevel = file.adapter.ctx.toplevel,
-            commit = file.rev.type == Rev.RevType.COMMIT and file.rev.commit or nil,
+            commit = diffview_commit(file),
         }
     end)
     if ok and type(entry.buf) == "number" and entry.side and type(entry.path) == "string" then
@@ -175,7 +184,8 @@ function M.of(buf)
 end
 
 --- Answers again for `buf` when it is not a file buffer and diffview says something else of it than when it was last
---- answered: that it shows it, or in another pane, path or checkout. A file buffer's answer never depends on diffview.
+--- answered: that it shows it, or in another pane, path, checkout or commit. A file buffer's answer never depends on
+--- diffview.
 ---@return boolean changed
 function M.recheck(buf)
     if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype == "" then
