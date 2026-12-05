@@ -114,6 +114,22 @@ parley.nvim comes with the following defaults:
         -- terminal after typing the prompt, and focuses one it starts.
         focus = false,
     },
+    forge = {
+        -- The token for a forge's API. nil: the one in the forge's own
+        -- environment variable, if it reads one. A string: the token. A
+        -- function(host) returning it. A command, a list of strings with
+        -- "{host}" for the host, printing it; it runs once a session per
+        -- host, so it can read a keyring, as GitLab's glab does with
+        -- { "glab", "config", "get", "token", "--host", "{host}" }. A
+        -- table of hosts to any of these.
+        token = nil,
+        -- The forge of each host it cannot tell by name, as
+        -- { ["code.example.com"] = "gitlab" }.
+        hosts = {},
+        -- Whether opening a file fetches the discussions of its branch's
+        -- merge request, once per branch a session.
+        auto_fetch = true,
+    },
 }
 ```
 

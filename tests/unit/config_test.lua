@@ -136,6 +136,12 @@ return {
                 { { keys = { down = "" } }, "keys.down", "j" },
                 { { agent = 3 }, "agent", { focus = false } },
                 { { agent = { focus = "yes" } }, "agent.focus", false },
+                { { forge = 3 }, "forge", { hosts = {}, auto_fetch = true } },
+                { { forge = { token = 3 } }, "forge.token", nil },
+                { { forge = { token = { 1, 2 } } }, "forge.token", nil },
+                { { forge = { token = { ["h"] = 3 } } }, "forge.token", nil },
+                { { forge = { hosts = { h = 3 } } }, "forge.hosts", {} },
+                { { forge = { auto_fetch = "yes" } }, "forge.auto_fetch", true },
             }
             for _, case in ipairs(cases) do
                 local opts, key, default = case[1], case[2], case[3]
@@ -208,6 +214,60 @@ return {
                 })
                 H.eq(notes, {})
                 H.eq(#Config.issues, 0)
+            end)
+            vim.notify = notify
+            Config.setup()
+            assert(ok, err)
+        end,
+    },
+    {
+        "a wrong forge.token is reported without its value",
+        function()
+            local notes = {}
+            local notify = vim.notify
+            vim.notify = function(msg)
+                table.insert(notes, msg)
+            end
+            local ok, err = pcall(function()
+                Config.setup({ forge = { token = { ["a.example"] = "s3cret", ["b.example"] = 3 } } })
+                H.eq(#notes, 1)
+                H.has(notes[1], "opts.forge.token: expected ")
+                H.has(notes[1], ", got a table")
+                H.eq(notes[1]:find("s3cret", 1, true), nil)
+                Config.setup({ forge = "s3cret" })
+                H.eq(#notes, 2)
+                H.has(notes[2], "opts.forge: expected a table, got a string")
+                H.eq(notes[2]:find("s3cret", 1, true), nil)
+            end)
+            vim.notify = notify
+            Config.setup()
+            assert(ok, err)
+        end,
+    },
+    {
+        "every form of forge.token is taken",
+        function()
+            local notes = {}
+            local notify = vim.notify
+            vim.notify = function(msg)
+                table.insert(notes, msg)
+            end
+            local ok, err = pcall(function()
+                local fn = function()
+                    return "t"
+                end
+                for _, token in ipairs({
+                    "t",
+                    fn,
+                    { "cmd", "{host}" },
+                    {},
+                    { ["a.example"] = "t", ["b.example"] = fn, ["c.example"] = { "cmd", "{host}" } },
+                }) do
+                    Config.setup({ forge = { token = token, hosts = { ["x.example"] = "fake" }, auto_fetch = false } })
+                    H.eq(notes, {})
+                    H.eq(Config.forge.token, token)
+                    H.eq(Config.forge.auto_fetch, false)
+                end
             end)
             vim.notify = notify
             Config.setup()

@@ -8,6 +8,20 @@ local M = {}
 ---@field bars? "kind"|"author"
 ---@field keys? parley.KeysOpts
 ---@field agent? parley.AgentOpts
+---@field forge? parley.ForgeOpts
+
+--- A forge's token: the token, a function(host) giving it, or a command printing it.
+---@alias parley.TokenSource string|fun(host: string): string|nil|string[]
+
+---@class parley.ForgeOpts
+---@field token? parley.TokenSource|table<string, parley.TokenSource>
+---@field hosts? table<string, string>
+---@field auto_fetch? boolean
+
+---@class parley.ForgeConfig
+---@field token parley.TokenSource|table<string, parley.TokenSource>|nil
+---@field hosts table<string, string>
+---@field auto_fetch boolean
 
 ---@class parley.AgentOpts
 ---@field send? fun(prompt: string): boolean, string|nil
@@ -33,6 +47,7 @@ local M = {}
 ---@field bars "kind"|"author"
 ---@field keys parley.Keys
 ---@field agent parley.AgentOpts
+---@field forge parley.ForgeConfig
 local defaults = {
     -- Where thread files go. nil: stdpath("data") .. "/parley", with
     -- "<repo>/<branch>" below it. A string: that base folder, with
@@ -68,6 +83,22 @@ local defaults = {
         -- terminal after typing the prompt, and focuses one it starts.
         focus = false,
     },
+    forge = {
+        -- The token for a forge's API. nil: the one in the forge's own
+        -- environment variable, if it reads one. A string: the token. A
+        -- function(host) returning it. A command, a list of strings with
+        -- "{host}" for the host, printing it; it runs once a session per
+        -- host, so it can read a keyring, as GitLab's glab does with
+        -- { "glab", "config", "get", "token", "--host", "{host}" }. A
+        -- table of hosts to any of these.
+        token = nil,
+        -- The forge of each host it cannot tell by name, as
+        -- { ["code.example.com"] = "gitlab" }.
+        hosts = {},
+        -- Whether opening a file fetches the discussions of its branch's
+        -- merge request, once per branch a session.
+        auto_fetch = true,
+    },
 }
 
 ---@type parley.Config?
@@ -76,6 +107,44 @@ local options
 --- What the last `setup` found wrong with the options it was given; `:checkhealth parley` lists them.
 ---@type { key: string, msg: string }[]
 M.issues = {}
+
+local TOKEN_FORMS = "a string, a function, a command (a list of strings) or a table of hosts to these"
+
+--- Whether `value` is a token, a function or a command: a list of one or more strings.
+---@param value any
+---@return boolean
+local function token_source(value)
+    if type(value) == "string" or type(value) == "function" then
+        return true
+    end
+    if type(value) ~= "table" or #value == 0 or not vim.islist(value) then
+        return false
+    end
+    for _, item in ipairs(value) do
+        if type(item) ~= "string" then
+            return false
+        end
+    end
+    return true
+end
+
+--- Whether `value` fits `forge.token`: nil, a token source, or a table of hosts to token sources.
+---@param value any
+---@return boolean
+local function token_option(value)
+    if value == nil or token_source(value) then
+        return true
+    end
+    if type(value) ~= "table" then
+        return false
+    end
+    for host, source in pairs(value) do
+        if type(host) ~= "string" or not token_source(source) then
+            return false
+        end
+    end
+    return true
+end
 
 --- Replaces each wrong value in `opts` with its default and records an issue for it.
 ---@param opts parley.Config
@@ -86,9 +155,11 @@ local function check(opts)
     ---@param ok boolean
     ---@param expected string
     ---@param value any
-    local function expect(key, ok, expected, value)
+    ---@param secret? boolean the value may hold a token, so only its type is told
+    local function expect(key, ok, expected, value, secret)
         if not ok then
-            table.insert(M.issues, { key = key, msg = ("expected %s, got %s"):format(expected, vim.inspect(value)) })
+            local got = secret and ("a " .. type(value)) or vim.inspect(value)
+            table.insert(M.issues, { key = key, msg = ("expected %s, got %s"):format(expected, got) })
         end
         return ok
     end
@@ -131,6 +202,25 @@ local function check(opts)
         end
         if not expect("agent.focus", type(agent.focus) == "boolean", "true or false", agent.focus) then
             agent.focus = fresh.agent.focus
+        end
+    end
+
+    local forge = opts.forge
+    if not expect("forge", type(forge) == "table", "a table", forge, true) then
+        opts.forge = fresh.forge
+    else
+        if not expect("forge.token", token_option(forge.token), TOKEN_FORMS, forge.token, true) then
+            forge.token = fresh.forge.token
+        end
+        local hosts_ok = type(forge.hosts) == "table"
+        for host, name in pairs(hosts_ok and forge.hosts or {}) do
+            hosts_ok = hosts_ok and type(host) == "string" and type(name) == "string"
+        end
+        if not expect("forge.hosts", hosts_ok, "a table of hosts to forge names", forge.hosts) then
+            forge.hosts = fresh.forge.hosts
+        end
+        if not expect("forge.auto_fetch", type(forge.auto_fetch) == "boolean", "true or false", forge.auto_fetch) then
+            forge.auto_fetch = fresh.forge.auto_fetch
         end
     end
 

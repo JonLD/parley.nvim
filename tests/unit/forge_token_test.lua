@@ -1,0 +1,178 @@
+local Config = require("parley.config")
+local Fake = require("tests.forge_fake")
+local H = require("tests.harness")
+local Token = require("parley.forge.token")
+
+local HOSTS = { "h.example", "a.example", "b.example", "c.example", "forge.example", "other.example" }
+
+--- Runs `body` with the token option `token` and the made-up forge installed with `spec`, given to `body`, then
+--- forgets every token found and puts the options back.
+local function with_token(token, spec, body)
+    local fake = Fake.install(spec)
+    Config.setup({ forge = { token = token } })
+    local ok, err = pcall(body, fake)
+    for _, host in ipairs(HOSTS) do
+        Token.forget(host)
+    end
+    Fake.uninstall()
+    Config.setup()
+    assert(ok, err)
+end
+
+--- Waits for `Token.get`'s answer, which must come on the main loop.
+local function get(host, forge)
+    local done, token, err, fast
+    Token.get(host, forge, function(t, e)
+        done, token, err, fast = true, t, e, vim.in_fast_event()
+    end)
+    local answered = vim.wait(10000, function()
+        return done
+    end)
+    H.ok(answered, "no answer from Token.get for " .. host)
+    H.eq(fast, false, "the callback ran in a fast event")
+    return token, err
+end
+
+--- A Lua script, run by `nvim -l`, that appends its first argument to `<script>.runs` and prints it with a newline.
+local function echo_script()
+    local script = H.tmpdir() .. "/echo.lua"
+    H.write(script, {
+        "local f = assert(io.open(arg[0] .. '.runs', 'ab'))",
+        "f:write(arg[1], '\\n')",
+        "f:close()",
+        "io.stdout:write(arg[1], '\\n')",
+    })
+    return script
+end
+
+local function nvim_l(script, ...)
+    return { vim.v.progpath, "--clean", "--headless", "-l", script, ... }
+end
+
+return {
+    {
+        "a string is the token for every host",
+        function()
+            with_token("abc", nil, function(fake)
+                H.eq({ get("h.example", fake) }, { "abc" })
+                H.eq(Token.source("h.example", fake), "option")
+            end)
+        end,
+    },
+    {
+        "a function is asked for the host's token",
+        function()
+            local token = function(host)
+                return host .. "-t"
+            end
+            with_token(token, nil, function(fake)
+                H.eq({ get("h.example", fake) }, { "h.example-t" })
+                H.eq(Token.source("h.example", fake), "option")
+            end)
+        end,
+    },
+    {
+        "a function that errors or gives nil gives no token, and no traceback",
+        function()
+            local fns = {
+                function()
+                    error("broken")
+                end,
+                function()
+                    return nil
+                end,
+            }
+            for _, fn in ipairs(fns) do
+                with_token(fn, nil, function(fake)
+                    H.eq({ get("h.example", fake) }, { nil, "the forge.token function gave no token for h.example" })
+                end)
+            end
+        end,
+    },
+    {
+        "a command is run for the host once, until the host's token is forgotten",
+        function()
+            local script = echo_script()
+            with_token(nvim_l(script, "{host}"), nil, function(fake)
+                H.eq({ get("h.example", fake) }, { "h.example" })
+                H.eq({ get("h.example", fake) }, { "h.example" })
+                H.eq(H.read(script .. ".runs"), { "h.example" })
+                Token.forget("h.example")
+                H.eq({ get("h.example", fake) }, { "h.example" })
+                H.eq(H.read(script .. ".runs"), { "h.example", "h.example" })
+            end)
+        end,
+    },
+    {
+        "a command that fails says so without its output",
+        function()
+            local script = H.tmpdir() .. "/fail.lua"
+            H.write(script, { "io.stdout:write('leaked-out')", "io.stderr:write('leaked-err')", "os.exit(3)" })
+            with_token(nvim_l(script), nil, function(fake)
+                H.eq({ get("h.example", fake) }, { nil, "the forge.token command failed for h.example (exit 3)" })
+            end)
+        end,
+    },
+    {
+        "a command that cannot be started names its first word",
+        function()
+            with_token({ "parley-no-such-program", "secret-arg" }, nil, function(fake)
+                local token, err = get("h.example", fake)
+                H.eq(token, nil)
+                H.has(err, "parley-no-such-program")
+                H.has(err, "h.example")
+                H.eq(err:find("secret-arg", 1, true), nil)
+            end)
+        end,
+    },
+    {
+        "a table of hosts gives each host its own token",
+        function()
+            local script = echo_script()
+            local token = { ["a.example"] = "ta", ["B.Example"] = nvim_l(script, "{host}-tb") }
+            with_token(token, nil, function(fake)
+                H.eq({ get("a.example", fake) }, { "ta" })
+                H.eq({ get("b.example", fake) }, { "b.example-tb" })
+                H.eq(Token.source("a.example", fake), "option")
+                H.eq(Token.source("b.example", fake), "option")
+                H.eq(Token.source("c.example", fake), nil)
+                H.eq({ get("c.example", fake) }, { nil, "no token for c.example: set forge.token" })
+            end)
+        end,
+    },
+    {
+        "with no option the forge's environment gives the token",
+        function()
+            local spec = {
+                env = function(host)
+                    return host == "forge.example" and "env-t" or nil
+                end,
+            }
+            with_token(nil, spec, function(fake)
+                H.eq({ get("forge.example", fake) }, { "env-t" })
+                H.eq(Token.source("forge.example", fake), "env")
+                H.eq(Token.source("other.example", fake), nil)
+                H.eq({ get("other.example", fake) }, { nil, "no token for other.example: set forge.token" })
+            end)
+        end,
+    },
+    {
+        "source runs no command and calls no function",
+        function()
+            local called = 0
+            local token = function()
+                called = called + 1
+                return "t"
+            end
+            with_token(token, nil, function(fake)
+                H.eq(Token.source("h.example", fake), "option")
+                H.eq(called, 0)
+            end)
+            local script = echo_script()
+            with_token(nvim_l(script, "{host}"), nil, function(fake)
+                H.eq(Token.source("h.example", fake), "option")
+                H.eq(H.read(script .. ".runs"), nil)
+            end)
+        end,
+    },
+}
