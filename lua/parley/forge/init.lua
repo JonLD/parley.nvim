@@ -595,7 +595,8 @@ end
 
 --- Starts a quiet fetch for file buffer `buf` when `forge.auto_fetch` is set, its thread folder was not tried this
 --- session, and its checkout's `origin` is on a host that a forge serves and that has a token source. The folder
---- counts as tried once the fetch is started, whatever its end, so a failure is said once.
+--- counts as tried the first time it is looked at here, whatever the answer, so git is asked once per folder and a
+--- failed fetch is said once.
 ---@param buf integer
 local function fetch_on_open(buf)
     if not Config.forge.auto_fetch or not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then
@@ -605,12 +606,12 @@ local function fetch_on_open(buf)
     if not info or tried[info.dir] then
         return
     end
+    tried[info.dir] = true
     local remote = Remote.of(info.toplevel)
     local forge = remote and M.of(remote.host)
     if not (forge and Token.source(remote.host, forge)) then
         return
     end
-    tried[info.dir] = true
     vim.schedule(function()
         M.fetch(buf, { quiet = true })
     end)

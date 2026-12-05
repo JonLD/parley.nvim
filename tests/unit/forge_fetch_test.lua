@@ -279,6 +279,19 @@ local function open_file(p, rel)
     return buf
 end
 
+--- Runs `body` with `module[name]` wrapped to count its calls in `counter.n`, then puts it back.
+local function counting_calls(module, name, counter, body)
+    local original = module[name]
+    counter.n = 0
+    module[name] = function(...)
+        counter.n = counter.n + 1
+        return original(...)
+    end
+    local ok, err = pcall(body)
+    module[name] = original
+    assert(ok, err)
+end
+
 --- Waits until `cond()` holds, for up to 5 seconds, then a little longer for anything that would follow.
 local function wait_for(cond, msg)
     H.ok(vim.wait(5000, cond), msg)
@@ -1007,6 +1020,33 @@ return {
         end,
     },
     {
+        "a thread folder is looked at once a session for the first-open fetch, with no forge for its host or no origin",
+        function()
+            local Remote = require("parley.forge.remote")
+            for _, remote in ipairs({ "git@other.example:group/repo.git", false }) do
+                with_fetch(remote, function(p)
+                    Forge.setup()
+                    set_auto(TOKEN)
+                    H.write(p.root .. "/b.lua", { "b" })
+                    Fake.install(serve(p, { request(7, "First") }))
+                    local asked = {}
+                    counting_calls(Remote, "of", asked, function()
+                        local a = open_file(p, "a.lua")
+                        local b = open_file(p, "b.lua")
+                        H.ok(Threads.attach(a), "a.lua is not attached again")
+                        Threads.sync_dir(p.dir, nil)
+                        vim.wait(200)
+                        H.eq(asked.n, 1, tostring(remote))
+                        Threads.detach(a)
+                        Threads.detach(b)
+                    end)
+                    H.eq(Fake.calls, {})
+                    H.eq(notes, {})
+                end)
+            end
+        end,
+    },
+    {
         "a first-open fetch that fails is said once, and opening another file does not try again",
         function()
             with_fetch(nil, function(p)
@@ -1033,6 +1073,22 @@ return {
     {
         "setup called twice still fetches once",
         function()
+            -- A second subscription would look at the buffer's place once more for each "placed" event.
+            local Pane = require("parley.pane")
+            local function looks()
+                local seen = {}
+                with_fetch("git@other.example:group/repo.git", function(p)
+                    set_auto(TOKEN)
+                    counting_calls(Pane, "of", seen, function()
+                        Threads.detach(open_file(p, "a.lua"))
+                    end)
+                end)
+                return seen.n
+            end
+            Forge.setup()
+            local once = looks()
+            Forge.setup()
+            H.eq(looks(), once)
             with_fetch(nil, function(p)
                 Forge.setup()
                 Forge.setup()
