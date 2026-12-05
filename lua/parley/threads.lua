@@ -131,6 +131,12 @@ local POSITION = { "path", "side", "first", "last", "base" }
 -- Defined below, with placing.
 local place_again
 
+--- Whether what came in to `thread` may mark it unread: not when it is a resolved review thread.
+---@return boolean
+local function may_be_unread(thread)
+    return not (thread.kind == "review" and thread.resolved)
+end
+
 --- Makes the live thread what merging it with its file gave, `disk` being the file's text it was merged with, and
 --- marks what came in. A thread that came in moved is placed again, and one that came in resolved or reopened is
 --- folded or unfolded to match.
@@ -161,7 +167,9 @@ local function take_in(thread, result, disk)
     end
     if result.answered then
         thread.rt.with_agent = nil
-        thread.rt.unread = true
+        if may_be_unread(thread) then
+            thread.rt.unread = true
+        end
     end
     if result.reply_changed and thread.kind == "review" then
         thread.rt.changed = true
@@ -299,10 +307,7 @@ local function place(buf, thread, text)
     if not placed.shown then
         return
     end
-    local outdated = placed.outdated
-    if not outdated and placed.changed and thread.kind ~= "ai" then
-        outdated = Carry.CHANGED
-    end
+    local outdated = Carry.outdated(thread.kind, placed)
     set_marks(buf, thread, placed.first, placed.last, outdated)
     -- Saved after the marks are set, as the save may take in a move from the file, which places the thread again.
     if outdated == Carry.UNSURE and not thread.rt.saved_outdated then
@@ -584,7 +589,8 @@ local function collect(dir)
 end
 
 --- Call after `buf` was written: every attached thread is carried to the written text and saved against a snapshot
---- of it, whatever its base was. Only a file buffer is rebased: the text of any other, such as a revision diffview
+--- of it, whatever its base was, with how carrying it found it outdated; a fetched thread whose lines were rewritten
+--- is saved as `Carry.CHANGED`. Only a file buffer is rebased: the text of any other, such as a revision diffview
 --- shows, is not the file's.
 function M.rebase(buf)
     buf = bufnr(buf)
@@ -609,16 +615,21 @@ function M.rebase(buf)
         end
         if shas[dir] then
             local placed = Carry.place(thread.base, Store.base_text(dir, thread.base), text, thread.first, thread.last)
-            local first, last, outdated = placed.first, placed.last, placed.outdated
-            if outdated == Carry.UNSURE then
+            local first, last = placed.first, placed.last
+            if placed.outdated == Carry.UNSURE then
                 first, last = M.range(buf, thread)
+            end
+            -- A fetched thread's lines are the reviewer's, so that they were rewritten outlasts the new base.
+            local saved = placed.outdated
+            if thread.forge then
+                saved = Carry.outdated(thread.kind, placed, thread.rt.saved_outdated)
             end
             thread.first, thread.last = first, last
             thread.base = { snapshot = shas[dir] }
-            thread.rt.saved_outdated = thread.rt.saved_outdated or outdated
+            thread.rt.saved_outdated = thread.rt.saved_outdated or saved
             thread.outdated = thread.rt.saved_outdated
             save(thread)
-            set_marks(buf, thread, first, last, outdated)
+            set_marks(buf, thread, first, last, placed.outdated)
         end
     end
     collect(info.dir)
@@ -657,10 +668,10 @@ function M.reload(opts)
 end
 
 --- Brings the live thread with `id` in line with its file in the loaded folder `dir`. A new file is loaded and placed
---- in every attached buffer of its path and side, unread when anyone but "You" wrote in it. A changed file is merged
---- with the live thread and taken in, never written back here. A file that is gone takes its thread with it. A file
---- that cannot be read is reported once, and its live thread kept. A file whose text is the one Neovim last read or
---- wrote, as when the event is for Neovim's own save, changes nothing.
+--- in every attached buffer of its path and side, unread when anyone but "You" wrote in it and it is not a resolved
+--- review thread. A changed file is merged with the live thread and taken in, never written back here. A file that is
+--- gone takes its thread with it. A file that cannot be read is reported once, and its live thread kept. A file whose
+--- text is the one Neovim last read or wrote, as when the event is for Neovim's own save, changes nothing.
 function M.sync_file(dir, id)
     local folder = folders[dir]
     if not folder then
@@ -690,7 +701,7 @@ function M.sync_file(dir, id)
     end
     theirs.rt.saved_outdated = theirs.outdated
     for _, comment in ipairs(theirs.comments) do
-        if comment.author ~= "You" then
+        if comment.author ~= "You" and may_be_unread(theirs) then
             theirs.rt.unread = true
         end
     end

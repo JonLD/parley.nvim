@@ -86,6 +86,90 @@ local function shown_at(child)
         return { Threads.range(0, Threads.for_buf(0)[1]) }
     ]])
 end
+local REVIEWER = "Rhea Viewer"
+local GONE = "not on Fake any more"
+--- Discussion `n` of request 7 on the made-up forge, on line `line` of a.lua at commit `head`, with `comments` given as
+--- { author, text } pairs.
+---@return parley.ForgeThread
+local function discussion(head, n, line, comments, fields)
+    local list = {}
+    for i, c in ipairs(comments) do
+        local time = ("2026-12-02T16:%02d:00Z"):format(i)
+        list[i] = { author = c[1], time = time, lines = { c[2] }, forge_id = 100 * n + i }
+    end
+    return vim.tbl_extend("force", {
+        id = ("20261202T1647%02dZ-d%d"):format(n, n),
+        path = "a.lua",
+        side = "new",
+        first = line,
+        last = line,
+        base = { commit = head, path = "a.lua" },
+        resolved = false,
+        comments = list,
+        forge = {
+            name = "fake",
+            host = "forge.example",
+            project = "group/repo",
+            number = 7,
+            discussion = "d" .. n,
+            position = { line = line },
+        },
+    }, fields or {})
+end
+-- A child as `start` makes, for a project whose origin is on the made-up forge, which the child can load.
+local function start_forge(p, opts)
+    H.git(p.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
+    local child = H.child(opts)
+    child:lua(
+        [[
+            _G.notes = {}
+            vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
+            package.path = ... .. "/?.lua;" .. package.path
+        ]],
+        H.root
+    )
+    child:lua(
+        [[require("parley").setup({ dir = ..., save_delay_ms = 400, forge = { token = "t", auto_fetch = false } })]],
+        p.base
+    )
+    H.map_action_keys(child)
+    child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+    child:settle()
+    return child
+end
+-- Fetches request 7 into the child from the made-up forge, which gives `threads`, and waits for the fetch to finish.
+local function fetch_in(child, threads)
+    child:lua(
+        [[
+            local request = { number = 7, title = "First", url = "https://forge.example/7", state = "open" }
+            require("tests.forge_fake").install({ requests = { request }, threads = ... })
+            _G.fetched = false
+            require("parley.forge").fetch(vim.fn.bufnr("a.lua"), {
+                done = function(_, err)
+                    _G.fetched = err or true
+                end,
+            })
+        ]],
+        threads
+    )
+    H.ok(
+        settle_until(child, function()
+            return child:lua([[return _G.fetched]]) ~= false
+        end),
+        "the fetch did not finish"
+    )
+    H.eq(child:lua([[return _G.fetched]]), true)
+    child:settle()
+end
+-- The screen row under the code line `text`: the header or summary of the thread on it.
+local function under(child, text)
+    local row = child:row(text)
+    H.ok(row, text .. " is not on screen")
+    return child:screen()[row + 1]
+end
+local function dir_of(child)
+    return child:lua([[return require("parley.pane").of(vim.fn.bufnr("a.lua")).dir]])
+end
 local function live(child, t)
     return child:lua(
         [[
@@ -165,7 +249,7 @@ return {
         end,
     },
     {
-        "what a save takes in while the cursor is in the code is marked unread and changed by Claude",
+        "what a save takes in is marked changed by Claude, and not unread in a resolved review thread",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
             local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
@@ -188,7 +272,8 @@ return {
                     local rt = require("parley.threads").for_buf(0)[1].rt
                     return { rt.unread or false, rt.changed or false }
                 ]]),
-                { true, true }
+                -- Claude's comment is an answer, but a resolved review thread is not marked unread.
+                { false, true }
             )
         end,
     },
@@ -475,6 +560,153 @@ return {
             H.eq(live(child, t), { 12, 12, true, true })
             H.eq(shown_at(child), { 12, 12 })
             H.eq(on_disk(t).reply, { "hello" })
+        end,
+    },
+    {
+        "a fetch draws each discussion under its line, unread unless resolved or only yours",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            local child = start_forge(p, { lines = 40 })
+            fetch_in(child, {
+                discussion(head, 1, 5, { { REVIEWER, "please rename" } }),
+                discussion(head, 2, 12, { { REVIEWER, "fine now" } }, { resolved = true }),
+                discussion(head, 3, 18, { { "You", "note to self" } }),
+            })
+            local header = under(child, "line 5")
+            H.has(header, "MR discussion")
+            H.has(header, "unread")
+            H.ok(child:row(REVIEWER .. "  please rename"), "the reviewer's comment is not shown")
+            local folded = under(child, "line 12")
+            H.has(folded, "▸ GL MR discussion")
+            H.ok(not folded:find("unread", 1, true), "the resolved thread is unread: " .. folded)
+            local mine = under(child, "line 18")
+            H.has(mine, "MR discussion")
+            H.ok(not mine:find("unread", 1, true), "the thread only you wrote in is unread: " .. mine)
+            H.eq(
+                child:lua([[
+                    return vim.tbl_map(function(t)
+                        return { t.first, t.rt.unread or false, t.rt.collapsed }
+                    end, require("parley.threads").for_buf(vim.fn.bufnr("a.lua")))
+                ]]),
+                { { 5, true, false }, { 12, false, true }, { 18, false, false } }
+            )
+        end,
+    },
+    {
+        "a fetch while a reply is being typed keeps the typed text, beside the reviewer's new comment",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            local child = start_forge(p)
+            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            fetch_in(child, { a, b })
+            local dir = dir_of(child)
+            child:keys("]r<leader>ir")
+            child:keys("hello")
+            H.eq(Store.read(dir, a.id).reply, nil)
+            local answered = vim.deepcopy(a)
+            local more = { author = REVIEWER, time = "2026-12-02T17:00:00Z", lines = { "any news?" }, forge_id = 999 }
+            table.insert(answered.comments, more)
+            fetch_in(child, { answered })
+            H.eq(
+                child:lua([[return vim.api.nvim_buf_get_lines(0, 0, -1, false)]]),
+                { "please rename", "any news?", "hello" }
+            )
+            H.eq(child:lua([[return vim.fn.mode()]]), "i")
+            child:settle(700)
+            local saved = assert(Store.read(dir, a.id))
+            H.eq(texts(saved), { REVIEWER .. ": please rename", REVIEWER .. ": any news?" })
+            H.eq(saved.reply, { "hello" })
+            H.eq(H.read(dir .. "/" .. b.id .. ".md"), nil)
+        end,
+    },
+    {
+        "a second fetch that adds a comment to a thread the cursor is not in marks it unread",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            local child = start_forge(p)
+            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            fetch_in(child, { a, b })
+            child:lua([[
+                local Threads = require("parley.threads")
+                for _, thread in ipairs(Threads.for_buf(0)) do
+                    Threads.read(thread)
+                end
+            ]])
+            child:settle()
+            H.ok(not under(child, "line 12"):find("unread", 1, true), "the thread is still unread")
+            local answered = vim.deepcopy(b)
+            local more = { author = REVIEWER, time = "2026-12-02T17:00:00Z", lines = { "any news?" }, forge_id = 999 }
+            table.insert(answered.comments, more)
+            fetch_in(child, { a, answered })
+            H.has(under(child, "line 12"), "unread")
+            H.ok(not under(child, "line 5"):find("unread", 1, true), "the unchanged thread is unread")
+        end,
+    },
+    {
+        "a fetched thread whose line is rewritten and saved stays outdated until the forge moves it",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            local draft = H.seed(p, { path = "a.lua", first = 6, kind = "review", reply = { "mine" } })
+            local child = start_forge(p, { lines = 40 })
+            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
+            fetch_in(child, { a })
+            local dir = dir_of(child)
+            child:lua([[vim.api.nvim_buf_set_lines(0, 4, 6, false, { "line five", "line six" })]])
+            child:cmd("write")
+            child:settle()
+            local saved = assert(Store.read(dir, a.id))
+            H.eq(saved.outdated, "outdated")
+            H.ok(saved.base.snapshot, "the thread was not rebased")
+            H.has(under(child, "line five"), "outdated")
+            H.eq(assert(Store.read(dir, draft.id)).outdated, false)
+
+            fetch_in(child, { a })
+            H.eq(assert(Store.read(dir, a.id)).outdated, "outdated")
+            H.has(under(child, "line five"), "outdated")
+
+            local moved = vim.deepcopy(a)
+            moved.first, moved.last, moved.forge.position = 8, 8, { line = 8 }
+            fetch_in(child, { moved })
+            saved = assert(Store.read(dir, a.id))
+            H.eq({ saved.outdated, saved.base, saved.first }, { false, a.base, 8 })
+            local header = under(child, "line 8")
+            H.has(header, "MR discussion")
+            H.ok(not header:find("outdated", 1, true), "the moved thread is still outdated: " .. header)
+        end,
+    },
+    {
+        "a discussion gone from the forge with your unsent reply stays marked, placed again and saved",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            local child = start_forge(p, { lines = 40 })
+            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            fetch_in(child, { a, b })
+            local dir = dir_of(child)
+            child:keys("]r<leader>irmy draft<Esc>")
+            child:lua([[require("parley.view").leave(5)]])
+            child:settle(700)
+            H.eq(Store.read(dir, a.id).reply, { "my draft" })
+            fetch_in(child, { b })
+            H.eq(assert(Store.read(dir, a.id)).outdated, GONE)
+            H.has(under(child, "line 5"), GONE)
+
+            child:lua([[vim.api.nvim_buf_set_lines(0, 29, 30, false, { "line thirty" })]])
+            child:cmd("write")
+            child:settle()
+            H.eq(assert(Store.read(dir, a.id)).outdated, GONE)
+            H.has(under(child, "line 5"), GONE)
+
+            child:lua([[require("parley.threads").reload()]])
+            child:settle()
+            H.has(under(child, "line 5"), GONE)
         end,
     },
 }

@@ -1,0 +1,803 @@
+local Carry = require("parley.carry")
+local Config = require("parley.config")
+local Fake = require("tests.forge_fake")
+local Forge = require("parley.forge")
+local Format = require("parley.format")
+local H = require("tests.harness")
+local HttpFake = require("tests.http_fake")
+local Store = require("parley.store")
+
+-- A token no message would hold by chance.
+local TOKEN = "s3cret-TOKEN"
+local REMOTE = "git@forge.example:group/repo.git"
+local GONE = "not on Fake any more"
+
+-- Every message notified and every error `done` was given, in every test, for the last test to look through.
+local said = {}
+
+---@param n integer
+---@param word string
+---@return string[]
+local function numbered(n, word)
+    local out = {}
+    for i = 1, n do
+        out[i] = ("%s %d"):format(word, i)
+    end
+    return out
+end
+
+--- A project whose a.lua has two commits, "old 1..50" then "line 1..50", with its thread folder located, and the
+--- forge options set with the token.
+local function project()
+    local p = H.project({ ["a.lua"] = numbered(50, "old") })
+    p.old = H.git(p.root, "rev-parse", "HEAD")
+    H.write(p.root .. "/a.lua", numbered(50, "line"))
+    H.commit(p.root)
+    p.head = H.git(p.root, "rev-parse", "HEAD")
+    Config.setup({ dir = p.base, forge = { token = TOKEN, auto_fetch = false } })
+    p.dir = assert(Store.locate(p.root)).dir
+    return p
+end
+
+---@param fields? table
+---@return parley.ForgeRequest
+local function request(number, title, fields)
+    local url = "https://forge.example/group/repo/" .. number
+    return vim.tbl_extend("force", { number = number, title = title, url = url, state = "open" }, fields or {})
+end
+
+-- The request file `apply` is given.
+local REQUEST = {
+    forge = "fake",
+    host = "forge.example",
+    project = "group/repo",
+    number = 7,
+    title = "First",
+    url = "https://forge.example/group/repo/7",
+    state = "open",
+    fetched = "2026-12-02T16:47:00Z",
+}
+
+--- Discussion `n` of request 7, a reviewer's note on line 5n of a.lua at the head commit.
+---@return parley.ForgeThread
+local function discussion(p, n, number)
+    return {
+        id = ("20261202T1647%02dZ-d%d"):format(n, n),
+        path = "a.lua",
+        side = "new",
+        first = 5 * n,
+        last = 5 * n,
+        base = { commit = p.head, path = "a.lua" },
+        resolved = false,
+        comments = {
+            { author = "Rhea Viewer", time = "2026-12-02T16:47:00Z", lines = { "note " .. n }, forge_id = 100 * n },
+        },
+        forge = {
+            name = "fake",
+            host = "forge.example",
+            project = "group/repo",
+            number = number or 7,
+            discussion = "d" .. n,
+            position = { line = 5 * n },
+        },
+    }
+end
+
+--- Six discussions of request `number`, 7 by default: a plain one, a resolved one, one on the old side, one with
+--- three comments, one on a range and one more.
+---@param number? integer
+---@return parley.ForgeThread[]
+local function six(p, number)
+    local list = {}
+    for n = 1, 6 do
+        list[n] = discussion(p, n, number)
+    end
+    list[2].resolved = true
+    list[3].side, list[3].base = "old", { commit = p.old, path = "a.lua" }
+    local mine = { author = "You", time = "2026-12-02T17:00:00Z", lines = { "why?" }, forge_id = 401 }
+    table.insert(list[4].comments, mine)
+    table.insert(list[4].comments, { author = "Rhea Viewer", time = "2026-12-02T17:10:00Z", lines = { "because" } })
+    list[5].last = 27
+    return list
+end
+
+--- What the made-up forge answers: `requests`, and six discussions of whichever request is asked for, with `fields`
+--- over that.
+---@param requests parley.ForgeRequest[]
+---@param fields? parley.FakeForgeSpec
+---@return parley.FakeForgeSpec
+local function serve(p, requests, fields)
+    return vim.tbl_extend("force", {
+        requests = requests,
+        threads = function(asked)
+            return six(p, asked.number)
+        end,
+    }, fields or {})
+end
+
+local function path_of(p, id)
+    return p.dir .. "/" .. id .. ".md"
+end
+
+---@return string|nil
+local function text_of(path)
+    local f = io.open(path, "rb")
+    if not f then
+        return nil
+    end
+    local text = f:read("*a")
+    f:close()
+    return text
+end
+
+--- The text and modification time of every file of the thread folder, by name.
+local function folder(p)
+    local out = {}
+    if vim.fn.isdirectory(p.dir) == 1 then
+        for name, kind in vim.fs.dir(p.dir) do
+            if kind == "file" then
+                local stat = assert(vim.uv.fs_stat(p.dir .. "/" .. name))
+                out[name] = { text = text_of(p.dir .. "/" .. name), mtime = { stat.mtime.sec, stat.mtime.nsec } }
+            end
+        end
+    end
+    return out
+end
+
+---@return string[]
+local function md_files(p)
+    local out = {}
+    for name in pairs(folder(p)) do
+        if vim.endswith(name, ".md") then
+            table.insert(out, name)
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+local function on_disk(p, id)
+    local thread, _, err = Store.read(p.dir, id)
+    return assert(thread, err or ("no file for " .. id))
+end
+
+--- Changes the thread file `id` as Neovim or the tool would.
+local function change(p, id, fn)
+    assert(Store.update(p.dir, id, function(thread)
+        fn(thread)
+        return thread, Store.quote(p.dir, thread)
+    end))
+end
+
+--- Runs `body` with the made-up forge installed, then takes it away.
+local function with_fake(spec, body)
+    Fake.install(spec)
+    local ok, err = pcall(body)
+    Fake.uninstall()
+    assert(ok, err)
+end
+
+local function count(names)
+    return vim.tbl_count(names)
+end
+
+---@return parley.FetchResult
+local function apply(p, list)
+    return Forge.apply(p.dir, REQUEST, list)
+end
+
+-- The notifications of the test running, as { msg, level }.
+local notes = {}
+
+--- Runs `body` with a project whose `origin` is `remote` (`REMOTE` when nil, none when false) and branch `main`, its
+--- a.lua open and every notification kept in `notes`; then takes the made-up forge away, which `body` installs, and
+--- puts everything back.
+local function with_fetch(remote, body)
+    local p = project()
+    if remote ~= false then
+        H.git(p.root, "remote", "add", "origin", remote or REMOTE)
+    end
+    vim.cmd.edit(vim.fn.fnameescape(p.root .. "/a.lua"))
+    p.buf = vim.api.nvim_get_current_buf()
+    notes = {}
+    local notify, select = vim.notify, vim.ui.select
+    vim.notify = function(msg, level)
+        table.insert(notes, { msg, level })
+        table.insert(said, msg)
+    end
+    local ok, err = pcall(body, p)
+    Fake.uninstall()
+    vim.notify, vim.ui.select = notify, select
+    vim.cmd("silent! %bwipeout!")
+    Config.setup()
+    assert(ok, err)
+end
+
+--- Fetches for `p`'s a.lua and waits for `done`, which must be called once; returns what it was given.
+---@return parley.FetchResult|nil, string|nil
+local function fetch(p, opts)
+    local calls, result, err = 0, nil, nil
+    opts = vim.tbl_extend("force", opts or {}, {
+        done = function(r, e)
+            calls, result, err = calls + 1, r, e
+            table.insert(said, e or "")
+        end,
+    })
+    Forge.fetch(p.buf, opts)
+    H.ok(
+        vim.wait(5000, function()
+            return calls > 0
+        end),
+        "the fetch did not finish"
+    )
+    vim.wait(20)
+    H.eq(calls, 1, "done was called " .. calls .. " times")
+    return result, err
+end
+
+---@return string[]
+local function messages()
+    return vim.tbl_map(function(note)
+        return note[1]
+    end, notes)
+end
+
+---@return string[]
+local function call_names(from)
+    local out = {}
+    for i = from or 1, #Fake.calls do
+        table.insert(out, Fake.calls[i][1])
+    end
+    return out
+end
+
+--- A function for `forge.token` that counts its calls in `counter.n`.
+local function counting(counter)
+    counter.n = 0
+    return function()
+        counter.n = counter.n + 1
+        return TOKEN
+    end
+end
+
+local function set_token(token)
+    Config.setup({ dir = Config.dir, forge = { token = token, auto_fetch = false } })
+end
+
+return {
+    {
+        "a first apply writes one review thread file for each discussion, with the lines it is on",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local result = apply(p, list)
+                H.eq(
+                    { result.total, result.new, result.changed, result.removed, result.kept, result.hidden },
+                    { 6, 6, 0, 0, 0, 0 }
+                )
+                H.eq(result.errors, {})
+                H.eq(count(result.names), 6)
+                for _, given in ipairs(list) do
+                    H.ok(result.names[given.id .. ".md"], given.id)
+                    local thread = on_disk(p, given.id)
+                    H.eq(thread.kind, "review")
+                    for _, k in ipairs({ "path", "side", "first", "last", "base", "resolved", "comments", "forge" }) do
+                        H.eq(thread[k], given[k], given.id .. " " .. k)
+                    end
+                    H.eq(thread.outdated, false)
+                    H.eq(thread.reply, nil)
+                end
+                local word = { new = "line", old = "old" }
+                for _, given in ipairs(list) do
+                    local quote = numbered(50, word[given.side])
+                    local lines = vim.list_slice(quote, given.first, given.last)
+                    H.has(text_of(path_of(p, given.id)), "```\n" .. table.concat(lines, "\n") .. "\n```")
+                end
+            end)
+        end,
+    },
+    {
+        "a second apply of the same discussions changes no file",
+        function()
+            local p = project()
+            with_fake({}, function()
+                apply(p, six(p))
+                local before = folder(p)
+                vim.wait(20)
+                local result = apply(p, six(p))
+                H.eq(folder(p), before)
+                H.eq(result.names, {})
+                H.eq({ result.total, result.new, result.changed, result.removed }, { 6, 0, 0, 0 })
+            end)
+        end,
+    },
+    {
+        "an unsent reply stays beside a comment the forge adds",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                change(p, id, function(thread)
+                    thread.reply = { "my draft" }
+                end)
+                local more = { author = "Rhea Viewer", time = "2026-12-02T18:00:00Z", lines = { "more" } }
+                table.insert(list[1].comments, more)
+                local result = apply(p, list)
+                H.eq({ result.new, result.changed }, { 0, 1 })
+                H.eq(result.names, { [id .. ".md"] = true })
+                local thread = on_disk(p, id)
+                H.eq(thread.reply, { "my draft" })
+                H.eq(thread.comments, list[1].comments)
+            end)
+        end,
+    },
+    {
+        "a comment changed on the forge changes in the file",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                list[1].comments[1].lines = { "a better note" }
+                apply(p, list)
+                H.eq(on_disk(p, list[1].id).comments[1].lines, { "a better note" })
+                H.eq(text_of(path_of(p, list[1].id)):find("note 1", 1, true), nil)
+            end)
+        end,
+    },
+    {
+        "a rebased thread keeps its place and outdated word until the forge moves it",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                local sha = assert(Store.put_snapshot(p.dir, table.concat(numbered(50, "line"), "\n") .. "\n"))
+                change(p, id, function(thread)
+                    thread.base, thread.first, thread.last, thread.outdated = { snapshot = sha }, 40, 40, Carry.CHANGED
+                end)
+                local result = apply(p, list)
+                H.eq(result.names, {})
+                local kept = on_disk(p, id)
+                H.eq({ kept.base, kept.first, kept.last, kept.outdated }, { { snapshot = sha }, 40, 40, Carry.CHANGED })
+
+                list[1].first, list[1].last, list[1].forge.position = 6, 6, { line = 6 }
+                result = apply(p, list)
+                H.eq({ result.changed, count(result.names) }, { 1, 1 })
+                local moved = on_disk(p, id)
+                H.eq({ moved.base, moved.first, moved.last, moved.outdated }, { list[1].base, 6, 6, false })
+                H.eq(moved.forge.position, { line = 6 })
+            end)
+        end,
+    },
+    {
+        "a discussion's file is found by the discussion, whatever its id",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local other = vim.tbl_extend("force", vim.deepcopy(list[1]), { id = "20261201T000000Z-0001" })
+                other.kind = "review"
+                other.comments[1].lines = { "as it was" }
+                assert(Store.save(p.dir, Format.new(other)))
+                local result = apply(p, list)
+                H.eq({ result.new, result.changed }, { 5, 1 })
+                H.eq(#md_files(p), 6)
+                H.eq(text_of(path_of(p, list[1].id)), nil)
+                H.eq(on_disk(p, other.id).comments, list[1].comments)
+            end)
+        end,
+    },
+    {
+        "a discussion gone from the forge takes its file, unless the file holds a reply",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local result = apply(p, vim.list_slice(list, 1, 5))
+                H.eq({ result.removed, result.kept }, { 1, 0 })
+                H.eq(result.names, { [list[6].id .. ".md"] = true })
+                H.eq(text_of(path_of(p, list[6].id)), nil)
+
+                change(p, list[5].id, function(thread)
+                    thread.reply = { "my draft" }
+                end)
+                result = apply(p, vim.list_slice(list, 1, 4))
+                H.eq({ result.removed, result.kept }, { 0, 1 })
+                H.eq(result.names, { [list[5].id .. ".md"] = true })
+                local kept = on_disk(p, list[5].id)
+                H.eq({ kept.outdated, kept.reply }, { GONE, { "my draft" } })
+
+                -- Back on the forge, it is no longer marked gone.
+                apply(p, list)
+                H.eq(on_disk(p, list[5].id).outdated, false)
+            end)
+        end,
+    },
+    {
+        "threads of another request, another forge, drafts and AI threads are left alone",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local others = {}
+                local eight = discussion(p, 7, 8)
+                eight.id = "20261201T000000Z-0008"
+                local elsewhere = discussion(p, 8)
+                elsewhere.id, elsewhere.forge.name = "20261201T000000Z-0009", "other"
+                local draft = discussion(p, 9)
+                draft.id, draft.forge, draft.comments, draft.reply = "20261201T000000Z-000a", nil, {}, { "mine" }
+                local ai = discussion(p, 10)
+                ai.id, ai.forge = "20261201T000000Z-000b", nil
+                for i, fields in ipairs({ eight, elsewhere, draft, ai }) do
+                    fields.kind = i == 4 and "ai" or "review"
+                    assert(Store.save(p.dir, Format.new(fields)))
+                    others[fields.id .. ".md"] = true
+                end
+                local function theirs()
+                    local out = {}
+                    for name, file in pairs(folder(p)) do
+                        if others[name] then
+                            out[name] = file
+                        end
+                    end
+                    return out
+                end
+                local before = theirs()
+                H.eq(vim.tbl_count(before), 4)
+                apply(p, six(p))
+                H.eq(theirs(), before)
+                local result = apply(p, {})
+                H.eq(result.removed, 6)
+                H.eq(theirs(), before)
+                H.eq(#md_files(p), 4)
+            end)
+        end,
+    },
+    {
+        "a discussion on a commit that is not in the repo is written and counted hidden",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                list[2].base = { commit = ("0"):rep(40), path = "a.lua" }
+                local result = apply(p, list)
+                H.eq({ result.new, result.hidden }, { 6, 1 })
+                H.eq(on_disk(p, list[2].id).base, list[2].base)
+            end)
+        end,
+    },
+    {
+        "a thread file that cannot be read is named in errors and left as it is",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                H.write(path_of(p, list[3].id), { "garbage" })
+                local result = apply(p, list)
+                H.eq(#result.errors, 1)
+                H.has(result.errors[1], list[3].id .. ".md")
+                H.eq(H.read(path_of(p, list[3].id)), { "garbage" })
+                H.eq(result.new, 5)
+                H.eq(#md_files(p), 6)
+            end)
+        end,
+    },
+    {
+        "a discussion with fields a thread cannot have is named in errors, and the others are written",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                list[1].first = 0
+                list[2] = "not a discussion"
+                list[3].id = "../outside"
+                local result = apply(p, list)
+                H.eq(#result.errors, 3)
+                H.eq(result.new, 3)
+                H.eq(#md_files(p), 3)
+            end)
+        end,
+    },
+    {
+        "a fetch of the branch's one open request writes its threads and the request file",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First", { refs = { head = "h7" } }) }))
+                local result = fetch(p)
+                H.eq(call_names(), { "user", "open_requests", "request", "threads" })
+                local conn = { host = "forge.example", project = "group/repo", token = TOKEN }
+                H.eq(Fake.calls[2], { "open_requests", conn, "main" })
+                H.eq(Fake.calls[3], { "request", conn, 7 })
+                H.eq(Fake.calls[4][4], "fake-user")
+                H.eq(#md_files(p), 6)
+                H.eq(result and result.new, 6)
+                local stored = assert(Store.read_request(p.dir))
+                H.ok(stored.fetched:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$"), stored.fetched)
+                stored.fetched = nil
+                H.eq(stored, {
+                    forge = "fake",
+                    host = "forge.example",
+                    project = "group/repo",
+                    number = 7,
+                    title = "First",
+                    url = "https://forge.example/group/repo/7",
+                    state = "open",
+                    refs = { head = "h7" },
+                })
+                H.eq(notes, { { "parley: fetched #7: 6 discussions, 6 new", vim.log.levels.INFO } })
+            end)
+        end,
+    },
+    {
+        "a second fetch asks for the stored request, and says when nothing changed",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }))
+                fetch(p)
+                local from = #Fake.calls + 1
+                fetch(p)
+                H.eq(call_names(from), { "request", "threads" })
+                H.eq(messages()[2], "parley: fetched #7: 6 discussions, nothing new")
+            end)
+        end,
+    },
+    {
+        "no open request for the branch is said, and nothing at all when quiet",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First", { state = "merged" }) }))
+                local result, err = fetch(p)
+                H.eq(result, nil)
+                local want = "no open change request for branch main in group/repo on forge.example"
+                H.eq(err, want)
+                H.eq(messages(), { "parley: " .. want })
+                notes = {}
+                fetch(p, { quiet = true })
+                H.eq(notes, {})
+                H.eq(folder(p), {})
+            end)
+        end,
+    },
+    {
+        "two open requests are chosen between, or named once when quiet",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First"), request(9, "Second") }))
+                local items
+                vim.ui.select = function(list, _, cb)
+                    items = list
+                    cb(list[2], 2)
+                end
+                local result = fetch(p)
+                H.eq(items, { "#7 First", "#9 Second" })
+                H.eq(call_names(), { "user", "open_requests", "request", "threads" })
+                H.eq(Fake.calls[3][3], 9)
+                H.eq(Fake.calls[4][3].number, 9)
+                H.eq(result and result.new, 6)
+                H.eq(messages(), { "parley: fetched #9: 6 discussions, 6 new" })
+            end)
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First"), request(9, "Second") }))
+                vim.ui.select = function()
+                    error("asked to choose when quiet")
+                end
+                fetch(p, { quiet = true })
+                H.eq(messages(), { "parley: 2 open change requests for branch main: run :Parley fetch to choose" })
+                H.eq(call_names(), { "user", "open_requests" })
+            end)
+        end,
+    },
+    {
+        "a request named by its number is fetched without asking for the open ones",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First"), request(9, "Second") }))
+                fetch(p, { number = 9 })
+                H.eq(call_names(), { "user", "request", "threads" })
+                H.eq(Fake.calls[2][3], 9)
+                H.eq(messages(), { "parley: fetched #9: 6 discussions, 6 new" })
+            end)
+        end,
+    },
+    {
+        "the stored request is still fetched once merged, when no other is open",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First", { state = "merged" }) }))
+                local stored = vim.tbl_extend("force", REQUEST, { fetched = "2000-01-01T00:00:00Z" })
+                assert(Store.write_request(p.dir, stored))
+                local result = fetch(p)
+                H.eq(call_names(), { "user", "request", "open_requests", "threads" })
+                H.eq(Fake.calls[4][3].number, 7)
+                H.eq(result and result.new, 6)
+                H.eq(assert(Store.read_request(p.dir)).state, "merged")
+            end)
+        end,
+    },
+    {
+        "a failed fetch of the threads writes nothing and leaves the request file as it was",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }))
+                fetch(p)
+                local stored = assert(Store.read_request(p.dir))
+                stored.fetched = "2000-01-01T00:00:00Z"
+                assert(Store.write_request(p.dir, stored))
+                local before = folder(p)
+                local fail = { call = "threads", err = "HTTP 500", status = 500 }
+                Fake.install(serve(p, { request(7, "First") }, { threads = vim.list_slice(six(p), 1, 3), fail = fail }))
+                notes = {}
+                local result, err = fetch(p)
+                H.eq({ result, err }, { nil, "could not fetch #7: HTTP 500" })
+                H.eq(messages(), { "parley: could not fetch #7: HTTP 500" })
+                H.eq(notes[1][2], vim.log.levels.ERROR)
+                H.eq(folder(p), before)
+                H.eq(assert(Store.read_request(p.dir)).fetched, "2000-01-01T00:00:00Z")
+            end)
+        end,
+    },
+    {
+        "a call refused with 401 says to check forge.token, and the next fetch asks for the token again",
+        function()
+            local tokens = {}
+            with_fetch(nil, function(p)
+                set_token(counting(tokens))
+                local function refusing(call)
+                    return serve(p, { request(7, "First") }, { fail = { call = call, err = "HTTP 401", status = 401 } })
+                end
+                Fake.install(refusing("user"))
+                local _, err = fetch(p)
+                H.ok(vim.endswith(err, "check forge.token"), err)
+                H.ok(vim.endswith(messages()[1], "check forge.token"), messages()[1])
+                H.eq(tokens.n, 1)
+                fetch(p)
+                H.eq(tokens.n, 2)
+
+                Fake.install(refusing("threads"))
+                _, err = fetch(p)
+                H.ok(vim.endswith(err, "check forge.token"), err)
+                H.eq(tokens.n, 3)
+
+                Fake.install(serve(p, { request(7, "First") }))
+                H.ok(fetch(p))
+                H.eq(tokens.n, 4)
+                H.ok(fetch(p))
+                H.eq(tokens.n, 4)
+            end)
+        end,
+    },
+    {
+        "a fetch started while one runs for the folder is refused",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }))
+                local first
+                Forge.fetch(p.buf, {
+                    done = function(r)
+                        first = r or false
+                    end,
+                })
+                local result, err = fetch(p)
+                H.eq({ result, err }, { nil, "already fetching" })
+                H.ok(
+                    vim.wait(5000, function()
+                        return first ~= nil
+                    end),
+                    "the first fetch did not finish"
+                )
+                H.ok(first, "the first fetch failed")
+                H.eq(call_names(), { "user", "open_requests", "request", "threads" })
+                H.eq(messages(), { "parley: already fetching", "parley: fetched #7: 6 discussions, 6 new" })
+                fetch(p)
+                H.eq(messages()[3], "parley: fetched #7: 6 discussions, nothing new")
+            end)
+        end,
+    },
+    {
+        "a detached HEAD, no origin and an unknown host are said, and nothing when quiet",
+        function()
+            local tokens = {}
+            local cases = {
+                {
+                    REMOTE,
+                    "not on a branch: name the change request, :Parley fetch <number>",
+                    function(p)
+                        H.git(p.root, "checkout", "-q", "--detach")
+                    end,
+                },
+                { false, "this checkout has no origin remote" },
+                {
+                    "git@other.example:group/repo.git",
+                    "parley does not know what serves other.example: set forge.hosts",
+                },
+            }
+            for _, case in ipairs(cases) do
+                with_fetch(case[1], function(p)
+                    Fake.install(serve(p, { request(7, "First") }))
+                    if case[3] then
+                        case[3](p)
+                    end
+                    set_token(counting(tokens))
+                    local result, err = fetch(p)
+                    H.eq({ result, err }, { nil, case[2] })
+                    H.eq(messages(), { "parley: " .. case[2] })
+                    notes = {}
+                    fetch(p, { quiet = true })
+                    H.eq(notes, {})
+                    H.eq(tokens.n, 0)
+                    H.eq(Fake.calls, {})
+                end)
+            end
+        end,
+    },
+    {
+        "a fetch through the real provider of the other forge writes its threads",
+        function()
+            local p = H.project({ ["src/old.lua"] = numbered(20, "old"), ["src/a.lua"] = numbered(20, "old") })
+            local base = H.git(p.root, "rev-parse", "HEAD")
+            H.write(p.root .. "/src/a.lua", numbered(40, "line"))
+            H.commit(p.root)
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            H.git(p.root, "remote", "add", "origin", "git@gitlab.example.com:group/repo.git")
+            Config.setup({ dir = p.base, forge = { token = TOKEN, auto_fetch = false } })
+            vim.cmd.edit(vim.fn.fnameescape(p.root .. "/src/a.lua"))
+            p.buf = vim.api.nvim_get_current_buf()
+            p.dir = assert(Store.locate(p.root)).dir
+
+            local f = assert(io.open(H.root .. "/tests/fixtures/gitlab/discussions.json", "rb"))
+            local text = f:read("*a"):gsub('"b1"', '"' .. base .. '"'):gsub('"h1"', '"' .. head .. '"')
+            f:close()
+            local api = "https://gitlab.example.com/api/v4"
+            local project = api .. "/projects/group%2Frepo"
+            local refs = { base_sha = base, start_sha = base, head_sha = head }
+            local mr = { iid = 7, title = "First", web_url = "W", state = "opened", diff_refs = refs }
+            HttpFake.install({
+                ["GET " .. api .. "/user"] = { status = 200, json = { username = "jon" } },
+                ["GET " .. project .. "/merge_requests?state=opened&source_branch=main&per_page=100"] = {
+                    status = 200,
+                    json = { mr },
+                },
+                ["GET " .. project .. "/merge_requests/7"] = { status = 200, json = mr },
+                ["GET " .. project .. "/merge_requests/7/discussions?per_page=100&page=1"] = {
+                    status = 200,
+                    json = vim.json.decode(text, { luanil = { object = true, array = true } }),
+                },
+            })
+            notes = {}
+            local notify = vim.notify
+            vim.notify = function(msg, level)
+                table.insert(notes, { msg, level })
+                table.insert(said, msg)
+            end
+            local ok, err = pcall(function()
+                local result = fetch(p)
+                H.eq(messages(), { "parley: fetched !7: 6 discussions, 6 new" })
+                H.eq(result and result.hidden, 0)
+                local threads = Store.load(p.dir)
+                H.eq(#threads, 6)
+                for _, thread in ipairs(threads) do
+                    H.eq(thread.forge.name, "gitlab")
+                end
+            end)
+            vim.notify = notify
+            HttpFake.uninstall()
+            vim.cmd("silent! %bwipeout!")
+            Config.setup()
+            assert(ok, err)
+        end,
+    },
+    {
+        "no message or error of any fetch holds the token",
+        function()
+            H.ok(#said > 10, "too few messages to look through")
+            for _, msg in ipairs(said) do
+                H.eq(tostring(msg):find(TOKEN, 1, true), nil, msg)
+            end
+        end,
+    },
+}

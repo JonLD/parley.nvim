@@ -550,6 +550,38 @@ return {
         end,
     },
     {
+        "a request file reads back as it was written, beside the threads and not one of them",
+        function()
+            local dir = H.tmpdir()
+            Store.save(dir, sample("20261202T164700Z-0004"))
+            local request = {
+                forge = "fake",
+                host = "forge.example",
+                project = "group/repo",
+                number = 7,
+                title = "First",
+                url = "https://forge.example/group/repo/7",
+                state = "open",
+                refs = { head = "h7", base = "b7" },
+                fetched = "2026-12-02T16:47:00Z",
+            }
+            H.eq(Store.write_request(dir, request), true)
+            H.eq(Store.read_request(dir), request)
+            H.eq(files(dir), { "20261202T164700Z-0004.md", "request.json" })
+            local loaded, problems = Store.load(dir)
+            H.eq({ #loaded, #problems }, { 1, 0 })
+        end,
+    },
+    {
+        "a folder without a request file, or with one that is not JSON, has no request",
+        function()
+            local dir = H.tmpdir()
+            H.eq(Store.read_request(dir), nil)
+            H.write(dir .. "/request.json", { "not json" })
+            H.eq(Store.read_request(dir), nil)
+        end,
+    },
+    {
         "seed writes a thread the store can load",
         function()
             local p = H.project({ ["a.lua"] = { "one", "two", "three" } })

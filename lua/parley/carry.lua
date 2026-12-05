@@ -4,7 +4,8 @@ local M = {}
 M.REMOVED = "lines removed"
 M.UNSURE = "position unsure"
 M.NO_COMMIT = "commit not in this repo"
--- Shown, never saved, for a thread that is not an AI thread when a line of its range was rewritten or removed.
+-- Shown for a thread that is not an AI thread when a line of its range was rewritten or removed. Saved only for a
+-- fetched thread, whose lines are the reviewer's.
 M.CHANGED = "outdated"
 
 ---@class parley.Placed
@@ -131,6 +132,21 @@ function M.place(base, base_text, now, first, last)
         return { first = first, last = last, outdated = M.NO_COMMIT, changed = false, shown = false }
     end
     return { first = first, last = last, outdated = M.UNSURE, changed = false, shown = true }
+end
+
+--- How a thread of `kind` placed as `placed` is outdated: as placing found, else `M.CHANGED` for a thread that is not
+--- an AI thread when a line of its range changed and it is not outdated already by `saved`, the word its file has.
+---@param kind "ai"|"review"
+---@param placed parley.Placed
+---@param saved? string|false
+---@return string|false
+function M.outdated(kind, placed, saved)
+    if placed.outdated then
+        return placed.outdated
+    elseif placed.changed and kind ~= "ai" and not saved then
+        return M.CHANGED
+    end
+    return false
 end
 
 return M

@@ -28,7 +28,8 @@ local M = {}
 ---@field last integer
 ---@field base parley.Base the text the lines refer to
 ---@field resolved boolean
----@field outdated string|false Carry.REMOVED, Carry.UNSURE or false, as saved; `threads.outdated` says as shown
+---@field outdated string|false Carry.REMOVED, Carry.UNSURE, Carry.CHANGED for a fetched thread, the fetch's word for
+--- a discussion gone from its forge, or false, as saved; `threads.outdated` says as shown
 ---@field title string|nil
 ---@field severity string|nil
 ---@field forge? parley.ForgeRef

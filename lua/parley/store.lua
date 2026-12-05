@@ -389,6 +389,48 @@ function M.remove(dir, id)
     return true
 end
 
+--- The request a thread folder's threads were last fetched from, in `<dir>/request.json`.
+---@class parley.RequestFile: parley.ForgeRequest
+---@field forge string the forge's name
+---@field host string
+---@field project string
+---@field fetched string when its discussions were last fetched, as Format.now() writes it
+
+local function request_path(dir)
+    return vim.fs.joinpath(dir, "request.json")
+end
+
+--- The request file of `dir`, or nil when there is none or it cannot be read as one.
+---@return parley.RequestFile|nil
+function M.read_request(dir)
+    local text = read_file(request_path(dir))
+    local ok, request = pcall(vim.json.decode, text or "", { luanil = { object = true, array = true } })
+    if not ok or type(request) ~= "table" then
+        return nil
+    end
+    for _, key in ipairs({ "forge", "host", "project", "fetched" }) do
+        if type(request[key]) ~= "string" then
+            return nil
+        end
+    end
+    if type(request.number) ~= "number" then
+        return nil
+    end
+    return request
+end
+
+--- Writes the request file of `dir`, beside it and then renamed into place.
+---@param request parley.RequestFile
+---@return true|nil ok, string|nil err
+function M.write_request(dir, request)
+    local text = vim.json.encode(request, { escape_slash = false, sort_keys = true }) .. "\n"
+    local ok, err = write_file(request_path(dir), text)
+    if not ok then
+        return nil, err
+    end
+    return true
+end
+
 local function snapshot_path(dir, sha)
     return vim.fs.joinpath(dir, "snapshots", sha .. ".txt")
 end

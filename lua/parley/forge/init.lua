@@ -1,6 +1,38 @@
 local Config = require("parley.config")
+local Format = require("parley.format")
+local Pane = require("parley.pane")
+local Remote = require("parley.forge.remote")
+local Store = require("parley.store")
+local Threads = require("parley.threads")
+local Token = require("parley.forge.token")
+local Util = require("parley.util")
 
 local M = {}
+
+---@class parley.FetchResult
+---@field names table<string, true> the thread file names written or removed
+---@field total integer the discussions given
+---@field new integer
+---@field changed integer
+---@field removed integer
+---@field kept integer those gone from the forge whose unsent reply kept their file
+---@field hidden integer those whose commit is not in the repo
+---@field errors string[]
+
+---@class parley.FetchOpts
+---@field number? integer the request to fetch, instead of the branch's
+---@field quiet? boolean say nothing when there is nothing to fetch, and choose no request
+---@field done? fun(result: parley.FetchResult|nil, err: string|nil) called once, when the fetch is over
+
+-- The thread folders being fetched.
+---@type table<string, true>
+local fetching = {}
+-- Who the user is on each host, with the forge and token that were asked.
+---@type table<string, { forge: parley.Forge, token: string, name: string }>
+local users = {}
+
+-- The fields that say where a thread is.
+local POSITION = { "path", "side", "first", "last", "base" }
 
 ---@class parley.Conn: parley.Remote
 ---@field token string
@@ -73,6 +105,468 @@ function M.of(host)
             return forge
         end
     end
+end
+
+--- Whether `thread` is on a discussion of `request`.
+---@param thread parley.Thread
+---@param request parley.RequestFile
+---@return boolean
+local function of_request(thread, request)
+    local ref = thread.forge
+    return type(ref) == "table"
+        and ref.name == request.forge
+        and ref.host == request.host
+        and ref.project == request.project
+        and ref.number == request.number
+        and type(ref.discussion) == "string"
+end
+
+---@param thread parley.Thread
+---@return boolean
+local function has_reply(thread)
+    return thread.reply ~= nil and table.concat(thread.reply, "\n"):find("%S") ~= nil
+end
+
+--- The thread as its file holds it.
+---@param thread parley.Thread
+---@return parley.Thread
+local function as_file(thread)
+    local copy = vim.tbl_extend("force", {}, thread)
+    copy.rt = nil
+    return copy
+end
+
+--- Why `given` is not a discussion of `request` that a thread can be made of, or nil when it is.
+---@param given any
+---@param request parley.RequestFile
+---@return string|nil
+local function not_a_discussion(given, request)
+    if type(given) ~= "table" then
+        return "it is not a table"
+    elseif type(given.id) ~= "string" or not given.id:match("^[%w%-]+$") then
+        return "its id is not a thread id"
+    elseif not of_request(given, request) then
+        return "it is not a discussion of this request"
+    end
+end
+
+--- The thread `given` makes of its file as it is, `theirs`: the file's id and reply are kept, and so are where it is
+--- and how it is outdated while the forge's position is the same, unless it was marked `gone`. Nil and why not when
+--- `given` holds fields a thread cannot have.
+---@param given parley.ForgeThread
+---@param theirs parley.Thread|nil
+---@param gone string
+---@return parley.Thread|nil, string|nil err
+local function build(given, theirs, gone)
+    local fields = vim.deepcopy(given)
+    fields.kind = "review"
+    if theirs then
+        fields.id, fields.reply = theirs.id, theirs.reply
+        if vim.deep_equal(theirs.forge.position, given.forge.position) then
+            for _, key in ipairs(POSITION) do
+                fields[key] = theirs[key]
+            end
+            fields.outdated = theirs.outdated ~= gone and theirs.outdated or false
+        end
+    end
+    local ok, thread = pcall(Format.new, fields)
+    if not ok then
+        return nil, (tostring(thread):gsub("^.-:%d+: ", ""):gsub("^parley: ", ""))
+    end
+    return thread
+end
+
+--- Why a thread file could not be changed, from what `Store.read` gave for it.
+---@return string
+local function unreadable(dir, id, text, err)
+    if text then
+        return ("could not read %s: %s"):format(vim.fs.joinpath(dir, id .. ".md"), err)
+    end
+    return err
+end
+
+--- Writes the thread files of `request`'s discussions in `dir` from `threads`, each the fields of one, and removes
+--- those of discussions no longer given, unless an unsent reply keeps one. Each file is found by its discussion, so
+--- its id is kept. Files of anything else are left alone. Every file is changed through `Store.update`, and nothing
+--- of Neovim's is touched.
+---@param dir string
+---@param request parley.RequestFile
+---@param threads parley.ForgeThread[]
+---@return parley.FetchResult
+function M.apply(dir, request, threads)
+    ---@type parley.FetchResult
+    local result = { names = {}, total = #threads, new = 0, changed = 0, removed = 0, kept = 0, hidden = 0 }
+    result.errors = {}
+    local forge = M.get(request.forge)
+    local gone = ("not on %s any more"):format(forge and forge.title or request.forge)
+
+    local files = {} ---@type table<string, parley.Thread>
+    for _, thread in ipairs((Store.load(dir))) do
+        local discussion = of_request(thread, request) and thread.forge.discussion
+        if discussion and not files[discussion] then
+            files[discussion] = thread
+        end
+    end
+
+    local given = {} ---@type table<string, true>
+    for _, fields in ipairs(threads) do
+        local bad = not_a_discussion(fields, request)
+        if bad then
+            table.insert(result.errors, ("a discussion was not written: %s"):format(bad))
+        else
+            local discussion = fields.forge.discussion
+            given[discussion] = true
+            local id = files[discussion] and files[discussion].id or fields.id
+            -- What the last run of `change` made, and whether the file was new to it.
+            local made, new
+            local written, err = Store.update(dir, id, function(theirs, text, read_err)
+                made = nil
+                if not theirs and (text or read_err) then
+                    return nil, unreadable(dir, id, text, read_err)
+                elseif theirs and not (of_request(theirs, request) and theirs.forge.discussion == discussion) then
+                    return nil, ("%s holds another thread"):format(vim.fs.joinpath(dir, id .. ".md"))
+                end
+                local thread, why = build(fields, theirs, gone)
+                if not thread then
+                    return nil, ("discussion %s was not written: %s"):format(discussion, why)
+                end
+                made, new = thread, theirs == nil
+                if theirs and vim.deep_equal(thread, as_file(theirs)) then
+                    return nil
+                end
+                return thread, Store.quote(dir, thread)
+            end)
+            if err then
+                table.insert(result.errors, err)
+            elseif made then
+                if written then
+                    result.names[id .. ".md"] = true
+                    result[new and "new" or "changed"] = result[new and "new" or "changed"] + 1
+                end
+                if made.base.commit and not Store.base_text(dir, made.base) then
+                    result.hidden = result.hidden + 1
+                end
+            end
+        end
+    end
+
+    for discussion, file in pairs(files) do
+        if not given[discussion] then
+            local id = file.id
+            -- Whether the last run of `change` found an unsent reply, or nil when the file is no longer this one's.
+            local keep
+            local written, err = Store.update(dir, id, function(theirs, text, read_err)
+                keep = nil
+                if not theirs then
+                    return nil, (text or read_err) and unreadable(dir, id, text, read_err) or nil
+                elseif not (of_request(theirs, request) and theirs.forge.discussion == discussion) then
+                    return nil
+                end
+                keep = has_reply(theirs)
+                if not keep or theirs.outdated == gone then
+                    return nil
+                end
+                local thread = as_file(theirs)
+                thread.outdated = gone
+                return thread, Store.quote(dir, thread)
+            end)
+            if err then
+                table.insert(result.errors, err)
+            elseif keep then
+                result.kept = result.kept + 1
+                if written then
+                    result.names[id .. ".md"] = true
+                end
+            elseif keep == false then
+                local removed, remove_err = Store.remove(dir, id)
+                if removed then
+                    result.removed = result.removed + 1
+                    result.names[id .. ".md"] = true
+                else
+                    table.insert(result.errors, remove_err)
+                end
+            end
+        end
+    end
+    return result
+end
+
+--- What a fetch says it did.
+---@param forge parley.Forge
+---@param number integer
+---@param result parley.FetchResult
+---@return string
+local function summary(forge, number, result)
+    local parts = {}
+    if result.new > 0 then
+        table.insert(parts, ("%d new"):format(result.new))
+    end
+    if result.changed > 0 then
+        table.insert(parts, ("%d changed"):format(result.changed))
+    end
+    if #parts == 0 then
+        parts[1] = "nothing new"
+    end
+    if result.removed > 0 then
+        table.insert(parts, ("%d removed"):format(result.removed))
+    end
+    if result.kept > 0 then
+        table.insert(parts, ("%d kept with your unsent reply"):format(result.kept))
+    end
+    if result.hidden > 0 then
+        table.insert(parts, ("%d on a commit that is not in this repo (git fetch may bring it)"):format(result.hidden))
+    end
+    local noun = result.total == 1 and "discussion" or "discussions"
+    return ("fetched %s: %d %s, %s"):format(forge.ref(number), result.total, noun, table.concat(parts, ", "))
+end
+
+--- Fetches the discussions of the request of `buf`'s branch, or of `opts.number`, from the forge of the checkout's
+--- `origin`, and writes them as review threads in the branch's thread folder. Without a number, the request last
+--- fetched for the folder is fetched again while it is open, else the branch's open one, chosen with `vim.ui.select`
+--- when there are several. Says what it did, or why it did nothing; with `opts.quiet`, says nothing when there is
+--- nothing to fetch, and chooses no request. `opts.done` is called once, when the fetch is over, with the result or
+--- why there is none.
+---@param buf integer
+---@param opts? parley.FetchOpts
+function M.fetch(buf, opts)
+    opts = opts or {}
+    local quiet = opts.quiet
+    local finished, claimed = false, nil ---@type boolean, string|nil
+
+    --- Ends the fetch, once: notifies each of `notes`, a list of { msg, level }, and calls `done`.
+    local function finish(result, err, notes)
+        if finished then
+            return
+        end
+        finished = true
+        if claimed then
+            fetching[claimed] = nil
+        end
+        for _, note in ipairs(notes or {}) do
+            Util.notify(note[1], note[2])
+        end
+        if opts.done then
+            local ok, done_err = pcall(opts.done, result, err)
+            if not ok then
+                Util.error(("the fetch's done callback failed: %s"):format(done_err))
+            end
+        end
+    end
+
+    --- Nothing to fetch: said unless quiet.
+    local function refuse(msg)
+        finish(nil, msg, not quiet and { { msg, vim.log.levels.WARN } } or nil)
+    end
+
+    local function fail(msg)
+        finish(nil, msg, { { msg, vim.log.levels.ERROR } })
+    end
+
+    --- `fn` as a callback that runs once, and only while the fetch is not over; an error in it ends the fetch.
+    local function step(fn)
+        local called = false
+        return function(...)
+            if called or finished then
+                return
+            end
+            called = true
+            local ok, err = pcall(fn, ...)
+            if not ok then
+                fail(("the fetch failed: %s"):format(err))
+            end
+        end
+    end
+
+    step(function()
+        local info = Pane.of(buf)
+        if not info then
+            return refuse("this buffer is not a file in a git repository")
+        elseif fetching[info.dir] then
+            return refuse("already fetching")
+        end
+        local remote, remote_err = Remote.of(info.toplevel)
+        if not remote then
+            return refuse(remote_err)
+        end
+        local host = remote.host
+        local forge = M.of(host)
+        if not forge then
+            return refuse(("parley does not know what serves %s: set forge.hosts"):format(host))
+        elseif not opts.number and info.branch == "@detached" then
+            return refuse(("not on a branch: name the %s, :Parley fetch <number>"):format(forge.noun))
+        elseif quiet and not Token.source(host, forge) then
+            return refuse(("no token for %s: set forge.token"):format(host))
+        end
+        claimed = info.dir
+        fetching[claimed] = true
+
+        local conn ---@type parley.Conn
+
+        --- Fails with `msg`; a call the forge refused as unauthorised forgets the token and who it was.
+        local function failed(msg, status)
+            if status == 401 then
+                Token.forget(host)
+                users[host] = nil
+                msg = msg .. ": check forge.token"
+            end
+            fail(msg)
+        end
+
+        local function fetch_threads(me, request)
+            local ref = forge.ref(request.number)
+            forge.threads(
+                conn,
+                request,
+                me,
+                step(function(list, err, status)
+                    if type(list) ~= "table" then
+                        return failed(("could not fetch %s: %s"):format(ref, err or "no answer"), status)
+                    end
+                    -- A reply typed but not saved yet is in its file before the files change.
+                    require("parley.view.thread_buf").push_all()
+                    Threads.flush()
+                    Store.forget_commits()
+                    ---@type parley.RequestFile
+                    local file = {
+                        forge = forge.name,
+                        host = host,
+                        project = remote.project,
+                        number = request.number,
+                        title = request.title,
+                        url = request.url,
+                        state = request.state,
+                        refs = request.refs,
+                        fetched = Format.now(),
+                    }
+                    local result = M.apply(info.dir, file, list)
+                    local ok, write_err = Store.write_request(info.dir, file)
+                    if not ok then
+                        table.insert(result.errors, write_err)
+                    end
+                    Threads.sync_dir(info.dir, result.names)
+                    local notes = { { summary(forge, request.number, result), vim.log.levels.INFO } }
+                    if #result.errors > 0 then
+                        local what = #result.errors == 1 and "a problem" or #result.errors .. " problems"
+                        local msg = ("fetching %s met %s:\n%s"):format(ref, what, table.concat(result.errors, "\n"))
+                        table.insert(notes, { msg, vim.log.levels.WARN })
+                    end
+                    finish(result, nil, notes)
+                end)
+            )
+        end
+
+        --- Gives `cb` request `number` as the forge has it now.
+        local function fetch_request(number, cb)
+            forge.request(
+                conn,
+                number,
+                step(function(request, err, status)
+                    if type(request) ~= "table" then
+                        return failed(("could not fetch %s: %s"):format(forge.ref(number), err or "no answer"), status)
+                    end
+                    cb(request)
+                end)
+            )
+        end
+
+        --- Gives `cb` the branch's open request, the one chosen when there are several, or `fallback` when there is
+        --- none.
+        local function open_request(cb, fallback)
+            local branch = info.branch
+            forge.open_requests(
+                conn,
+                branch,
+                step(function(list, err, status)
+                    if type(list) ~= "table" then
+                        local msg = ("could not list the open %ss for branch %s"):format(forge.noun, branch)
+                        return failed(("%s: %s"):format(msg, err or "no answer"), status)
+                    elseif #list == 0 then
+                        if fallback then
+                            return cb(fallback)
+                        end
+                        local where = ("in %s on %s"):format(remote.project, host)
+                        return refuse(("no open %s for branch %s %s"):format(forge.noun, branch, where))
+                    elseif #list == 1 then
+                        return fetch_request(list[1].number, cb)
+                    elseif quiet then
+                        local msg = ("%d open %ss for branch %s: run :Parley fetch to choose"):format(
+                            #list,
+                            forge.noun,
+                            branch
+                        )
+                        return finish(nil, msg, { { msg, vim.log.levels.INFO } })
+                    end
+                    local items = vim.tbl_map(function(request)
+                        return ("%s %s"):format(forge.ref(request.number), request.title or "")
+                    end, list)
+                    local prompt = ("Fetch which %s?"):format(forge.noun)
+                    vim.ui.select(
+                        items,
+                        { prompt = prompt },
+                        step(function(_, index)
+                            if not index then
+                                return finish(nil, "nothing chosen")
+                            end
+                            fetch_request(list[index].number, cb)
+                        end)
+                    )
+                end)
+            )
+        end
+
+        --- Gives `cb` the request to fetch: the one asked for, the one last fetched while it is open, or the
+        --- branch's open one.
+        local function choose(cb)
+            if opts.number then
+                return fetch_request(opts.number, cb)
+            end
+            local stored = Store.read_request(info.dir)
+            if stored and stored.forge == forge.name and stored.host == host and stored.project == remote.project then
+                return fetch_request(stored.number, function(request)
+                    if request.state == "open" then
+                        return cb(request)
+                    end
+                    open_request(cb, request)
+                end)
+            end
+            open_request(cb)
+        end
+
+        --- Gives `cb` the user's name on the host, asked once for each forge and token.
+        local function who(cb)
+            local known = users[host]
+            if known and known.forge == forge and known.token == conn.token then
+                return cb(known.name)
+            end
+            forge.user(
+                conn,
+                step(function(name, err, status)
+                    if type(name) ~= "string" then
+                        local msg = ("could not ask %s at %s who you are"):format(forge.title, host)
+                        return failed(("%s: %s"):format(msg, err or "no answer"), status)
+                    end
+                    users[host] = { forge = forge, token = conn.token, name = name }
+                    cb(name)
+                end)
+            )
+        end
+
+        Token.get(
+            host,
+            forge,
+            step(function(token, token_err)
+                if not token then
+                    return fail(token_err)
+                end
+                conn = { host = host, project = remote.project, token = token }
+                who(function(me)
+                    choose(function(request)
+                        fetch_threads(me, request)
+                    end)
+                end)
+            end)
+        )
+    end)()
 end
 
 return M

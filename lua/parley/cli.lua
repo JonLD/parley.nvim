@@ -116,10 +116,9 @@ local function place(repo, thread)
     end
     local placed = Carry.place(thread.base, base_text, text or base_text or "", thread.first, thread.last)
     where.first, where.last = placed.first, placed.last
-    if placed.outdated then
-        where.flags[placed.outdated] = true
-    elseif placed.changed and thread.kind ~= "ai" and not thread.outdated then
-        where.flags[Carry.CHANGED] = true
+    local outdated = Carry.outdated(thread.kind, placed, thread.outdated)
+    if outdated then
+        where.flags[outdated] = true
     end
     lines = lines or (base_text and vim.split(base_text, "\n", { plain = true }))
     where.lines = placed.shown and lines and vim.list_slice(lines, where.first, where.last) or nil
