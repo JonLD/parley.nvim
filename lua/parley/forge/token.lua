@@ -51,10 +51,10 @@ local function run(cmd, host, answer)
             return host
         end))
     end, cmd)
-    local limit, started = M.timeout_ms, vim.uv.hrtime()
+    local limit, started = M.timeout_ms, vim.uv.now()
     local ok = pcall(vim.system, argv, { text = true, timeout = limit }, function(res)
         -- `vim.system` gives a command it stopped the exit code 124, which a command may also give itself.
-        if res.code == 124 and (vim.uv.hrtime() - started) / 1e6 >= limit then
+        if res.code == 124 and vim.uv.now() - started >= limit then
             local msg = "the forge.token command gave no answer for %s in %g seconds"
             return answer(nil, msg:format(host, limit / 1000))
         elseif res.code ~= 0 then

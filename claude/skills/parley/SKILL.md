@@ -51,8 +51,8 @@ The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `rea
 `lines removed`, `position unsure`, `outdated` (a `review` thread's lines were rewritten since it was written),
 `commit not in this repo` (the commit its lines refer to is not in the local repo, so its code lines are not
 available), `not on GitLab any more` (a fetched `review` thread deleted on the merge request; it is kept
-only because it holds the user's unsent draft) and `file missing`. The thread files are Markdown at the paths the tool prints; read them directly when
-that is quicker. Write to them only through the tool.
+only because it holds the user's unsent draft) and `file missing`. The thread files are Markdown at the paths the
+tool prints; read them directly when that is quicker. Write to them only through the tool.
 
 ## Answering threads
 

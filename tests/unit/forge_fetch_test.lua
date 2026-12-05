@@ -881,8 +881,8 @@ return {
                 local tokens = {}
                 local forge = { token = counting(tokens), hosts = { ["Forge.Example"] = "gitlub" }, auto_fetch = false }
                 Config.setup({ dir = Config.dir, forge = forge })
-                local want = "forge.hosts names gitlub for forge.example, but parley knows no such forge (it knows fake, "
-                    .. "gitlab)"
+                local want = "forge.hosts names gitlub for forge.example, but parley knows no such forge "
+                    .. "(it knows fake, gitlab)"
                 local result, err = fetch(p)
                 H.eq({ result, err }, { nil, want })
                 H.eq(messages(), { "parley: " .. want })

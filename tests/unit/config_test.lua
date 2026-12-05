@@ -327,8 +327,8 @@ return {
                 H.has(notes[2], "opts.forge: expected a table, got a string")
                 H.eq(notes[2]:find("s3cret", 1, true), nil)
                 -- A token or a command not tied to a host is refused, and the issue says to name the host.
-                local forms = "a function, a command with {host} in it, or a table of hosts to a token, a function or a "
-                    .. "command"
+                local forms = "a function, a command with {host} in it, or a table of hosts to a token, a function "
+                    .. "or a command"
                 for _, token in ipairs({ "s3cret", { "s3cret-cmd", "--host" } }) do
                     notes = {}
                     Config.setup({ forge = { token = token } })
