@@ -29,6 +29,54 @@ local function two_commits()
     Config.setup({ dir = p.base })
     return p, assert(Store.locate(p.root)), H.git(p.root, "rev-parse", "HEAD~1")
 end
+--- A located project whose commit holds a.lua, a file with no final newline, an empty one, one with CRLF line ends
+--- and a folder, with `p.bases`: those, then a missing commit, a missing path, the folder, a commit that is not hex
+--- and a snapshot.
+local function primed_repo()
+    local p = H.project({ ["a.lua"] = { "a", "b" }, ["sub/s.lua"] = { "s" } })
+    local function put(name, text)
+        local f = assert(io.open(p.root .. "/" .. name, "wb"))
+        f:write(text)
+        f:close()
+    end
+    put("nofinal.lua", "no final")
+    put("empty.lua", "")
+    put("crlf.lua", "c1\r\nc2\r\n\r\r\n")
+    H.commit(p.root)
+    Config.setup({ dir = p.base })
+    p.dir = assert(Store.locate(p.root)).dir
+    local head = H.git(p.root, "rev-parse", "HEAD")
+    p.bases = {
+        { commit = head, path = "a.lua" },
+        { commit = head, path = "nofinal.lua" },
+        { commit = head, path = "empty.lua" },
+        { commit = head, path = "crlf.lua" },
+        { commit = ("0"):rep(40), path = "a.lua" },
+        { commit = head, path = "nope.lua" },
+        { commit = head, path = "sub" },
+        { commit = "--version", path = "a.lua" },
+        { snapshot = assert(Store.put_snapshot(p.dir, "snap\n")) },
+    }
+    return p
+end
+--- Forgets every commit text kept, and locates `p`'s thread folder again.
+local function relocate(p)
+    Store.forget()
+    assert(Store.locate(p.root))
+end
+--- The commands `fn` starts with `vim.system`, which still runs them.
+---@return string[][]
+local function commands_run(fn)
+    local system, calls = vim.system, {}
+    vim.system = function(cmd, ...)
+        table.insert(calls, cmd)
+        return system(cmd, ...)
+    end
+    local ok, err = pcall(fn)
+    vim.system = system
+    assert(ok, err)
+    return calls
+end
 -- Sets the snapshot's mtime 11 minutes back, past the grace period that keeps a new snapshot from being collected.
 local function age(dir, sha)
     local past = os.time() - 11 * 60
@@ -435,6 +483,101 @@ return {
             vim.system = system
             assert(ok, err)
             H.eq(runs, 2, "git is not run for a commit that is not hex")
+        end,
+    },
+    {
+        "after prime, base_text gives what it gives without it, and starts no git for the names primed",
+        function()
+            local p = primed_repo()
+            local found = {}
+            for i, base in ipairs(p.bases) do
+                found[i] = Store.base_text(p.dir, base) or false
+            end
+            H.eq(found[1], "a\nb\n")
+            H.eq(found[2], "no final\n")
+            H.eq(found[3], "")
+            H.eq(found[4], "c1\nc2\n\r\n")
+            H.eq({ found[5], found[6] }, { false, false })
+            H.ok(type(found[7]) == "string", "a folder's listing")
+            H.eq({ found[8], found[9] }, { false, "snap\n" })
+
+            relocate(p)
+            local calls = commands_run(function()
+                Store.prime(p.dir, p.bases)
+            end)
+            H.eq(#calls, 1)
+            H.eq(vim.list_slice(calls[1], 4), { "cat-file", "--batch" })
+            calls = commands_run(function()
+                for i = 1, 6 do
+                    H.eq(Store.base_text(p.dir, p.bases[i]) or false, found[i], "base " .. i)
+                end
+            end)
+            H.eq(calls, {})
+            -- A folder is no file: base_text asks git for it itself, as without prime.
+            calls = commands_run(function()
+                for i = 7, 9 do
+                    H.eq(Store.base_text(p.dir, p.bases[i]) or false, found[i], "base " .. i)
+                end
+            end)
+            H.eq(#calls, 1)
+            H.eq(calls[1][4], "show")
+            -- What is kept is not asked again.
+            H.eq(
+                commands_run(function()
+                    Store.prime(p.dir, p.bases)
+                end),
+                {}
+            )
+        end,
+    },
+    {
+        "a batch call that fails, or whose answer cannot be read, leaves base_text as it was",
+        function()
+            local p = primed_repo()
+            local found = {}
+            for i, base in ipairs(p.bases) do
+                found[i] = Store.base_text(p.dir, base) or false
+            end
+            local system = vim.system
+            -- Each changes what the real batch call gave, or does not start it.
+            local breaks = {
+                function()
+                    error("cannot start")
+                end,
+                function(res)
+                    res.code = 128
+                end,
+                function(res)
+                    res.stdout = res.stdout:sub(1, #res.stdout - 30)
+                end,
+                function(res)
+                    res.stdout = res.stdout .. "more\n"
+                end,
+            }
+            for n, broken in ipairs(breaks) do
+                relocate(p)
+                vim.system = function(cmd, opts)
+                    if not vim.tbl_contains(cmd, "cat-file") then
+                        return system(cmd, opts)
+                    end
+                    local res = system(cmd, opts):wait()
+                    broken(res)
+                    return {
+                        wait = function()
+                            return res
+                        end,
+                    }
+                end
+                local ok, err = pcall(Store.prime, p.dir, p.bases)
+                vim.system = system
+                H.ok(ok, err)
+                local calls = commands_run(function()
+                    for i, base in ipairs(p.bases) do
+                        H.eq(Store.base_text(p.dir, base) or false, found[i], ("break %d, base %d"):format(n, i))
+                    end
+                end)
+                H.eq(#calls, 7, "break " .. n .. ": git show for every commit and path")
+            end
         end,
     },
     {

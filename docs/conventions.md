@@ -155,7 +155,8 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   and tells `threads` once after (`Threads.sync_dir`), as "Two writers of one file" says.
 - **The two forms of a base.** A thread's `base` is a snapshot of the text (`{ snapshot }`) or a commit and path
   (`{ commit, path }`), the form a fetched discussion has. The text a base names is read only through
-  `Store.base_text`, and `Carry.place` is the one function that finds a thread's lines from it; `Carry.outdated` is
+  `Store.base_text` (a fetch first reads the commit texts it needs with one git process, `Store.prime`, into what
+  `base_text` keeps), and `Carry.place` is the one function that finds a thread's lines from it; `Carry.outdated` is
   the one rule for the outdated word a thread shows.
 - **The Claude Code plugin.** sidekick drives agents through terminals and has no hooks or skills. `claude/` is a
   Claude Code plugin (`.claude-plugin/plugin.json`, the `parley` skill, a `Stop` hook running the tool's `stop`),

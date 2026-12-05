@@ -235,6 +235,18 @@ function M.apply(dir, request, threads)
         end
     end
 
+    -- The commit texts the files and the discussions name, read at once rather than one git process each.
+    local bases = {} ---@type parley.Base[]
+    for _, thread in pairs(files) do
+        table.insert(bases, thread.base)
+    end
+    for _, fields in ipairs(threads) do
+        if type(fields) == "table" and type(fields.base) == "table" then
+            table.insert(bases, fields.base)
+        end
+    end
+    Store.prime(dir, bases)
+
     -- The discussions given, refused ones too, so that no file of theirs is taken for gone; false when an entry names
     -- none, as then any discussion may be among those given.
     local given = {} ---@type table<string, true>|false

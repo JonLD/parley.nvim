@@ -334,6 +334,27 @@ return {
         end,
     },
     {
+        "an apply reads the commit texts of its discussions with one git process",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local system, gits = vim.system, {}
+                vim.system = function(cmd, ...)
+                    if cmd[1] == "git" then
+                        table.insert(gits, cmd[4])
+                    end
+                    return system(cmd, ...)
+                end
+                local ok, err = pcall(apply, p, list)
+                vim.system = system
+                assert(ok, err)
+                H.eq(gits, { "cat-file" })
+                H.eq(#md_files(p), 6)
+            end)
+        end,
+    },
+    {
         "a second apply of the same discussions changes no file",
         function()
             local p = project()

@@ -82,16 +82,27 @@ local function real(path)
     return resolved and vim.fs.normalize(resolved) or nil
 end
 
+--- Runs git in `dir` with `args` and `opts`, as `vim.system` takes them, and waits for it. Nil and why not when git
+--- could not be started at all.
+---@param args string[]
+---@param opts vim.SystemOpts
+---@return vim.SystemCompleted|nil res, string|nil err
+local function run_git(dir, args, opts)
+    local ok, proc = pcall(vim.system, vim.list_extend({ "git", "-C", dir }, args), opts)
+    if not ok then
+        return nil, ("could not run git: %s"):format((tostring(proc):gsub("^.-:%d+: ", "")))
+    end
+    return proc:wait()
+end
+
 --- Git's output, or nil and why not. `ran` is false when git could not be started at all, which is reported.
 ---@return string|nil out, string|nil err, boolean|nil ran
 local function git(dir, ...)
-    local ok, proc = pcall(vim.system, { "git", "-C", dir, ... }, { text = true })
-    if not ok then
-        local err = ("could not run git: %s"):format((tostring(proc):gsub("^.-:%d+: ", "")))
+    local res, err = run_git(dir, { ... }, { text = true })
+    if not res then
         Util.error_once(err)
         return nil, err, false
     end
-    local res = proc:wait()
     if res.code ~= 0 then
         return nil, vim.trim(res.stderr or ""), true
     end
@@ -287,10 +298,21 @@ function M.read(dir, id)
     return thread, text, parse_err
 end
 
+--- A file's text as git gives it, `raw`, as an editor buffer holds it: LF line ends and a final newline.
+---@param raw string
+---@return string
+local function as_kept(raw)
+    local text = raw:gsub("\r\n", "\n")
+    if text ~= "" and text:sub(-1) ~= "\n" then
+        text = text .. "\n"
+    end
+    return text
+end
+
 --- The text `base` names, or nil when it is missing. A commit's file is read from git in the checkout `locate` last
 --- found `dir` for, so there is none for a folder never located, and is given as an editor buffer holds it: LF line
 --- ends and a final newline. What git gave for each commit and path, or that it gave nothing, is kept until `forget`;
---- `forget_commits` asks again for those it gave nothing.
+--- `forget_commits` asks again for those it gave nothing. `prime` reads many at once.
 ---@param base parley.Base
 ---@return string|nil
 function M.base_text(dir, base)
@@ -303,14 +325,88 @@ function M.base_text(dir, base)
     end
     local key = base.commit .. ":" .. base.path
     if commit_texts[key] == nil then
+        local text = false
         -- Only a commit id in hex reaches git, so a thread file cannot pass it an option.
-        local text = base.commit:match("^%x+$") and git(toplevel, "show", key)
-        if text and text ~= "" and text:sub(-1) ~= "\n" then
-            text = text .. "\n"
+        if base.commit:match("^%x+$") then
+            local res, err = run_git(toplevel, { "show", key }, {})
+            if not res then
+                Util.error_once(err)
+            elseif res.code == 0 then
+                text = as_kept(res.stdout or "")
+            end
         end
-        commit_texts[key] = text or false
+        commit_texts[key] = text
     end
     return commit_texts[key] or nil
+end
+
+--- What `git cat-file --batch` answered in `out` for `names`, in order, by name: a file's text as `base_text` keeps
+--- it, or false for a name git has no object for. A name answered with anything else is left out. Nil when the
+--- answer cannot be read as one for `names`.
+---@param out string
+---@param names string[]
+---@return table<string, string|false>|nil
+local function read_batch(out, names)
+    local found, at = {}, 1
+    for _, name in ipairs(names) do
+        local eol = out:find("\n", at, true)
+        if not eol then
+            return nil
+        end
+        local header = out:sub(at, eol - 1)
+        at = eol + 1
+        local kind, size = header:match("^%x+ (%a+) (%d+)$")
+        if kind then
+            local stop = at + tonumber(size)
+            if out:sub(stop, stop) ~= "\n" then
+                return nil
+            end
+            if kind == "blob" then
+                found[name] = as_kept(out:sub(at, stop - 1))
+            end
+            at = stop + 1
+        elseif header:sub(1, #name + 1) == name .. " " and header:sub(#name + 2):match("^%a+$") then
+            if header:sub(#name + 2) == "missing" then
+                found[name] = false
+            end
+        else
+            return nil
+        end
+    end
+    return at == #out + 1 and found or nil
+end
+
+--- Reads at once, with one git process, the commit text of each of `bases` that `base_text` would ask git for and has
+--- not kept, and keeps what `base_text` would have: the file's text, or that git has none. A name git answers with
+--- something other than a file, a path with a line break in it, and every name when git fails or its answer cannot
+--- be read, are left for `base_text` to ask.
+---@param dir string
+---@param bases parley.Base[]
+function M.prime(dir, bases)
+    local toplevel = checkouts[dir]
+    if not toplevel then
+        return
+    end
+    local names, asked = {}, {}
+    for _, base in ipairs(bases) do
+        local commit, path = base.commit, base.path
+        local hex = type(commit) == "string" and commit:match("^%x+$")
+        if hex and type(path) == "string" and not path:find("[\r\n%z]") then
+            local key = commit .. ":" .. path
+            if commit_texts[key] == nil and not asked[key] then
+                asked[key] = true
+                table.insert(names, key)
+            end
+        end
+    end
+    if #names == 0 then
+        return
+    end
+    local res = run_git(toplevel, { "cat-file", "--batch" }, { stdin = table.concat(names, "\n") .. "\n" })
+    local found = res and res.code == 0 and type(res.stdout) == "string" and read_batch(res.stdout, names)
+    for key, text in pairs(found or {}) do
+        commit_texts[key] = text
+    end
 end
 
 --- Lines `first..last` of the text the thread is based on, or nil when that text is missing.
