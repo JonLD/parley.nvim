@@ -164,7 +164,8 @@ merged over its default. The defaults:
 
 :Parley delete                                                *:Parley-delete*
                         Delete the thread under the cursor, asking first when
-                        it has any text. Not a fetched discussion.
+                        it has any text. Not a fetched discussion the next
+                        fetch would bring back (see |parley-forge|).
 
 :Parley fetch [{number}]                                       *:Parley-fetch*
                         Fetch the discussions of the current branch's merge
@@ -424,8 +425,11 @@ A suggested key, in the `keys` spec of |parley-installation|: >lua
       desc = "Fetch merge request (Parley)" },
 <
 Nothing is posted to the forge yet. A fetched discussion cannot be resolved
-or deleted from parley; a review draft of your own, which is not on the
-forge, can.
+from parley; a review draft of your own, which is not on the forge, can. Nor
+can a fetched discussion be deleted while the next fetch would bring it back:
+one of the merge request last fetched for the branch that is still on the
+forge. A discussion of another merge request, or one marked "not on GitLab
+any more", deletes like any thread, asking first when it has any text.
 
 The forge code started from atlas.nvim
 (https://github.com/emrearmagan/atlas.nvim), by Emre Armagan, under the MIT

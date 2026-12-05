@@ -125,6 +125,23 @@ local function of_request(thread, request)
         and type(ref.discussion) == "string"
 end
 
+--- The word a fetch of `request` marks a thread with when its discussion is gone from the forge.
+---@param request parley.RequestFile
+---@return string
+local function gone_mark(request)
+    local forge = M.get(request.forge)
+    return ("not on %s any more"):format(forge and forge.title or request.forge)
+end
+
+--- Whether the next fetch of `thread`'s folder would bring it back: it is on a discussion of the request last fetched
+--- for the folder, and not marked as gone from the forge.
+---@param thread parley.Thread
+---@return boolean
+function M.refetched(thread)
+    local request = Store.read_request(thread.rt.dir)
+    return request ~= nil and of_request(thread, request) and thread.outdated ~= gone_mark(request)
+end
+
 ---@param thread parley.Thread
 ---@return boolean
 local function has_reply(thread)
@@ -208,8 +225,7 @@ function M.apply(dir, request, threads)
     ---@type parley.FetchResult
     local result = { names = {}, total = #threads, new = 0, changed = 0, removed = 0, kept = 0, hidden = 0 }
     result.errors = {}
-    local forge = M.get(request.forge)
-    local gone = ("not on %s any more"):format(forge and forge.title or request.forge)
+    local gone = gone_mark(request)
 
     local files = {} ---@type table<string, parley.Thread>
     for _, thread in ipairs((Store.load(dir))) do

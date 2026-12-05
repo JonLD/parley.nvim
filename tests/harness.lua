@@ -122,7 +122,7 @@ local seed_count = 0
 --- is a snapshot of `text` (the file as it is, when nil), or `base` when given.
 ---@param spec { path: string, first: integer, last?: integer, kind?: string, side?: string,
 ---    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[], base?: parley.Base,
----    forge?: parley.ForgeRef }
+---    forge?: parley.ForgeRef, outdated?: string }
 function H.seed(project, spec)
     local Config = require("parley.config")
     local Store = require("parley.store")
@@ -156,7 +156,7 @@ function H.seed(project, spec)
         last = spec.last or spec.first,
         base = spec.base or { snapshot = assert(Store.put_snapshot(info.dir, text)) },
         resolved = spec.resolved or false,
-        outdated = false,
+        outdated = spec.outdated or false,
         comments = comments,
         reply = spec.reply,
         forge = spec.forge,

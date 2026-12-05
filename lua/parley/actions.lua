@@ -273,12 +273,13 @@ function M.send_all()
     Agent.send(waiting)
 end
 
---- Deletes the thread under the cursor, asking first when it has any text.
+--- Deletes the thread under the cursor, asking first when it has any text. Not a thread the next fetch would bring
+--- back.
 function M.delete()
     local thread, _, buf, inside = under_cursor()
     if not thread then
         return
-    elseif thread.forge then
+    elseif Forge.refetched(thread) then
         Util.warn("a posted discussion cannot be deleted from here")
         return
     end

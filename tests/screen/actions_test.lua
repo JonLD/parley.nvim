@@ -34,6 +34,20 @@ local FORGE_REF = {
     discussion = "d1",
     position = { line = 5 },
 }
+-- Writes the request file of request 7 on the made-up forge in `p`'s thread folder, as a fetch of it would.
+local function store_request(p)
+    require("parley.config").setup({ dir = p.base })
+    assert(Store.write_request(Store.locate(p.root).dir, {
+        forge = "fake",
+        host = "forge.example",
+        project = "group/repo",
+        number = 7,
+        title = "First",
+        url = "https://forge.example/group/repo/7",
+        state = "open",
+        fetched = "2026-12-02T16:47:00Z",
+    }))
+end
 -- Keeps every notification of the child in _G.notes, and records each call of the fetch in _G.fetches as
 -- { buf, number, the current buffer's name } instead of fetching.
 local function record(child)
@@ -518,9 +532,10 @@ return {
         end,
     },
     {
-        "a fetched discussion cannot be resolved or deleted from here, and its file is left",
+        "a fetched discussion of the request last fetched cannot be resolved or deleted from here, and its file is left",
         function()
             local child, p = open({ { kind = "review", first = 5, comments = TWO, forge = FORGE_REF } })
+            store_request(p)
             record(child)
             local path = saved(p)[1].rt.dir .. "/" .. saved(p)[1].id .. ".md"
             local before = text_of(path)
@@ -540,6 +555,53 @@ return {
             local warn = vim.log.levels.WARN
             H.eq(said, { { resolve, warn }, { delete, warn }, { resolve, warn }, { delete, warn } })
             H.has(child:screen()[6], "╭─ ")
+        end,
+    },
+    {
+        "a fetched discussion of another request than the one last fetched deletes, asking first",
+        function()
+            local ref = vim.tbl_extend("force", FORGE_REF, { number = 8 })
+            local child, p = open({ { kind = "review", first = 5, comments = TWO, forge = ref } })
+            store_request(p)
+            record(child)
+            child:keys("]r<leader>ixn")
+            child:settle()
+            H.eq(#saved(p), 1)
+            child:keys("<leader>ixy")
+            child:settle()
+            H.eq(#saved(p), 0)
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
+        "a fetched discussion marked gone from the forge deletes, asking first, though it holds a reply",
+        function()
+            local child, p = open({
+                {
+                    kind = "review",
+                    first = 5,
+                    comments = TWO,
+                    forge = FORGE_REF,
+                    reply = { "my draft" },
+                    outdated = "not on Fake any more",
+                },
+            })
+            store_request(p)
+            record(child)
+            child:lua(
+                [[
+                    package.path = ... .. "/?.lua;" .. package.path
+                    require("tests.forge_fake").install()
+                ]],
+                H.root
+            )
+            child:keys("]r<leader>ixn")
+            child:settle()
+            H.eq(#saved(p), 1)
+            child:keys("<leader>ixy")
+            child:settle()
+            H.eq(#saved(p), 0)
+            H.eq(child:lua([[return _G.notes]]), {})
         end,
     },
     {

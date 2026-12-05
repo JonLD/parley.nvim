@@ -149,7 +149,7 @@ parley.nvim comes with the following defaults:
 | `:Parley new [ai\|review]` | Start a thread (`ai` by default) on the cursor line, or on a range (`:'<,'>Parley new`), and type its first message |
 | `:Parley reply` | Open the thread under the cursor and type in its reply |
 | `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one; not a fetched discussion |
-| `:Parley delete` | Delete the thread under the cursor, asking first when it has any text; not a fetched discussion |
+| `:Parley delete` | Delete the thread under the cursor, asking first when it has any text; not a fetched discussion the next fetch would bring back |
 | `:Parley fetch [<number>]` | Fetch the discussions of the current branch's merge request, or of merge request `<number>`, as review threads |
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
@@ -330,8 +330,10 @@ The token reaches `curl` on its standard input only: it is never on a command li
 A suggested key, in the `keys` spec above: `{ "<leader>if", "<Cmd>Parley fetch<CR>", desc = "Fetch merge request
 (Parley)" }`.
 
-Nothing is posted to the forge yet. A fetched discussion cannot be resolved or deleted from parley; a review draft of
-your own, which is not on the forge, can.
+Nothing is posted to the forge yet. A fetched discussion cannot be resolved from parley; a review draft of your own,
+which is not on the forge, can. Nor can a fetched discussion be deleted while the next fetch would bring it back: one
+of the merge request last fetched for the branch that is still on the forge. A discussion of another merge request,
+or one marked `not on GitLab any more`, deletes like any thread, asking first when it has any text.
 
 The forge code started from [atlas.nvim](https://github.com/emrearmagan/atlas.nvim), by Emre Armagan, under the MIT
 licence; its notice is kept in `lua/parley/forge/ATLAS-LICENSE`.
