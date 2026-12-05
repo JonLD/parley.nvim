@@ -24,9 +24,9 @@ return {
         end,
     },
     {
-        "nothing is registered but what a test installs",
+        "GitLab is registered, and nothing else but what a test installs",
         function()
-            H.eq(Forge.forges, {})
+            H.eq(Forge.forges, { gitlab = "parley.forge.gitlab" })
         end,
     },
     {

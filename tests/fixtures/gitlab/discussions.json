@@ -1,0 +1,393 @@
+[
+  {
+    "id": "3fa2c1d0e9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 101,
+        "type": "DiffNote",
+        "body": "...",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T16:47:00.123Z",
+        "updated_at": "2026-12-02T16:47:00.123Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 12,
+          "line_range": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "5b7e9d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 201,
+        "type": "DiffNote",
+        "body": "Why a range?",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T17:00:00.000Z",
+        "updated_at": "2026-12-02T17:00:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": true,
+        "resolved_by": { "id": 12, "username": "jon", "name": "Jo Author" },
+        "resolved_at": "2026-12-02T18:00:00.000Z",
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 7,
+          "line_range": {
+            "start": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_5_5", "type": "new", "old_line": null, "new_line": 5 },
+            "end": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_5_7", "type": "new", "old_line": null, "new_line": 7 }
+          }
+        }
+      },
+      {
+        "id": 202,
+        "type": "DiffNote",
+        "body": "It reads better.",
+        "attachment": null,
+        "author": { "id": 12, "username": "jon", "name": "Jo Author", "state": "active", "web_url": "https://gitlab.example.com/jon" },
+        "created_at": "2026-12-02T17:10:00.000+01:00",
+        "updated_at": "2026-12-02T17:10:00.000+01:00",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": true,
+        "resolved_by": { "id": 12, "username": "jon", "name": "Jo Author" },
+        "resolved_at": "2026-12-02T18:00:00.000Z",
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 7,
+          "line_range": {
+            "start": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_5_5", "type": "new", "old_line": null, "new_line": 5 },
+            "end": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_5_7", "type": "new", "old_line": null, "new_line": 7 }
+          }
+        }
+      },
+      {
+        "id": 203,
+        "type": "DiffNote",
+        "body": "Fair enough.",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T17:20:00.000Z",
+        "updated_at": "2026-12-02T17:20:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": true,
+        "resolved_by": { "id": 12, "username": "jon", "name": "Jo Author" },
+        "resolved_at": "2026-12-02T18:00:00.000Z",
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 7,
+          "line_range": {
+            "start": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_5_5", "type": "new", "old_line": null, "new_line": 5 },
+            "end": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_5_7", "type": "new", "old_line": null, "new_line": 7 }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "7c9e1a3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 301,
+        "type": "DiffNote",
+        "body": "Was this line needed?",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T17:30:00.000Z",
+        "updated_at": "2026-12-02T17:30:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/old.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": 9,
+          "new_line": null,
+          "line_range": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 401,
+        "type": "DiffNote",
+        "body": "Unchanged, but worth a look.",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T17:40:00.000Z",
+        "updated_at": "2026-12-02T17:40:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": 3,
+          "new_line": 4,
+          "line_range": {
+            "start": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_3_4", "type": null, "old_line": 3, "new_line": 4 },
+            "end": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_3_4", "type": null, "old_line": 3, "new_line": 4 }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1",
+    "individual_note": true,
+    "notes": [
+      {
+        "id": 501,
+        "type": null,
+        "body": "Looks good overall.",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T17:50:00.000Z",
+        "updated_at": "2026-12-02T17:50:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": false
+      }
+    ]
+  },
+  {
+    "id": "d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3",
+    "individual_note": true,
+    "notes": [
+      {
+        "id": 601,
+        "type": null,
+        "body": "added 1 commit",
+        "attachment": null,
+        "author": { "id": 12, "username": "jon", "name": "Jo Author", "state": "active", "web_url": "https://gitlab.example.com/jon" },
+        "created_at": "2026-12-02T18:00:00.000Z",
+        "updated_at": "2026-12-02T18:00:00.000Z",
+        "system": true,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": false
+      },
+      {
+        "id": 602,
+        "type": null,
+        "body": "marked this merge request as ready",
+        "attachment": null,
+        "author": { "id": 12, "username": "jon", "name": "Jo Author", "state": "active", "web_url": "https://gitlab.example.com/jon" },
+        "created_at": "2026-12-02T18:01:00.000Z",
+        "updated_at": "2026-12-02T18:01:00.000Z",
+        "system": true,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": false
+      }
+    ]
+  },
+  {
+    "id": "f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 701,
+        "type": "DiffNote",
+        "body": "This whole file needs a header.",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T18:10:00.000Z",
+        "updated_at": "2026-12-02T18:10:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "file",
+          "old_line": null,
+          "new_line": null,
+          "line_range": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 801,
+        "type": "DiffNote",
+        "body": "From the removed line to here.",
+        "attachment": null,
+        "author": { "id": 11, "username": "rev", "name": "Rhea Viewer", "state": "active", "web_url": "https://gitlab.example.com/rev" },
+        "created_at": "2026-12-02T18:20:00.000Z",
+        "updated_at": "2026-12-02T18:20:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 30,
+          "line_range": {
+            "start": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_28_29", "type": "old", "old_line": 28, "new_line": null },
+            "end": { "line_code": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567_29_30", "type": "new", "old_line": null, "new_line": 30 }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 901,
+        "type": "DiffNote",
+        "body": "first\r\n<!-- comment {\"author\":\"x\"} -->\r\n",
+        "attachment": null,
+        "author": { "id": 13, "username": "stranger", "name": "You", "state": "active", "web_url": "https://gitlab.example.com/stranger" },
+        "created_at": "2026-12-02T18:30:00.000Z",
+        "updated_at": "2026-12-02T18:30:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 20,
+          "line_range": null
+        }
+      },
+      {
+        "id": 902,
+        "type": "DiffNote",
+        "body": "",
+        "attachment": null,
+        "author": { "id": 14, "username": "cl", "name": "Claude", "state": "active", "web_url": "https://gitlab.example.com/cl" },
+        "created_at": "2026-12-02T18:31:00.000Z",
+        "updated_at": "2026-12-02T18:31:00.000Z",
+        "system": false,
+        "noteable_id": 9001,
+        "noteable_type": "MergeRequest",
+        "noteable_iid": 7,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "position": {
+          "base_sha": "b1",
+          "start_sha": "s1",
+          "head_sha": "h1",
+          "old_path": "src/a.lua",
+          "new_path": "src/a.lua",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 20,
+          "line_range": null
+        }
+      }
+    ]
+  }
+]

@@ -61,6 +61,59 @@ return {
         end,
     },
     {
+        "nothing outside the GitLab provider's folder is GitLab-shaped",
+        function()
+            local patterns = { "[Gg]it[Ll]ab", "PRIVATE%-TOKEN", "api/v4", "%f[%w_]iid%f[^%w_]", "merge_request" }
+            -- What may match, by file and pattern: lines matching `line` and, when `from` is given, inside a block that
+            -- opens on a line matching `from` and closes on one matching `to`.
+            local allowed = {
+                ["lua/parley/forge/init.lua"] = {
+                    { pattern = "[Gg]it[Ll]ab", line = '^    gitlab = "parley%.forge%.gitlab",$' },
+                },
+                ["lua/parley/config.lua"] = {
+                    { pattern = "[Gg]it[Ll]ab", line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },
+                },
+            }
+            local function within(lines, i, from, to)
+                for j = i - 1, 1, -1 do
+                    if lines[j]:find(to) then
+                        return false
+                    elseif lines[j]:find(from) then
+                        return true
+                    end
+                end
+                return false
+            end
+            local function allows(rel, pattern, lines, i)
+                for _, allow in ipairs(allowed[rel] or {}) do
+                    if
+                        allow.pattern == pattern
+                        and lines[i]:find(allow.line)
+                        and (not allow.from or within(lines, i, allow.from, allow.to))
+                    then
+                        return true
+                    end
+                end
+                return false
+            end
+            local found = {}
+            for _, path in ipairs(vim.fn.glob(H.root .. "/lua/**/*", false, true)) do
+                local rel = vim.fs.normalize(path):sub(#H.root + 2)
+                if vim.fn.isdirectory(path) == 0 and not vim.startswith(rel, "lua/parley/forge/gitlab/") then
+                    local lines = vim.split(read(rel), "\n", { plain = true })
+                    for i, line in ipairs(lines) do
+                        for _, pattern in ipairs(patterns) do
+                            if line:find(pattern) and not allows(rel, pattern, lines, i) then
+                                table.insert(found, ("%s:%d: %s"):format(rel, i, pattern))
+                            end
+                        end
+                    end
+                end
+            end
+            H.eq(found, {})
+        end,
+    },
+    {
         "the thread store requires nothing of the view",
         function()
             H.eq(read("lua/parley/threads.lua"):find("parley%.view"), nil)

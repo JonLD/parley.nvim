@@ -43,7 +43,9 @@ local M = {}
 
 --- Each forge's name and the module that provides it, required when first asked for.
 ---@type table<string, string>
-M.forges = {}
+M.forges = {
+    gitlab = "parley.forge.gitlab",
+}
 
 --- The forge registered as `name`, or nil.
 ---@param name string
