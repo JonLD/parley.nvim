@@ -64,27 +64,24 @@ local function lines(body)
     return vim.split(text, "\n", { plain = true })
 end
 
---- A note as a comment. A time `Format.time` cannot read is kept as the forge wrote it, and a missing one is now.
+--- A note as a comment, its time as GitLab wrote it, or none when that is not a string.
 ---@param note table
 ---@param me string
----@return parley.Comment
+---@return parley.ForgeComment
 local function comment(note, me)
     local at = note.created_at
-    local c
-    if type(at) == "string" and Format.time(at) then
-        c = Format.comment(author(note.author, me), lines(note.body), at)
-    else
-        c = Format.comment(author(note.author, me), lines(note.body))
-        c.time = type(at) == "string" and at or c.time
-    end
-    c.forge_id = note.id
-    return c
+    return {
+        author = author(note.author, me),
+        lines = lines(note.body),
+        time = type(at) == "string" and at or nil,
+        forge_id = note.id,
+    }
 end
 
 --- The fields of the thread a discussion is shown as, or nil when it is not shown inline: when its first note that
 --- is not a system note has no position on a line of the text.
 ---@param discussion table
----@param ctx { host: string, repo: string, number: integer, me: string }
+---@param ctx { forge: string, host: string, repo: string, number: integer, me: string } `forge` is the forge's name
 ---@return parley.ForgeThread|nil
 function M.thread(discussion, ctx)
     local notes = vim.tbl_filter(function(note)
@@ -120,7 +117,7 @@ function M.thread(discussion, ctx)
             return comment(note, ctx.me)
         end, notes),
         forge = {
-            name = "gitlab",
+            name = ctx.forge,
             host = ctx.host,
             repo = ctx.repo,
             number = ctx.number,

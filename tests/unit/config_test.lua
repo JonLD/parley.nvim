@@ -101,7 +101,7 @@ return {
             -- opens on a line matching `from` and closes on one matching `to`.
             local allowed = {
                 ["lua/parley/forge/init.lua"] = {
-                    { pattern = gitlab, line = '^    gitlab = "parley%.forge%.gitlab",$' },
+                    { pattern = gitlab, line = '^local builtin = { "gitlab" }$' },
                 },
                 ["lua/parley/config.lua"] = {
                     { pattern = gitlab, line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },

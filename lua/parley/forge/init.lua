@@ -1,3 +1,4 @@
+local Apply = require("parley.forge.apply")
 local Config = require("parley.config")
 local Format = require("parley.format")
 local Pane = require("parley.pane")
@@ -8,16 +9,6 @@ local Token = require("parley.forge.token")
 local Util = require("parley.util")
 
 local M = {}
-
----@class parley.FetchResult
----@field names table<string, true> the thread file names written or removed
----@field total integer the review threads given
----@field new integer
----@field changed integer
----@field removed integer
----@field kept integer those gone from the forge whose unsent reply kept their file
----@field hidden integer those whose commit is not in the repo
----@field errors string[]
 
 ---@class parley.FetchOpts
 ---@field number? integer the request to fetch, instead of the branch's
@@ -54,13 +45,21 @@ local did_subscribe = false
 ---@field last integer
 ---@field base parley.Base
 ---@field resolved boolean
----@field comments parley.Comment[] authors already "You" for the user
+---@field comments parley.ForgeComment[]
 ---@field forge parley.ForgeRef
+
+--- One comment of an inline review thread.
+---@class parley.ForgeComment
+---@field author string "You" for the user, else the reviewer's name
+---@field lines string[]
+---@field time? string as the forge wrote it; `apply` reads it as UTC, keeps one it cannot read as it is, and takes
+--- now for a missing one
+---@field forge_id? integer|string the forge's id for the comment
 
 --- What a provider module returns. `threads` gives every inline review thread or nil: never a part of them. Every `cb`
 --- runs on the main loop, and gives the HTTP status with an error that has one.
 ---@class parley.Forge
----@field name string its key in `M.forges` and in thread files
+---@field name string its key in `M.forges` and in thread files, set by `M.register`
 ---@field title string the forge's name for messages
 ---@field noun string what the forge calls a request to merge a branch
 ---@field ref fun(number: integer): string how the forge writes a request's number
@@ -75,18 +74,32 @@ local did_subscribe = false
 ---@alias parley.ForgeRequestCb fun(request: parley.ForgeRequest|nil, err: string|nil, status: integer|nil)
 ---@alias parley.ForgeThreadsCb fun(list: parley.ForgeThread[]|nil, err: string|nil, status: integer|nil)
 
---- Each forge's name and the module that provides it, required when first asked for.
----@type table<string, string>
-M.forges = {
-    gitlab = "parley.forge.gitlab",
-}
+--- The forges registered so far, by name.
+---@type table<string, parley.Forge>
+M.forges = {}
 
---- The forge registered as `name`, or nil.
+-- The forges parley provides, each registered from its module `parley.forge.<name>` when first asked for.
+local builtin = { "gitlab" }
+
+--- Registers `provider` as the forge `name`, in place of any registered as `name` before, and returns it.
+---@param name string
+---@param provider parley.Forge
+---@return parley.Forge
+function M.register(name, provider)
+    provider.name = name
+    M.forges[name] = provider
+    return provider
+end
+
+--- The forge registered as `name`, registering the built-in one of that name when first asked for; nil when there is
+--- none.
 ---@param name string
 ---@return parley.Forge|nil
 function M.get(name)
-    local module = M.forges[name]
-    return module and require(module) or nil
+    if not M.forges[name] and vim.list_contains(builtin, name) then
+        M.register(name, require("parley.forge." .. name))
+    end
+    return M.forges[name]
 end
 
 --- The name `forge.hosts` gives the forge of `host`, or nil.
@@ -100,10 +113,17 @@ local function named_forge(host)
     end
 end
 
---- The names of the forges parley knows, sorted.
+--- The names of the forges parley knows, built in or registered, sorted.
 ---@return string[]
 local function known_names()
-    local names = vim.tbl_keys(M.forges)
+    local known = {} ---@type table<string, true>
+    for _, name in ipairs(builtin) do
+        known[name] = true
+    end
+    for name in pairs(M.forges) do
+        known[name] = true
+    end
+    local names = vim.tbl_keys(known)
     table.sort(names)
     return names
 end
@@ -128,7 +148,7 @@ end
 --- Why `M.of` gives no forge for `host`.
 ---@param host string
 ---@return string
-local function no_forge(host)
+function M.unknown(host)
     host = host:lower()
     local known, name = table.concat(known_names(), ", "), named_forge(host)
     if name then
@@ -138,257 +158,21 @@ local function no_forge(host)
     return msg:format(known, host)
 end
 
---- Whether `thread` is on a review thread of `request`.
----@param thread parley.Thread
----@param request parley.RequestFile
----@return boolean
-local function of_request(thread, request)
-    local ref = thread.forge
-    return Format.is_fetched(thread)
-        and ref.name == request.forge
-        and ref.host == request.host
-        and ref.repo == request.repo
-        and ref.number == request.number
-end
-
---- The word a fetch of `request` marks a thread with when its review thread is gone from the forge.
----@param request parley.RequestFile
----@return string
-local function gone_mark(request)
-    local forge = M.get(request.forge)
-    return ("not on %s any more"):format(forge and forge.title or request.forge)
-end
-
---- Whether the next fetch of `thread`'s folder would bring it back: it is on a review thread of the request last
---- fetched for the folder, and not marked as gone from the forge.
----@param thread parley.Thread
----@return boolean
-function M.refetched(thread)
-    local request = Store.read_request(thread.rt.dir)
-    return request ~= nil and of_request(thread, request) and thread.outdated ~= gone_mark(request)
-end
-
---- The thread as its file holds it.
----@param thread parley.Thread
----@return parley.Thread
-local function as_file(thread)
-    local copy = vim.tbl_extend("force", {}, thread)
-    copy.rt = nil
-    return copy
-end
-
---- Why `given` is not a review thread of `request` that a thread can be made of, or nil when it is.
----@param given any
----@param request parley.RequestFile
----@return string|nil
-local function not_a_review_thread(given, request)
-    if type(given) ~= "table" then
-        return "it is not a table"
-    elseif not Format.is_id(given.id) then
-        return "its id is not a thread id"
-    elseif not of_request(given, request) then
-        return "it is not a review thread of this request"
-    end
-end
-
---- The thread `given` makes of its file as it is, `theirs`: the file's id and reply are kept, and so are where it is
---- and how it is outdated while the forge's position is the same, unless it was marked `gone`. Nil and why not when
---- `given` holds fields a thread file cannot hold, as one that would not read back.
----@param given parley.ForgeThread
----@param theirs parley.Thread|nil
----@param gone string
----@return parley.Thread|nil, string|nil err
-local function build(given, theirs, gone)
-    local fields = vim.deepcopy(given)
-    fields.kind = "review"
-    if theirs then
-        fields.id, fields.reply = theirs.id, theirs.reply
-        if vim.deep_equal(theirs.forge.position, given.forge.position) then
-            for _, key in ipairs(Format.POSITION) do
-                fields[key] = theirs[key]
-            end
-            fields.outdated = theirs.outdated ~= gone and theirs.outdated or false
-        end
-    end
-    local ok, thread, err = pcall(function()
-        local made = Format.new(fields)
-        local back, why = Format.parse(Format.serialise(made))
-        return back and made, why
-    end)
-    if not ok then
-        return nil, (tostring(thread):gsub("^.-:%d+: ", ""):gsub("^parley: ", ""))
-    elseif not thread then
-        return nil, ("it would not read back: %s"):format(err)
-    end
-    return thread
-end
-
---- Why a thread file could not be changed, from what `Store.read` gave for it.
----@return string
-local function unreadable(dir, id, text, err)
-    if text then
-        return ("could not read %s: %s"):format(vim.fs.joinpath(dir, id .. ".md"), err)
-    end
-    return err
-end
-
---- Writes the thread files of `request`'s review threads in `dir` from `threads`, each the fields of one, and removes
---- those of review threads no longer given, unless an unsent reply keeps one; none when an entry of `threads` names
---- no review thread. A review thread its file cannot hold is in `errors`, and its file is left. Each file is found by
---- its review thread's id, so its id is kept, and is written when what would be written differs, quote included.
---- Files of anything else are left alone. Every file is changed through `Store.update`, and nothing of Neovim's is
---- touched.
+--- Writes the thread files of `request`'s review threads in `dir` from `threads`, and removes those gone from the
+--- forge, as `Apply.apply` does.
 ---@param dir string
 ---@param request parley.RequestFile
 ---@param threads parley.ForgeThread[]
 ---@return parley.FetchResult
 function M.apply(dir, request, threads)
-    ---@type parley.FetchResult
-    local result = { names = {}, total = #threads, new = 0, changed = 0, removed = 0, kept = 0, hidden = 0 }
-    result.errors = {}
-    local gone = gone_mark(request)
-
-    local files = {} ---@type table<string, parley.Thread>
-    for _, thread in ipairs((Store.load(dir))) do
-        local thread_id = of_request(thread, request) and thread.forge.thread_id
-        if thread_id and not files[thread_id] then
-            files[thread_id] = thread
-        end
-    end
-
-    -- The commit texts the files and the review threads name, read at once rather than one git process each.
-    local bases = {} ---@type parley.Base[]
-    for _, thread in pairs(files) do
-        table.insert(bases, thread.base)
-    end
-    for _, fields in ipairs(threads) do
-        if type(fields) == "table" and type(fields.base) == "table" then
-            table.insert(bases, fields.base)
-        end
-    end
-    Store.prime(dir, bases)
-
-    -- The review threads given, refused ones too, so that no file of theirs is taken for gone; false when an entry
-    -- names none, as then any review thread may be among those given.
-    local given = {} ---@type table<string, true>|false
-    for _, fields in ipairs(threads) do
-        if not (type(fields) == "table" and Format.is_fetched(fields)) then
-            given = false
-            break
-        end
-        given[fields.forge.thread_id] = true
-    end
-
-    for _, fields in ipairs(threads) do
-        local bad = not_a_review_thread(fields, request)
-        if bad then
-            table.insert(result.errors, ("a review thread was not written: %s"):format(bad))
-        else
-            local thread_id = fields.forge.thread_id
-            local id = files[thread_id] and files[thread_id].id or fields.id
-            -- What the last run of `change` made, and whether the file was new to it.
-            local made, new
-            local written, err = Store.update(dir, id, function(theirs, text, read_err)
-                made = nil
-                if not theirs and (text or read_err) then
-                    return nil, unreadable(dir, id, text, read_err)
-                elseif theirs and not (of_request(theirs, request) and theirs.forge.thread_id == thread_id) then
-                    return nil, ("%s holds another thread"):format(vim.fs.joinpath(dir, id .. ".md"))
-                end
-                local thread, why = build(fields, theirs, gone)
-                if not thread then
-                    return nil, ("review thread %s was not written: %s"):format(thread_id, why)
-                end
-                made, new = thread, theirs == nil
-                -- Compared as written, so a quote that can be read now, as of a commit fetched since, is written.
-                local quote = Store.quote(dir, thread)
-                if text == Format.serialise(thread, quote) then
-                    return nil
-                end
-                return thread, quote
-            end)
-            if err then
-                table.insert(result.errors, err)
-            elseif made then
-                if written then
-                    result.names[id .. ".md"] = true
-                    result[new and "new" or "changed"] = result[new and "new" or "changed"] + 1
-                end
-                if made.base.commit and not Store.base_text(dir, made.base) then
-                    result.hidden = result.hidden + 1
-                end
-            end
-        end
-    end
-
-    for thread_id, file in pairs(files) do
-        if given and not given[thread_id] then
-            local id = file.id
-            -- Whether the last run of `change` found an unsent reply, or nil when the file is no longer this one's.
-            local keep
-            local written, err = Store.update(dir, id, function(theirs, text, read_err)
-                keep = nil
-                if not theirs then
-                    return nil, (text or read_err) and unreadable(dir, id, text, read_err) or nil
-                elseif not (of_request(theirs, request) and theirs.forge.thread_id == thread_id) then
-                    return nil
-                end
-                keep = Format.has_reply(theirs)
-                if not keep or theirs.outdated == gone then
-                    return nil
-                end
-                local thread = as_file(theirs)
-                thread.outdated = gone
-                return thread, Store.quote(dir, thread)
-            end)
-            if err then
-                table.insert(result.errors, err)
-            elseif keep then
-                result.kept = result.kept + 1
-                if written then
-                    result.names[id .. ".md"] = true
-                end
-            elseif keep == false then
-                local removed, remove_err = Store.remove(dir, id)
-                if removed then
-                    result.removed = result.removed + 1
-                    result.names[id .. ".md"] = true
-                else
-                    table.insert(result.errors, remove_err)
-                end
-            end
-        end
-    end
-    return result
+    return Apply.apply(dir, request, threads)
 end
 
---- What a fetch says it did.
----@param forge parley.Forge
----@param number integer
----@param result parley.FetchResult
----@return string
-local function summary(forge, number, result)
-    local parts = {}
-    if result.new > 0 then
-        table.insert(parts, ("%d new"):format(result.new))
-    end
-    if result.changed > 0 then
-        table.insert(parts, ("%d changed"):format(result.changed))
-    end
-    if #parts == 0 then
-        parts[1] = "nothing new"
-    end
-    if result.removed > 0 then
-        table.insert(parts, ("%d removed"):format(result.removed))
-    end
-    if result.kept > 0 then
-        table.insert(parts, ("%d kept with your unsent reply"):format(result.kept))
-    end
-    if result.hidden > 0 then
-        table.insert(parts, ("%d on a commit that is not in this repo (git fetch may bring it)"):format(result.hidden))
-    end
-    local noun = result.total == 1 and "review thread" or "review threads"
-    return ("fetched %s: %d %s, %s"):format(forge.ref(number), result.total, noun, table.concat(parts, ", "))
+--- Whether the next fetch of `thread`'s folder would bring it back, as `Apply.refetched` tells.
+---@param thread parley.Thread
+---@return boolean
+function M.refetched(thread)
+    return Apply.refetched(thread)
 end
 
 --- Fetches the review threads of the request of `buf`'s branch, or of `opts.number`, from the forge of the
@@ -462,7 +246,7 @@ function M.fetch(buf, opts)
         local host = remote.host
         local forge = M.of(host)
         if not forge then
-            return refuse(no_forge(host))
+            return refuse(M.unknown(host))
         elseif not opts.number and info.branch == "@detached" then
             return refuse(("not on a branch: name the %s, :Parley fetch <number>"):format(forge.noun))
         elseif quiet and not Token.source(host, forge) then
@@ -509,14 +293,14 @@ function M.fetch(buf, opts)
                         refs = request.refs,
                         fetched = Format.now(),
                     }
-                    local result = M.apply(info.dir, file, list)
+                    local result = Apply.apply(info.dir, file, list)
                     local ok, write_err = Store.write_request(info.dir, file)
                     if not ok then
                         table.insert(result.errors, write_err)
                     end
                     Threads.sync_dir(info.dir, result.names)
                     Threads.place_unplaced(info.dir)
-                    local notes = { { summary(forge, request.number, result), vim.log.levels.INFO } }
+                    local notes = { { Apply.summary(forge, request.number, result), vim.log.levels.INFO } }
                     if #result.errors > 0 then
                         local what = #result.errors == 1 and "a problem" or #result.errors .. " problems"
                         local msg = ("fetching %s met %s:\n%s"):format(ref, what, table.concat(result.errors, "\n"))

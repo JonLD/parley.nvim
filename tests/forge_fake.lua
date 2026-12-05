@@ -4,9 +4,6 @@ local Forge = require("parley.forge")
 
 local Fake = {}
 
--- Where `require` finds the provider; `Forge.forges.fake` names it.
-local MODULE = "tests.forge_fake_provider"
-
 ---@class parley.FakeForgeSpec
 ---@field user? string the username `user` gives, "fake-user" by default
 ---@field requests? parley.ForgeRequest[] `open_requests` gives the open ones; `request` finds one by number
@@ -43,7 +40,6 @@ function Fake.install(spec)
 
     ---@type parley.Forge
     local provider = {
-        name = "fake",
         title = "Fake",
         noun = "change request",
         ref = function(number)
@@ -79,15 +75,12 @@ function Fake.install(spec)
         end,
     }
 
-    package.loaded[MODULE] = provider
-    Forge.forges.fake = MODULE
-    return provider
+    return Forge.register("fake", provider)
 end
 
 --- Takes the made-up forge away again.
 function Fake.uninstall()
     Forge.forges.fake = nil
-    package.loaded[MODULE] = nil
     Fake.calls = {}
 end
 

@@ -5,7 +5,6 @@ local Map = require("parley.forge.gitlab.map")
 
 ---@type parley.Forge
 local M = {
-    name = "gitlab",
     title = "GitLab",
     noun = "merge request",
 }
@@ -101,7 +100,7 @@ function M.threads(conn, request, me, cb)
         if err then
             return cb(nil, err, status)
         end
-        local ctx = { host = conn.host, repo = conn.repo, number = request.number, me = me }
+        local ctx = { forge = M.name, host = conn.host, repo = conn.repo, number = request.number, me = me }
         local threads = {}
         for _, discussion in ipairs(discussions) do
             local thread = type(discussion) == "table" and Map.thread(discussion, ctx) or nil

@@ -591,6 +591,34 @@ return {
         end,
     },
     {
+        "a comment's time is read as UTC, kept as given when it cannot be read, and now when there is none",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local times = { "2026-12-02T17:10:00.000+01:00", "not a time", nil, 1733157600, vim.NIL, "" }
+                for n = 1, 6 do
+                    list[n].comments[1].time = times[n]
+                end
+                local before = Format.now()
+                local result
+                local ok, err = pcall(function()
+                    result = apply(p, list)
+                end)
+                H.ok(ok, err)
+                H.eq(result.errors, {})
+                H.eq(result.new, 6)
+                local function time_of(n)
+                    return on_disk(p, list[n].id).comments[1].time
+                end
+                H.eq({ time_of(1), time_of(2), time_of(6) }, { "2026-12-02T16:10:00Z", "not a time", "" })
+                for n = 3, 5 do
+                    H.ok(time_of(n) >= before and time_of(n) <= Format.now(), time_of(n))
+                end
+            end)
+        end,
+    },
+    {
         "a refused review thread keeps its file, and an entry that names no review thread takes no file away",
         function()
             local p = project()

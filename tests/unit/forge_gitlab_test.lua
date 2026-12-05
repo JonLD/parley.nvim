@@ -1,11 +1,15 @@
 local Api = require("parley.forge.gitlab.api")
 local Fake = require("tests.http_fake")
+local Forge = require("parley.forge")
 local Format = require("parley.format")
 local GitLab = require("parley.forge.gitlab")
 local H = require("tests.harness")
 local Map = require("parley.forge.gitlab.map")
 
-local CTX = { host = "gitlab.example.com", repo = "group/repo", number = 7, me = "jon" }
+-- The provider is registered, as a fetch finds it, so its threads carry the name it is registered as.
+Forge.get("gitlab")
+
+local CTX = { forge = "gitlab", host = "gitlab.example.com", repo = "group/repo", number = 7, me = "jon" }
 local CONN = { host = "gitlab.example.com", repo = "group/sub/repo", token = "t" }
 local PROJECT = "https://gitlab.example.com/api/v4/projects/group%2Fsub%2Frepo"
 local DISCUSSIONS = PROJECT .. "/merge_requests/7/discussions?per_page=100&page="
@@ -65,7 +69,7 @@ end
 
 --- The threads of `discussions` that map, as `Map.thread` gives them for the connection's request 7.
 local function mapped(discussions)
-    local ctx = { host = CONN.host, repo = CONN.repo, number = 7, me = "jon" }
+    local ctx = { forge = "gitlab", host = CONN.host, repo = CONN.repo, number = 7, me = "jon" }
     local list = {}
     for _, discussion in ipairs(discussions) do
         local thread = Map.thread(discussion, ctx)
@@ -110,7 +114,7 @@ return {
             H.eq(t.resolved, false)
             H.eq(
                 t.comments[1],
-                { author = "Rhea Viewer", time = "2026-12-02T16:47:00Z", lines = { "..." }, forge_id = 101 }
+                { author = "Rhea Viewer", time = "2026-12-02T16:47:00.123Z", lines = { "..." }, forge_id = 101 }
             )
             H.eq(t.forge, {
                 name = "gitlab",
@@ -128,7 +132,7 @@ return {
         function()
             local r = Map.thread(fixture()[2], CTX)
             H.eq({ r.first, r.last, r.resolved, r.comments[2].author }, { 5, 7, true, "You" })
-            H.eq(r.comments[2].time, "2026-12-02T16:10:00Z")
+            H.eq(r.comments[2].time, "2026-12-02T17:10:00.000+01:00")
             H.eq(#r.comments, 3)
         end,
     },
@@ -187,16 +191,33 @@ return {
         end,
     },
     {
-        "a note's time that cannot be read is kept as it is, and the thread id uses now",
+        "a note's time is given as GitLab wrote it, none when it is not a string, and the thread id uses now for one "
+            .. "that cannot be read",
         function()
             local d = fixture()[1]
             d.notes[1].created_at = "not a time"
             local t = Map.thread(d, CTX)
             H.eq(t.comments[1].time, "not a time")
             H.ok(t.id:match("^%d%d%d%d%d%d%d%dT%d%d%d%d%d%dZ%-" .. d.id:sub(1, 12) .. "$"), t.id)
+            for _, at in ipairs({ vim.NIL, 1733157600 }) do
+                d.notes[1].created_at = at
+                t = Map.thread(d, CTX)
+                H.eq(t.comments[1].time, nil)
+            end
             d.notes[1].created_at = nil
-            t = Map.thread(d, CTX)
-            H.ok(t.comments[1].time:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$"), t.comments[1].time)
+            H.eq(Map.thread(d, CTX).comments[1].time, nil)
+        end,
+    },
+    {
+        "a thread carries the forge name it is given, and the provider's threads the name it is registered as",
+        function()
+            local t = Map.thread(fixture()[1], vim.tbl_extend("force", CTX, { forge = "other" }))
+            H.eq(t.forge.name, "other")
+            local route = { ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = { fixture()[1] } } }
+            with_routes(route, function()
+                local list = call(GitLab.threads, CONN, REQUEST, "jon")
+                H.eq(list[1].forge.name, "gitlab")
+            end)
         end,
     },
     {
@@ -213,11 +234,11 @@ return {
         end,
     },
     {
-        "the provider names itself and its requests",
+        "the provider is the registry's gitlab, and names itself and its requests",
         function()
+            H.eq(Forge.get("gitlab"), GitLab)
             local names = { GitLab.name, GitLab.title, GitLab.noun, GitLab.ref(7) }
             H.eq(names, { "gitlab", "GitLab", "merge request", "!7" })
-            H.eq(require("parley.forge").get("gitlab"), GitLab)
         end,
     },
     {
