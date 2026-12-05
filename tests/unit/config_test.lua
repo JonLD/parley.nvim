@@ -96,7 +96,24 @@ return {
             -- The name in any capitalisation, so environment variables such as GITLAB_TOKEN are caught too.
             local gitlab = "[Gg][Ii][Tt][Ll][Aa][Bb]"
             H.ok(("local url = vim.env.GITLAB_URL"):find(gitlab), "the pattern misses an environment variable")
-            local patterns = { gitlab, "PRIVATE%-TOKEN", "api/v4", "%f[%w_]iid%f[^%w_]", "merge_request" }
+            -- GitLab's words for its requests and its short name, as whole words.
+            local mr = "%f[%w]MRs?%f[^%w]"
+            local merge_request = "%f[%w][Mm]erge [Rr]equest"
+            local gl = "%f[%w]GL%f[^%w]"
+            for _, case in ipairs({
+                { mr, "MR", "an MR's", "two MRs" },
+                { merge_request, "a merge request", "a Merge Request", "merge requests" },
+                { gl, "GL" },
+            }) do
+                for i = 2, #case do
+                    H.ok(case[i]:find(case[1]), ("%s misses %q"):format(case[1], case[i]))
+                end
+                for _, text in ipairs({ "GLOBAL", "MRO", "mr" }) do
+                    H.ok(not text:find(case[1]), ("%s catches %q"):format(case[1], text))
+                end
+            end
+            local patterns =
+                { gitlab, "PRIVATE%-TOKEN", "api/v4", "%f[%w_]iid%f[^%w_]", "merge_request", mr, merge_request, gl }
             -- What may match, by file and pattern: lines matching `line` and, when `from` is given, inside a block that
             -- opens on a line matching `from` and closes on one matching `to`.
             local allowed = {
@@ -105,6 +122,17 @@ return {
                 },
                 ["lua/parley/config.lua"] = {
                     { pattern = gitlab, line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },
+                    { pattern = merge_request, line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },
+                },
+                -- The review thread header's label and words, until they come from the provider.
+                ["lua/parley/view/highlights.lua"] = {
+                    { pattern = gl, line = '^    review = { label = "GL", accent = "DiagnosticWarn" },$' },
+                },
+                ["lua/parley/view/render.lua"] = {
+                    {
+                        pattern = mr,
+                        line = '^%s*text = #thread%.comments > 0 and "MR discussion" or "MR draft, not posted"$',
+                    },
                 },
             }
             local function within(lines, i, from, to)
@@ -130,15 +158,22 @@ return {
                 return false
             end
             local found = {}
-            for _, path in ipairs(vim.fn.glob(H.root .. "/lua/**/*", false, true)) do
-                local rel = vim.fs.normalize(path):sub(#H.root + 2)
-                if vim.fn.isdirectory(path) == 0 and not vim.startswith(rel, "lua/parley/forge/gitlab/") then
-                    local lines = vim.split(read(rel), "\n", { plain = true })
-                    for i, line in ipairs(lines) do
-                        for _, pattern in ipairs(patterns) do
-                            if line:find(pattern) and not allows(rel, pattern, lines, i) then
-                                table.insert(found, ("%s:%d: %s"):format(rel, i, pattern))
-                            end
+            local files = {}
+            for _, top in ipairs({ "lua", "claude" }) do
+                for name, kind in vim.fs.dir(H.root .. "/" .. top, { depth = math.huge }) do
+                    local rel = top .. "/" .. name
+                    if kind == "file" and not vim.startswith(rel, "lua/parley/forge/gitlab/") then
+                        table.insert(files, rel)
+                    end
+                end
+            end
+            H.ok(vim.tbl_contains(files, "claude/.claude-plugin/plugin.json"), "the plugin's files are not read")
+            for _, rel in ipairs(files) do
+                local lines = vim.split(read(rel), "\n", { plain = true })
+                for i, line in ipairs(lines) do
+                    for _, pattern in ipairs(patterns) do
+                        if line:find(pattern) and not allows(rel, pattern, lines, i) then
+                            table.insert(found, ("%s:%d: %s"):format(rel, i, pattern))
                         end
                     end
                 end

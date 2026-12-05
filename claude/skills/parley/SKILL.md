@@ -38,7 +38,7 @@ stop, and pass that line on to the user.
 - `list` prints the unresolved threads, `list --waiting` the AI threads whose last comment is the user's,
   `list --all` every thread. Each thread is two lines,
   `<id> <kind> <path>:<lines>  <flags>  <title or first words>` and then `  file: <thread file>`. `kind` is `ai`
-  (a thread between the user and you) or `review` (a review comment on a GitLab merge request).
+  (a thread between the user and you) or `review` (a review thread fetched from a forge).
 - `show <id> [<id> ...]` prints each thread: where it is now, its code lines, its comments, and any unsent draft,
   with a line of dashes between threads. Give it every id you were sent in one call.
 - `reply <id> [--ready-to-resolve]` adds your comment to an AI thread. `--ready-to-resolve` marks the thread ready
@@ -50,9 +50,9 @@ stop, and pass that line on to the user.
 The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `ready to resolve`, `resolved`,
 `lines removed`, `position unsure`, `outdated` (a `review` thread's lines were rewritten since it was written),
 `commit not in this repo` (the commit its lines refer to is not in the local repo, so its code lines are not
-available), `not on GitLab any more` (a fetched `review` thread deleted on the merge request; it is kept
-only because it holds the user's unsent draft) and `file missing`. The thread files are Markdown at the paths the
-tool prints; read them directly when that is quicker. Write to them only through the tool.
+available), `not on <forge> any more`, with the forge's name for `<forge>` (a fetched `review` thread deleted on
+the forge; it is kept only because it holds the user's unsent draft) and `file missing`. The thread files are
+Markdown at the paths the tool prints; read them directly when that is quicker. Write to them only through the tool.
 
 ## Answering threads
 
@@ -72,7 +72,7 @@ comment. Find it with `list` (kind `review`, same path and lines), change it wit
 `reply` what you changed.
 
 You are done when each id you were given has your reply. Marking a thread ready to resolve does not resolve it.
-Resolving, deleting and posting to GitLab are the user's; the tool has no way to do them.
+Resolving, deleting and posting to the forge are the user's; the tool has no way to do them.
 
 ## Reviewing code into threads
 

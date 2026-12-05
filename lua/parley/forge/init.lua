@@ -29,7 +29,7 @@ local did_subscribe = false
 ---@class parley.Conn: parley.Remote
 ---@field token string
 
----@class parley.ForgeRequest a merge request or pull request
+---@class parley.ForgeRequest a request on a forge to merge a branch
 ---@field number integer
 ---@field title string
 ---@field url string its web page
