@@ -25,6 +25,36 @@ local function saved(p)
     require("parley.config").setup({ dir = p.base })
     return Store.load(Store.locate(p.root).dir)
 end
+-- What a thread on discussion d1 of request 7 on the made-up forge remembers of it.
+local FORGE_REF = {
+    name = "fake",
+    host = "forge.example",
+    project = "group/repo",
+    number = 7,
+    discussion = "d1",
+    position = { line = 5 },
+}
+-- Keeps every notification of the child in _G.notes, and records each call of the fetch in _G.fetches as
+-- { buf, number, the current buffer's name } instead of fetching.
+local function record(child)
+    child:lua([[
+        _G.notes = {}
+        vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
+        _G.fetches = {}
+        require("parley.forge").fetch = function(buf, opts)
+            table.insert(_G.fetches, { buf, opts and opts.number or vim.NIL, vim.api.nvim_buf_get_name(buf) })
+        end
+    ]])
+end
+local function text_of(path)
+    local f = io.open(path, "rb")
+    if not f then
+        return nil
+    end
+    local text = f:read("*a")
+    f:close()
+    return text
+end
 local function in_code(child)
     return child:lua([[return vim.api.nvim_buf_get_name(0):match("a%.lua$") ~= nil]])
 end
@@ -287,7 +317,7 @@ return {
             ]])
             H.eq({ got[1], got[2], #got[3] }, { true, true, 2 })
             H.has(got[3][1][1], "parley: unknown subcommand")
-            H.has(got[3][1][1], "bars, delete, new, next, prev, reload, reply, resolve")
+            H.has(got[3][1][1], "bars, delete, fetch, new, next, prev, reload, reply, resolve")
             H.eq(got[3][1][2], vim.log.levels.ERROR)
             H.has(got[3][2][1], 'unknown kind "gl", use one of: ai, review')
             H.eq(got[3][2][2], vim.log.levels.ERROR)
@@ -449,6 +479,79 @@ return {
                 H.eq(found[4], {})
                 H.eq(found[2], "")
             end
+        end,
+    },
+    {
+        ":Parley fetch fetches for the current buffer, also from inside a thread, and takes a number",
+        function()
+            local child = open({ { first = 5, comments = TWO } })
+            record(child)
+            local code = child:lua([[return vim.api.nvim_get_current_buf()]])
+            child:cmd("Parley fetch")
+            child:keys("]rj")
+            child:settle()
+            H.eq(in_code(child), false)
+            child:cmd("Parley fetch")
+            child:cmd("Parley fetch 9")
+            child:lua([[require("parley").fetch(3)]])
+            local fetches = child:lua([[return _G.fetches]])
+            H.eq(#fetches, 4)
+            for i, number in ipairs({ vim.NIL, vim.NIL, 9, 3 }) do
+                H.eq({ fetches[i][1], fetches[i][2] }, { code, number }, "fetch " .. i)
+                H.ok(fetches[i][3]:match("a%.lua$"), fetches[i][3])
+            end
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
+        ":Parley fetch with a wrong argument says so, and fetch completes after :Parley f",
+        function()
+            local child = open()
+            record(child)
+            child:cmd("Parley fetch x")
+            H.eq(child:lua([[return _G.fetches]]), {})
+            local notes = child:lua([[return _G.notes]])
+            H.eq(#notes, 1)
+            H.eq(notes[1][1], 'parley: unknown argument "x", use :Parley fetch or :Parley fetch <number>')
+            H.eq(notes[1][2], vim.log.levels.ERROR)
+            H.eq(child:lua([[return vim.fn.getcompletion("Parley f", "cmdline")]]), { "fetch" })
+        end,
+    },
+    {
+        "a fetched discussion cannot be resolved or deleted from here, and its file is left",
+        function()
+            local child, p = open({ { kind = "review", first = 5, comments = TWO, forge = FORGE_REF } })
+            record(child)
+            local path = saved(p)[1].rt.dir .. "/" .. saved(p)[1].id .. ".md"
+            local before = text_of(path)
+            child:keys("]r<leader>id")
+            child:settle()
+            child:keys("<leader>ix")
+            child:settle()
+            -- Typed rather than run over RPC, so that a question asked by a delete cannot block the test.
+            child:keys("]rj:Parley resolve<CR>:Parley delete<CR>")
+            child:settle()
+            H.eq(text_of(path), before)
+            local said = vim.tbl_map(function(note)
+                return { note[1], note[2] }
+            end, child:lua([[return _G.notes]]))
+            local resolve = "parley: resolving a posted discussion comes with posting, which is not built yet"
+            local delete = "parley: a posted discussion cannot be deleted from here"
+            local warn = vim.log.levels.WARN
+            H.eq(said, { { resolve, warn }, { delete, warn }, { resolve, warn }, { delete, warn } })
+            H.has(child:screen()[6], "╭─ ")
+        end,
+    },
+    {
+        "a review draft still resolves and deletes",
+        function()
+            local child, p = open({ { kind = "review", first = 5, comments = { { "You", "a draft" } } } })
+            child:keys("]r<leader>id")
+            child:settle()
+            H.eq(saved(p)[1].resolved, true)
+            child:keys("<leader>ixy")
+            child:settle()
+            H.eq(#saved(p), 0)
         end,
     },
 }

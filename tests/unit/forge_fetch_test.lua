@@ -265,6 +265,26 @@ local function set_token(token)
     Config.setup({ dir = Config.dir, forge = { token = token, auto_fetch = false } })
 end
 
+--- Sets the forge options with the first-open fetch on, or off when `auto_fetch` is false.
+local function set_auto(token, auto_fetch)
+    Config.setup({ dir = Config.dir, forge = { token = token, auto_fetch = auto_fetch ~= false } })
+end
+
+--- Opens `rel` of `p`'s checkout as the first-open fetch sees a file opened: read into a buffer and attached.
+---@return integer buf
+local function open_file(p, rel)
+    vim.cmd.edit(vim.fn.fnameescape(p.root .. "/" .. rel))
+    local buf = vim.api.nvim_get_current_buf()
+    H.ok(Threads.attach(buf), rel .. " is not attached")
+    return buf
+end
+
+--- Waits until `cond()` holds, for up to 5 seconds, then a little longer for anything that would follow.
+local function wait_for(cond, msg)
+    H.ok(vim.wait(5000, cond), msg)
+    vim.wait(100)
+end
+
 return {
     {
         "a first apply writes one review thread file for each discussion, with the lines it is on",
@@ -853,6 +873,179 @@ return {
             vim.cmd("silent! %bwipeout!")
             Config.setup()
             assert(ok, err)
+        end,
+    },
+    {
+        "opening a file fetches its branch's request once, quietly, and another file of the branch does not",
+        function()
+            with_fetch(nil, function(p)
+                Forge.setup()
+                set_auto(TOKEN)
+                H.write(p.root .. "/b.lua", { "b" })
+                Fake.install(serve(p, { request(7, "First") }))
+                local a = open_file(p, "a.lua")
+                wait_for(function()
+                    return #notes > 0
+                end, "opening a.lua fetched nothing")
+                H.eq(call_names(), { "user", "open_requests", "request", "threads" })
+                H.eq(messages(), { "parley: fetched #7: 6 discussions, 6 new" })
+                local b = open_file(p, "b.lua")
+                vim.wait(200)
+                H.eq(#Fake.calls, 4)
+                H.eq(#notes, 1)
+                Threads.detach(a)
+                Threads.detach(b)
+            end)
+            -- Quietly: nothing is said when there is nothing to fetch, and no request is chosen.
+            with_fetch(nil, function(p)
+                set_auto(TOKEN)
+                Fake.install(serve(p, { request(7, "First"), request(9, "Second") }))
+                vim.ui.select = function()
+                    error("asked to choose on opening a file")
+                end
+                local a = open_file(p, "a.lua")
+                wait_for(function()
+                    return #Fake.calls >= 2
+                end, "opening a.lua fetched nothing")
+                H.eq(call_names(), { "user", "open_requests" })
+                H.eq(messages(), { "parley: 2 open change requests for branch main: run :Parley fetch to choose" })
+                Threads.detach(a)
+            end)
+            with_fetch(nil, function(p)
+                set_auto(TOKEN)
+                Fake.install(serve(p, { request(7, "First", { state = "merged" }) }))
+                local a = open_file(p, "a.lua")
+                wait_for(function()
+                    return #Fake.calls >= 2
+                end, "opening a.lua fetched nothing")
+                H.eq(notes, {})
+                H.eq(folder(p), {})
+                Threads.detach(a)
+            end)
+        end,
+    },
+    {
+        "with auto_fetch off, opening a file fetches nothing",
+        function()
+            with_fetch(nil, function(p)
+                Forge.setup()
+                set_auto(TOKEN, false)
+                Fake.install(serve(p, { request(7, "First") }))
+                local a = open_file(p, "a.lua")
+                vim.wait(300)
+                H.eq(Fake.calls, {})
+                H.eq(notes, {})
+                Threads.detach(a)
+            end)
+        end,
+    },
+    {
+        "a diffview revision buffer starts no fetch, and the branch's file opened after it does",
+        function()
+            with_fetch(nil, function(p)
+                Forge.setup()
+                set_auto(TOKEN)
+                Fake.install(serve(p, { request(7, "First") }))
+                local rev = vim.api.nvim_create_buf(true, false)
+                vim.bo[rev].buftype = "nofile"
+                vim.api.nvim_buf_set_name(rev, "diffview:///fake/a.lua")
+                vim.api.nvim_buf_set_lines(rev, 0, -1, false, numbered(50, "line"))
+                local file = {
+                    bufnr = rev,
+                    symbol = "b",
+                    path = "a.lua",
+                    adapter = { ctx = { toplevel = p.root } },
+                    rev = { type = 1, commit = p.head },
+                }
+                package.loaded["diffview.vcs.rev"] = { RevType = { COMMIT = 1 } }
+                package.loaded["diffview.lib"] = {
+                    views = {
+                        {
+                            cur_entry = {
+                                layout = {
+                                    symbols = { "a", "b" },
+                                    files = function()
+                                        return { file }
+                                    end,
+                                },
+                            },
+                        },
+                    },
+                }
+                local ok, err = pcall(function()
+                    H.ok(Threads.attach(rev), "the revision buffer is not attached")
+                    vim.wait(300)
+                    H.eq(Fake.calls, {})
+                    local a = open_file(p, "a.lua")
+                    wait_for(function()
+                        return #Fake.calls >= 4
+                    end, "opening a.lua fetched nothing")
+                    H.eq(call_names(), { "user", "open_requests", "request", "threads" })
+                    Threads.detach(a)
+                end)
+                Threads.detach(rev)
+                package.loaded["diffview.lib"], package.loaded["diffview.vcs.rev"] = nil, nil
+                assert(ok, err)
+            end)
+        end,
+    },
+    {
+        "opening a file whose origin no forge serves runs no token function and says nothing",
+        function()
+            with_fetch("git@other.example:group/repo.git", function(p)
+                Forge.setup()
+                local tokens = {}
+                set_auto(counting(tokens))
+                Fake.install(serve(p, { request(7, "First") }))
+                local a = open_file(p, "a.lua")
+                vim.wait(300)
+                H.eq(tokens.n, 0)
+                H.eq(Fake.calls, {})
+                H.eq(notes, {})
+                Threads.detach(a)
+            end)
+        end,
+    },
+    {
+        "a first-open fetch that fails is said once, and opening another file does not try again",
+        function()
+            with_fetch(nil, function(p)
+                Forge.setup()
+                set_auto(TOKEN)
+                H.write(p.root .. "/b.lua", { "b" })
+                local fail = { call = "threads", err = "HTTP 500", status = 500 }
+                Fake.install(serve(p, { request(7, "First") }, { fail = fail }))
+                local a = open_file(p, "a.lua")
+                wait_for(function()
+                    return #notes > 0
+                end, "opening a.lua said nothing")
+                H.eq(messages(), { "parley: could not fetch #7: HTTP 500" })
+                local calls = #Fake.calls
+                local b = open_file(p, "b.lua")
+                vim.wait(300)
+                H.eq(#Fake.calls, calls)
+                H.eq(#notes, 1)
+                Threads.detach(a)
+                Threads.detach(b)
+            end)
+        end,
+    },
+    {
+        "setup called twice still fetches once",
+        function()
+            with_fetch(nil, function(p)
+                Forge.setup()
+                Forge.setup()
+                set_auto(TOKEN)
+                Fake.install(serve(p, { request(7, "First") }))
+                local a = open_file(p, "a.lua")
+                wait_for(function()
+                    return #notes > 0
+                end, "opening a.lua fetched nothing")
+                H.eq(call_names(), { "user", "open_requests", "request", "threads" })
+                H.eq(#notes, 1)
+                Threads.detach(a)
+            end)
         end,
     },
     {

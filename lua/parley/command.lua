@@ -38,6 +38,16 @@ M.commands = {
             Util.error(("unknown argument %q, use :Parley send or :Parley send all"):format(what))
         end
     end,
+    fetch = function(cmd)
+        local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
+        if what == "" then
+            require("parley.actions").fetch()
+        elseif what:match("^[1-9]%d*$") then
+            require("parley.actions").fetch(tonumber(what))
+        else
+            Util.error(("unknown argument %q, use :Parley fetch or :Parley fetch <number>"):format(what))
+        end
+    end,
     reload = function()
         require("parley.threads").reload({ report = true })
     end,

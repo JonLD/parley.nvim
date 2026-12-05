@@ -197,6 +197,99 @@ return {
         end,
     },
     {
+        "the forge section names curl, the host, its forge, where the token comes from and the request fetched",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            H.git(p.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
+            local Store = require("parley.store")
+            require("parley.config").setup({ dir = p.base })
+            assert(Store.write_request(assert(Store.locate(p.root)).dir, {
+                forge = "fake",
+                host = "forge.example",
+                project = "group/repo",
+                number = 7,
+                title = "First",
+                url = "https://forge.example/group/repo/7",
+                state = "open",
+                fetched = "2026-12-02T16:47:00Z",
+            }))
+            local child = H.child()
+            child:lua(
+                [[
+                    package.path = ... .. "/?.lua;" .. package.path
+                    require("tests.forge_fake").install()
+                ]],
+                H.root
+            )
+            child:lua(
+                [[require("parley").setup(...)]],
+                { dir = p.base, forge = { token = "s3cret-TOKEN", auto_fetch = false } }
+            )
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.has(report, "parley.nvim: forge")
+            if vim.fn.executable("curl") == 1 then
+                H.has(report, "OK curl is on PATH")
+            else
+                H.has(report, "WARNING curl is not on PATH")
+            end
+            H.has(report, "OK host: forge.example")
+            H.has(report, "OK project: group/repo")
+            H.has(report, "OK Fake serves forge.example")
+            H.has(report, "OK the token comes from forge.token")
+            H.has(report, "OK #7 First (open), its discussions fetched 2026-12-02T16:47:00Z")
+            H.eq(report:find("s3cret-TOKEN", 1, true), nil)
+
+            -- A function or a command for the token is not run to say so.
+            child:lua([[
+                require("parley.config").forge.token = function()
+                    _G.token_asked = true
+                    return "s3cret-TOKEN"
+                end
+            ]])
+            child:cmd("bwipeout!")
+            report = health(child)
+            H.has(report, "OK the token comes from forge.token")
+            H.eq(child:lua([[return _G.token_asked]]), vim.NIL)
+
+            child:lua([[
+                require("parley.config").forge.token = nil
+                require("tests.forge_fake").install({ env = function() return "s3cret-TOKEN" end })
+            ]])
+            child:cmd("bwipeout!")
+            report = health(child)
+            H.has(report, "OK the token comes from Fake's environment")
+            H.eq(report:find("s3cret-TOKEN", 1, true), nil)
+
+            child:lua([[require("tests.forge_fake").install()]])
+            child:cmd("bwipeout!")
+            report = health(child)
+            H.eq(#lines_with(report, "WARNING no token for forge.example"), 1)
+            H.eq(#lines_with(report, "Set forge.token"), 1)
+
+            H.git(p.root, "remote", "set-url", "origin", "git@other.example:group/repo.git")
+            child:cmd("bwipeout!")
+            report = health(child)
+            H.has(report, "OK host: other.example")
+            H.eq(#lines_with(report, "WARNING no forge is known to serve other.example"), 1)
+            H.eq(#lines_with(report, "forge.hosts"), 1)
+        end,
+    },
+    {
+        "the forge section says why there is none for a checkout without an origin",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.has(report, "parley.nvim: forge")
+            H.has(report, "this checkout has no origin remote")
+            if vim.fn.executable("curl") == 1 then
+                H.eq(lines_with(report, "WARNING"), {})
+            end
+        end,
+    },
+    {
         "reports git folders that could not be watched",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })

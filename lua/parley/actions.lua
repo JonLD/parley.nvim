@@ -1,5 +1,6 @@
 local Agent = require("parley.agent")
 local CodeWin = require("parley.view.code_win")
+local Forge = require("parley.forge")
 local Pane = require("parley.pane")
 local ThreadBuf = require("parley.view.thread_buf")
 local Threads = require("parley.threads")
@@ -236,6 +237,9 @@ function M.resolve()
     local thread, _, buf, inside = under_cursor()
     if not thread then
         return
+    elseif thread.forge then
+        Util.warn("resolving a posted discussion comes with posting, which is not built yet")
+        return
     end
     if inside then
         View.leave(anchor(buf, thread))
@@ -274,6 +278,9 @@ function M.delete()
     local thread, _, buf, inside = under_cursor()
     if not thread then
         return
+    elseif thread.forge then
+        Util.warn("a posted discussion cannot be deleted from here")
+        return
     end
     if has_text(thread) and not ask("Delete this thread?") then
         return
@@ -284,6 +291,14 @@ function M.delete()
     if Threads.delete(thread) then
         ThreadBuf.wipe(thread)
     end
+end
+
+--- Fetches the discussions of the current buffer's branch's request, or of request `number`, from the forge of the
+--- checkout's `origin`, and shows them as review threads. From inside a thread, the buffer is its code buffer's.
+---@param number? integer
+function M.fetch(number)
+    local _, buf = where()
+    Forge.fetch(buf, { number = number })
 end
 
 return M

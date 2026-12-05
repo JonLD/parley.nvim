@@ -121,7 +121,8 @@ local seed_count = 0
 --- Stores a thread for `project` and returns it with rt set. Seeded ids sort before any id the plugin makes. Its base
 --- is a snapshot of `text` (the file as it is, when nil), or `base` when given.
 ---@param spec { path: string, first: integer, last?: integer, kind?: string, side?: string,
----    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[], base?: parley.Base }
+---    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[], base?: parley.Base,
+---    forge?: parley.ForgeRef }
 function H.seed(project, spec)
     local Config = require("parley.config")
     local Store = require("parley.store")
@@ -158,6 +159,7 @@ function H.seed(project, spec)
         outdated = false,
         comments = comments,
         reply = spec.reply,
+        forge = spec.forge,
     }
     local lines = vim.split(text, "\n", { plain = true })
     assert(Store.save(info.dir, thread, vim.list_slice(lines, thread.first, thread.last)))

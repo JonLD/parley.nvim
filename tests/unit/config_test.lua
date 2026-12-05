@@ -43,6 +43,36 @@ return {
         end,
     },
     {
+        "the README and the vimdoc list every subcommand and every function of the Lua API",
+        function()
+            local readme, vimdoc = read("README.md"), read("doc/parley.txt")
+            local missing = {}
+            local names = vim.tbl_keys(require("parley.command").commands)
+            table.sort(names)
+            for _, name in ipairs(names) do
+                if
+                    not readme:find("| `:Parley " .. name, 1, true) and not readme:find("/ `:Parley " .. name, 1, true)
+                then
+                    table.insert(missing, "README.md: :Parley " .. name)
+                end
+                if not vimdoc:find("*:Parley-" .. name .. "*", 1, true) then
+                    table.insert(missing, "doc/parley.txt: :Parley-" .. name)
+                end
+            end
+            local api = vim.tbl_keys(require("parley.actions"))
+            table.sort(api)
+            for _, name in ipairs(api) do
+                if not readme:find("\nparley." .. name .. "(", 1, true) then
+                    table.insert(missing, "README.md: parley." .. name)
+                end
+                if not vimdoc:find("*parley." .. name .. "()*", 1, true) then
+                    table.insert(missing, "doc/parley.txt: parley." .. name .. "()")
+                end
+            end
+            H.eq(missing, {})
+        end,
+    },
+    {
         "the known Neovim workarounds are only in view/workarounds.lua",
         function()
             local found = {}

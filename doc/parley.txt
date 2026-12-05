@@ -11,11 +11,12 @@ CONTENTS                                                     *parley-contents*
   6. Lua API ............................................. |parley-api|
   7. Keys ............................................... |parley-keys|
   8. Claude ........................................... |parley-claude|
-  9. Highlights ................................... |parley-highlights|
- 10. Thread files ...................................... |parley-files|
- 11. Health ........................................... |parley-health|
- 12. Tests ............................................. |parley-tests|
- 13. Not yet ......................................... |parley-not-yet|
+  9. Merge requests ........................................ |parley-forge|
+ 10. Highlights ................................... |parley-highlights|
+ 11. Thread files ...................................... |parley-files|
+ 12. Health ........................................... |parley-health|
+ 13. Tests ............................................. |parley-tests|
+ 14. Not yet ......................................... |parley-not-yet|
 
 ==============================================================================
 1. Introduction                                                       *parley*
@@ -36,6 +37,8 @@ into the thread and saved as you type.
 - Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on PATH
 - diffview.nvim is optional; with it, threads show in its two-way diffs
+- For merge requests (optional): `curl` on PATH, and a token for the forge's
+  API (|parley-forge|)
 - For Claude (optional): Claude Code, with `nvim` on its PATH, and
   claudecode.nvim or an `agent.send` of your own (|parley-claude|)
 
@@ -72,6 +75,8 @@ parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec:
           desc = "Send waiting threads to Claude (Parley)" },
         { "]r", "<Cmd>Parley next<CR>", desc = "Next thread (Parley)" },
         { "[r", "<Cmd>Parley prev<CR>", desc = "Previous thread (Parley)" },
+        { "<leader>if", "<Cmd>Parley fetch<CR>",
+          desc = "Fetch merge request (Parley)" },
     },
 <
 `<Cmd>` runs the command without showing the command line. In visual mode
@@ -154,11 +159,16 @@ merged over its default. The defaults:
 
 :Parley resolve                                              *:Parley-resolve*
                         Resolve the thread under the cursor, or unresolve a
-                        resolved one.
+                        resolved one. Not a fetched discussion.
 
 :Parley delete                                                *:Parley-delete*
                         Delete the thread under the cursor, asking first when
-                        it has any text.
+                        it has any text. Not a fetched discussion.
+
+:Parley fetch [{number}]                                       *:Parley-fetch*
+                        Fetch the discussions of the current branch's merge
+                        request, or of merge request {number}, as review
+                        threads. See |parley-forge|.
 
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
@@ -198,6 +208,9 @@ require("parley").reply()                                     *parley.reply()*
 require("parley").resolve()                                 *parley.resolve()*
 require("parley").delete()                                   *parley.delete()*
     As the commands of the same name.
+
+require("parley").fetch({number})                             *parley.fetch()*
+    As `:Parley fetch`; {number} is optional.
 
 require("parley").send()                                       *parley.send()*
 require("parley").send_all()                               *parley.send_all()*
@@ -349,7 +362,70 @@ a later minor), and otherwise stops with one line saying which of the two to
 update.
 
 ==============================================================================
-9. Highlights                                              *parley-highlights*
+9. Merge requests                                               *parley-forge*
+
+parley reads the inline discussions of a branch's merge request (the comments
+on lines of code) and writes each as a review thread in the branch's thread
+folder, where it is shown like any other thread. Comments that are not on a
+line of code are not fetched.
+
+A fetch runs:
+
+- the first time a file of a branch is opened in a session, when
+  `forge.auto_fetch` is on (the default) and the checkout's `origin` is on a
+  host a forge serves and that has a token. It says nothing when there is
+  nothing to fetch, and with several open merge requests for the branch it
+  only says so;
+- on |:Parley-fetch|: the merge request last fetched for the branch while it
+  is open, otherwise the branch's open one, chosen from a list when there are
+  several;
+- on `:Parley fetch {number}`: that merge request.
+
+Each fetch takes in what changed on the forge: new discussions and comments,
+edits and resolved discussions. An unsent reply you are typing is kept. A
+discussion deleted on the forge takes its thread with it, unless the thread
+holds your unsent reply; then it stays, marked "not on GitLab any more". A
+discussion on a commit this repo does not have is shown once a `git fetch`
+brings the commit and parley fetches again.
+
+GitLab is the forge built so far; other forges, such as GitHub, are providers
+still to be added. parley takes gitlab.com, and any host with "gitlab" in its
+name, for GitLab. For another host, name its forge in `forge.hosts`: >lua
+    opts = { forge = { hosts = { ["code.example.com"] = "gitlab" } } }
+<
+The token needs only to read the API (GitLab's "read_api" scope).
+`forge.token` can be:
+
+- nil: `$GITLAB_TOKEN`, for the host of `$GITLAB_URL`, or for gitlab.com when
+  `$GITLAB_URL` is not set;
+- a string: the token;
+- a function, given the host, that returns the token;
+- a command, a list of strings with "{host}" for the host, that prints the
+  token. It runs once a session per host. With glab logged in, this reads its
+  token from the keyring: >lua
+    { "glab", "config", "get", "token", "--host", "{host}" }
+<
+- a table of hosts to any of these.
+
+The token reaches `curl` on its standard input only: it is never on a command
+line, in a file, in a message or in |:checkhealth|. When the forge refuses
+it, parley says to check `forge.token`, and asks for it again on the next
+fetch.
+
+A suggested key, in the `keys` spec of |parley-installation|: >lua
+    { "<leader>if", "<Cmd>Parley fetch<CR>",
+      desc = "Fetch merge request (Parley)" },
+<
+Nothing is posted to the forge yet. A fetched discussion cannot be resolved
+or deleted from parley; a review draft of your own, which is not on the
+forge, can.
+
+The forge code started from atlas.nvim
+(https://github.com/emrearmagan/atlas.nvim), by Emre Armagan, under the MIT
+licence; its notice is kept in `lua/parley/forge/ATLAS-LICENSE`.
+
+==============================================================================
+10. Highlights                                             *parley-highlights*
 
 Every group is defined with `default = true`, so a colourscheme or your config
 can set it first. The colours are worked out from other groups, again after
@@ -382,7 +458,7 @@ every colourscheme change.
                           ParleyLabel{Who}, on ParleyShade{Shade}
 
 ==============================================================================
-10. Thread files                                                *parley-files*
+11. Thread files                                                *parley-files*
 
 Each thread is one Markdown file, `<id>.md`, in its branch's thread folder,
 with `snapshots/` beside it holding the text each thread's line numbers refer
@@ -410,7 +486,7 @@ cannot be read is reported once, and again on each `:Parley reload`, and left
 as it is.
 
 ==============================================================================
-11. Health                                                     *parley-health*
+12. Health                                                     *parley-health*
 
 `:checkhealth parley` reports whether `setup()` was called, the Neovim and git
 versions, the current buffer's repo, branch and thread folder (or why it has
@@ -418,12 +494,16 @@ none) and whether the folder can be written (tried by making and removing a
 temporary probe file), thread files that could not be read, the thread folders
 watched for changes made outside Neovim, checkouts and thread folders that
 could not be watched, default keys that a buffer-local map of yours keeps
-parley from mapping in the current buffer, and how threads reach Claude
+parley from mapping in the current buffer, the forge (whether `curl` is on
+PATH, the current buffer's host and project, the forge that serves the host
+or why none does, where its token would come from, and the merge request last
+fetched for the branch, with when), and how threads reach Claude
 (claudecode.nvim's terminal, running or started by a send, or your
-`agent.send`).
+`agent.send`). It never shows a token, and never runs a `forge.token` command
+or function to find one.
 
 ==============================================================================
-12. Tests                                                       *parley-tests*
+13. Tests                                                       *parley-tests*
 
 From the repo root: >
     nvim --clean --headless -l tests/run.lua
@@ -450,9 +530,10 @@ cursor on a line with a dozen lines below it, and run >vim
 threads; delete them like any other.
 
 ==============================================================================
-13. Not yet                                                   *parley-not-yet*
+14. Not yet                                                   *parley-not-yet*
 
-- GitLab: fetching discussions and posting drafts
+- Posting drafts and replies to the forge, and resolving discussions there
+- Forges other than GitLab
 - A list of every thread in the repo
 
  vim:tw=78:ts=8:ft=help:norl:

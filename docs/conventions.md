@@ -95,7 +95,12 @@ the pattern a structural choice follows, or say that folke has none.
 - **Context sent to a CLI tool:** sidekick `lua/sidekick/cli/context/` (`selection.lua`, `location.lua`,
   `diagnostics.lua`, gathered by `context/init.lua`).
 - **Processes:** sidekick `lua/sidekick/cli/procs.lua` (a process's parent, children, folder and environment), and
-  `Util.exec` in `lua/sidekick/util.lua`, which runs a command with `vim.system` and reports a failure.
+  `Util.exec` in `lua/sidekick/util.lua`, which runs a command with `vim.system` and reports a failure. parley's
+  `lua/parley/forge/http.lua` runs `curl` the same way, with an exit callback.
+- **A backend registered by name:** sidekick `lua/sidekick/cli/session/init.lua`, with `session/tmux.lua` and
+  `session/zellij.lua` registered by name, and trouble `lua/trouble/sources/init.lua` (sources by name, loaded when
+  used). parley's forges are kept so: `M.forges` in `lua/parley/forge/init.lua` maps each forge's name to its
+  provider module, required when first asked for, and `Forge.of(host)` chooses one per host.
 - **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
@@ -130,6 +135,26 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   (its own checkout, `$PARLEY_NVIM`, the Neovim at `$NVIM`, lazy.nvim's folder) and sets up `package.path` and the
   runtimepath before requiring it, as folke's `tests/minit.lua` does for `nvim -l`; it prints `parley: <message>`
   on stderr and exits 1 where Neovim would notify, and silences `vim.notify`, so a failure is printed once.
+- **Forges.** folke has no forge or HTTP code. parley's started from atlas.nvim (MIT; its notice is kept in
+  `lua/parley/forge/ATLAS-LICENSE`, and each adapted file names its source). `parley.Forge`, declared in
+  `lua/parley/forge/init.lua`, is the whole of what a provider must give: its name, title, noun and `ref` for
+  messages, `serves` and `env_token` for a host, and the four calls `user`, `open_requests`, `request` and
+  `threads`, the last giving each inline discussion as a `parley.ForgeThread`. Adding a forge, GitHub say, takes a
+  folder `lua/parley/forge/github/` whose `init.lua` returns a `parley.Forge` (`serves` taking `github.com`,
+  `env_token` reading the forge's own environment variable, the four calls made through `Http.request` with the
+  forge's own authorisation header and paging, and its own mapping of review comments to `parley.ForgeThread`), one
+  line in `M.forges`, and a paragraph of the README. Nothing in `threads`, `store`, `format`, `carry`, the view, the
+  tool or the fetch changes. Only `lua/parley/forge/gitlab/` names GitLab, its URLs, headers, fields or environment
+  variables; `tests/unit/config_test.lua` fails on them anywhere else under `lua/`, but for the comments of the
+  `forge` defaults and the registry line. Everything else names a forge through the provider's `title`, `noun` and
+  `ref`. The token reaches `curl` on its standard input only (`--config -`), never a command line, a file, a
+  message or `:checkhealth`, which tells where a token would come from with `Token.source` and runs nothing. A fetch
+  holds no live thread, so it keeps `Store.update`'s `change` pure and tells `threads` once after
+  (`Threads.sync_dir`), as "Two writers of one file" says.
+- **The two forms of a base.** A thread's `base` is a snapshot of the text (`{ snapshot }`) or a commit and path
+  (`{ commit, path }`), the form a fetched discussion has. The text a base names is read only through
+  `Store.base_text`, and `Carry.place` is the one function that finds a thread's lines from it; `Carry.outdated` is
+  the one rule for the outdated word a thread shows.
 - **The Claude Code plugin.** sidekick drives agents through terminals and has no hooks or skills. `claude/` is a
   Claude Code plugin (`.claude-plugin/plugin.json`, the `parley` skill, a `Stop` hook running the tool's `stop`),
   and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace. Claude Code may run
@@ -180,7 +205,12 @@ parley: `init.lua` (`setup`, forwarding to `actions.lua`), `config.lua`, `util.l
 `store`, `watch`, `carry`, `format`, `merge`, `agent`), `cli.lua` (the command-line tool's commands), `keys.lua`,
 `command.lua` (`:Parley`), and `view/` for drawing: `view/init.lua` (the autocommands that keep threads drawn),
 `view/code_win.lua` and `view/thread_buf.lua` (the classes of section 15), `view/layout.lua`, `view/render.lua`,
-`view/highlights.lua` and `view/workarounds.lua`. Outside `lua/`, `claude/` is the Claude Code plugin (its
+`view/highlights.lua` and `view/workarounds.lua`, and `forge/` for reading a forge's review discussions:
+`forge/init.lua` (the registry of forges, `apply`, the fetch and `setup`, which fetches when a branch's first file is
+opened), `forge/remote.lua` (a checkout's host and project), `forge/token.lua` (where a host's token comes from),
+`forge/http.lua` (a request through `curl`), `forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/`
+(`init.lua`, the provider; `api.lua`, its requests and paging; `map.lua`, its discussions as thread fields). Outside
+`lua/`, `claude/` is the Claude Code plugin (its
 `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's entry script,
 `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 
@@ -628,7 +658,8 @@ parley:
 - `ThreadBuf` also sets itself up on first use (`ThreadBuf.ensure`), guarded by a module-local `did_setup`, so
   making a thread buffer never makes its handlers again after the view's.
 - A subscription that must happen once (`Threads.on_change`, `ThreadBuf.on_redraw`,
-  `Workarounds.on_textoff_change`) is guarded by a module-local `did_subscribe`. This guard is parley's own: no
+  `Workarounds.on_textoff_change`) is guarded by a module-local `did_subscribe`, as in `watch.lua` and
+  `forge/init.lua`, which make no autocommands of their own. This guard is parley's own: no
   folke plugin has one ("Where folke has no pattern").
 - `desc` on every autocommand says whose it is (`"parley: view"`); nothing searches by it.
 - parley has no disable, so no group is ever deleted.
@@ -884,7 +915,9 @@ start if they fail.
 
 parley's `lua/parley/health.lua` follows which-key: it first says whether `setup()` was called and lists each of
 `Config.issues` as a warning, `opts.<key>: <msg>`, then reports the Neovim and git versions, what parley sees of
-the buffer `:checkhealth` was run from, its thread files and the watches of git folders and thread folders.
+the buffer `:checkhealth` was run from, its thread files, the watches of git folders and thread folders, and the
+forge: whether `curl` is on `PATH` (as sidekick's `lua/sidekick/health.lua` checks executables), the buffer's host
+and project, the forge that serves it, where its token would come from, and the request last fetched.
 
 ## 14. README and vimdoc
 
@@ -1012,6 +1045,9 @@ parley:
   service for the whole of Neovim. `agent` keeps its state in module locals (the Claude terminal last sent to, and
   the start that waits for Claude to be ready), as sidekick's `status.lua` does. `cli` is a module of the tool's
   commands, run by `claude/skills/parley/parley.lua` outside the editor; `claude/` holds no Lua module.
+- `forge` (`lua/parley/forge/init.lua`) is a module too, one service for all of Neovim, keeping its state in module
+  locals as sidekick's `status.lua` does: the thread folders being fetched, who the user is on each host, and the
+  thread folders a first-open fetch was started for.
 
 Who may change what:
 

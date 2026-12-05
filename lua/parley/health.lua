@@ -119,7 +119,7 @@ local function check_keys(buf)
     end
 end
 
----@return string|nil dir the buffer's thread folder
+---@return parley.Pane|nil info where the buffer is
 local function check_buffer()
     health.start("parley.nvim: the current buffer")
     local buf = code_buf()
@@ -154,7 +154,7 @@ local function check_buffer()
         )
     end
     check_keys(buf)
-    return info.dir
+    return info
 end
 
 local function check_files(current)
@@ -200,6 +200,54 @@ local function check_watch()
     end
 end
 
+-- The forge of the buffer's checkout. Where a token would come from is told by `Token.source`, which runs nothing, so
+-- no token is fetched or shown.
+---@param info parley.Pane|nil
+local function check_forge(info)
+    health.start("parley.nvim: forge")
+    if fn.executable("curl") == 1 then
+        health.ok("curl is on PATH")
+    else
+        health.warn("curl is not on PATH", { "parley fetches review discussions with curl" })
+    end
+    if not info then
+        health.info("run :checkhealth parley from a file in a git repository to check its forge")
+        return
+    end
+    local remote, err = require("parley.forge.remote").of(info.toplevel)
+    if not remote then
+        health.info(("no forge: %s"):format(err))
+        return
+    end
+    health.ok("host: " .. remote.host)
+    health.ok("project: " .. remote.project)
+    local Forge = require("parley.forge")
+    local forge = Forge.of(remote.host)
+    if not forge then
+        health.warn(("no forge is known to serve %s"):format(remote.host), {
+            ('Set forge.hosts to name its forge, as { ["%s"] = "<forge name>" }'):format(remote.host),
+        })
+        return
+    end
+    health.ok(("%s serves %s"):format(forge.title, remote.host))
+    local source = require("parley.forge.token").source(remote.host, forge)
+    if source == "option" then
+        health.ok("the token comes from forge.token")
+    elseif source == "env" then
+        health.ok(("the token comes from %s's environment"):format(forge.title))
+    else
+        health.warn(("no token for %s"):format(remote.host), { "Set forge.token" })
+    end
+    local request = require("parley.store").read_request(info.dir)
+    if request then
+        local of = Forge.get(request.forge)
+        local ref = of and of.ref(request.number) or tostring(request.number)
+        health.ok(("%s %s (%s), its discussions fetched %s"):format(ref, request.title, request.state, request.fetched))
+    else
+        health.info("nothing has been fetched for this branch: run :Parley fetch")
+    end
+end
+
 local function check_agent()
     health.start("parley.nvim: Claude")
     if require("parley.config").agent.send then
@@ -240,9 +288,10 @@ function M.check()
         health.error("Neovim " .. tostring(vim.version()) .. " is older than 0.11")
     end
     check_git()
-    local dir = check_buffer()
-    check_files(dir)
+    local info = check_buffer()
+    check_files(info and info.dir)
     check_watch()
+    check_forge(info)
     check_agent()
 end
 

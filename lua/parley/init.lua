@@ -19,6 +19,7 @@ function M.setup(opts)
     require("parley.view").setup()
     require("parley.attach").setup()
     require("parley.watch").setup()
+    require("parley.forge").setup()
     require("parley.keys").setup()
     require("parley.agent").setup()
     if Config.dir ~= dir then

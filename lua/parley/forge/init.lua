@@ -30,6 +30,10 @@ local fetching = {}
 -- Who the user is on each host, with the forge and token that were asked.
 ---@type table<string, { forge: parley.Forge, token: string, name: string }>
 local users = {}
+-- The thread folders a fetch was started for on opening one of their files, this session.
+---@type table<string, true>
+local tried = {}
+local did_subscribe = false
 
 -- The fields that say where a thread is.
 local POSITION = { "path", "side", "first", "last", "base" }
@@ -587,6 +591,42 @@ function M.fetch(buf, opts)
             end)
         )
     end)()
+end
+
+--- Starts a quiet fetch for file buffer `buf` when `forge.auto_fetch` is set, its thread folder was not tried this
+--- session, and its checkout's `origin` is on a host that a forge serves and that has a token source. The folder
+--- counts as tried once the fetch is started, whatever its end, so a failure is said once.
+---@param buf integer
+local function fetch_on_open(buf)
+    if not Config.forge.auto_fetch or not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then
+        return
+    end
+    local info = Pane.of(buf)
+    if not info or tried[info.dir] then
+        return
+    end
+    local remote = Remote.of(info.toplevel)
+    local forge = remote and M.of(remote.host)
+    if not (forge and Token.source(remote.host, forge)) then
+        return
+    end
+    tried[info.dir] = true
+    vim.schedule(function()
+        M.fetch(buf, { quiet = true })
+    end)
+end
+
+--- Fetches a branch's request when the first of its files is opened in a session. Safe to call again.
+function M.setup()
+    if did_subscribe then
+        return
+    end
+    did_subscribe = true
+    Threads.on_change(function(event, _, buf)
+        if event == "placed" and buf then
+            fetch_on_open(buf)
+        end
+    end)
 end
 
 return M

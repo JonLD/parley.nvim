@@ -15,6 +15,8 @@ branch, and follow their lines as the code changes.
 - Each branch has its own threads; linked worktrees share their main checkout's.
 - Claude answers AI threads: send one or every waiting one to Claude Code, and its answer arrives in the thread
   while you work. Claude can also review code into new threads.
+- Fetches the discussions of a branch's GitLab merge request and shows them as review threads, when a file of the
+  branch is first opened and on `:Parley fetch`.
 - Works in diffs, including [diffview.nvim](https://github.com/sindrets/diffview.nvim) panes, when diffview is
   installed (it is optional).
 - `:checkhealth parley`.
@@ -23,6 +25,7 @@ branch, and follow their lines as the code changes.
 
 - Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on `PATH`
+- For merge requests (optional): `curl` on `PATH`, and a token for the forge's API (see [Merge requests](#merge-requests))
 - For Claude (optional): [Claude Code](https://docs.anthropic.com/en/docs/claude-code), with `nvim` on its `PATH`,
   and [claudecode.nvim](https://github.com/coder/claudecode.nvim), or an `agent.send` of your own
 
@@ -66,6 +69,7 @@ keys = {
     { "<leader>iS", "<Cmd>Parley send all<CR>", desc = "Send waiting threads to Claude (Parley)" },
     { "]r", "<Cmd>Parley next<CR>", desc = "Next thread (Parley)" },
     { "[r", "<Cmd>Parley prev<CR>", desc = "Previous thread (Parley)" },
+    { "<leader>if", "<Cmd>Parley fetch<CR>", desc = "Fetch merge request (Parley)" },
 },
 ```
 
@@ -143,8 +147,9 @@ parley.nvim comes with the following defaults:
 | --- | --- |
 | `:Parley new [ai\|review]` | Start a thread (`ai` by default) on the cursor line, or on a range (`:'<,'>Parley new`), and type its first message |
 | `:Parley reply` | Open the thread under the cursor and type in its reply |
-| `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one |
-| `:Parley delete` | Delete the thread under the cursor, asking first when it has any text |
+| `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one; not a fetched discussion |
+| `:Parley delete` | Delete the thread under the cursor, asking first when it has any text; not a fetched discussion |
+| `:Parley fetch [<number>]` | Fetch the discussions of the current branch's merge request, or of merge request `<number>`, as review threads |
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
@@ -163,6 +168,7 @@ parley.new_thread(kind, first, last)
 parley.reply()
 parley.resolve()
 parley.delete()
+parley.fetch(number) -- the current branch's merge request, or merge request `number`
 parley.send() -- the thread under the cursor, to Claude
 parley.send_all() -- every thread of this buffer's thread folder that waits for Claude
 parley.jump(1) -- the next thread; -1 for the previous one
@@ -272,6 +278,59 @@ The Claude plugin and parley.nvim are installed and updated apart. Before each c
 parley.nvim it finds has the tool interface the skill was written for (the same major version, and the same or a
 later minor), and otherwise stops with one line saying which of the two to update.
 
+## Merge requests
+
+parley reads the inline discussions of a branch's merge request (the comments on lines of code) and writes each as a
+review thread in the branch's thread folder, where it is shown like any other thread. Comments that are not on a
+line of code are not fetched.
+
+A fetch runs:
+
+- the first time a file of a branch is opened in a session, when `forge.auto_fetch` is on (the default) and the
+  checkout's `origin` is on a host a forge serves and that has a token. It says nothing when there is nothing to
+  fetch, and with several open merge requests for the branch it only says so;
+- on `:Parley fetch`: the merge request last fetched for the branch while it is open, otherwise the branch's open
+  one, chosen from a list when there are several;
+- on `:Parley fetch <number>`: that merge request.
+
+Each fetch takes in what changed on the forge: new discussions and comments, edits and resolved discussions. An
+unsent reply you are typing is kept. A discussion deleted on the forge takes its thread with it, unless the thread
+holds your unsent reply; then it stays, marked `not on GitLab any more`. A discussion on a commit this repo does not
+have is shown once a `git fetch` brings the commit and parley fetches again.
+
+GitLab is the forge built so far; other forges, such as GitHub, are providers still to be added. parley takes
+gitlab.com, and any host with `gitlab` in its name, for GitLab. For another host, name its forge in `forge.hosts`:
+
+```lua
+opts = {
+    forge = {
+        hosts = { ["code.example.com"] = "gitlab" },
+    },
+}
+```
+
+The token needs only to read the API (GitLab's `read_api` scope). `forge.token` can be:
+
+- `nil`: `$GITLAB_TOKEN`, for the host of `$GITLAB_URL`, or for gitlab.com when `$GITLAB_URL` is not set;
+- a string: the token;
+- a function, given the host, that returns the token;
+- a command, a list of strings with `{host}` for the host, that prints the token. It runs once a session per host.
+  With [glab](https://gitlab.com/gitlab-org/cli) logged in, this reads its token from the keyring:
+  `{ "glab", "config", "get", "token", "--host", "{host}" }`;
+- a table of hosts to any of these.
+
+The token reaches `curl` on its standard input only: it is never on a command line, in a file, in a message or in
+`:checkhealth`. When the forge refuses it, parley says to check `forge.token`, and asks for it again on the next fetch.
+
+A suggested key, in the `keys` spec above: `{ "<leader>if", "<Cmd>Parley fetch<CR>", desc = "Fetch merge request
+(Parley)" }`.
+
+Nothing is posted to the forge yet. A fetched discussion cannot be resolved or deleted from parley; a review draft of
+your own, which is not on the forge, can.
+
+The forge code started from [atlas.nvim](https://github.com/emrearmagan/atlas.nvim), by Emre Armagan, under the MIT
+licence; its notice is kept in `lua/parley/forge/ATLAS-LICENSE`.
+
 ## Highlights
 
 Every group is defined with `default = true`, so a colourscheme or your config can set it first. The colours are
@@ -335,8 +394,11 @@ as it is.
 branch and thread folder (or why it has none) and whether the folder can be written (tried by making and removing a
 temporary probe file), thread files that could not be
 read, the thread folders watched for changes made outside Neovim, checkouts and thread folders that could not be
-watched, default keys that a buffer-local map of yours keeps parley from mapping in the current buffer, and how
-threads reach Claude (claudecode.nvim's terminal, running or started by a send, or your `agent.send`).
+watched, default keys that a buffer-local map of yours keeps parley from mapping in the current buffer, the forge
+(whether `curl` is on `PATH`, the current buffer's host and project, the forge that serves the host or why none does,
+where its token would come from, and the merge request last fetched for the branch, with when), and how threads reach
+Claude (claudecode.nvim's terminal, running or started by a send, or your `agent.send`). It never shows a token, and
+never runs a `forge.token` command or function to find one.
 
 ## Tests
 
@@ -369,5 +431,6 @@ adds four sample threads; delete them like any other.
 
 ## Not yet
 
-- GitLab: fetching discussions and posting drafts
+- Posting drafts and replies to the forge, and resolving discussions there
+- Forges other than GitLab
 - A list of every thread in the repo
