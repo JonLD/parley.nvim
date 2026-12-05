@@ -462,7 +462,9 @@ every colourscheme change.
                           other reviewers' names (the first four of String,
                           Statement, Number, Special, Identifier,
                           DiagnosticHint, Constant, Type with a colour not
-                          already in use)
+                          already in use by a name or by what markdown
+                          colours inside a comment: inline code, bold,
+                          italic, strikethrough, links and quotes)
     ParleyBar{Who}{Shade}
                           the bar beside a comment; {Who} is Ai, Review,
                           Claude, You, Draft or Other1 to Other4, {Shade} is

@@ -14,9 +14,21 @@ local AUTHOR_SOURCES = {
     draft = "DiagnosticWarn",
 }
 
--- Other people share the first few of these that the colourscheme gives a colour not already in use.
+-- Other people share the first few of these that the colourscheme gives a colour not already in use, by a name or
+-- by text inside a comment.
 local OTHER_SOURCES = { "String", "Statement", "Number", "Special", "Identifier", "DiagnosticHint", "Constant", "Type" }
 local OTHERS = 4
+
+-- What markdown colours inside a comment's text: a name in one of these colours reads as part of the text.
+local TEXT_CAPTURES = {
+    "@markup.raw.markdown_inline",
+    "@markup.strong.markdown_inline",
+    "@markup.italic.markdown_inline",
+    "@markup.strikethrough.markdown_inline",
+    "@markup.link.label.markdown_inline",
+    "@markup.link.url.markdown_inline",
+    "@markup.quote.markdown",
+}
 
 local SHADES = { "a", "b" }
 
@@ -119,6 +131,14 @@ local function define()
     for key, source in pairs(AUTHOR_SOURCES) do
         colours[key] = fg_of(source) or normal.fg
         taken[colours[key] or 0] = true
+    end
+    -- Plain text has Normal's colour, which stays free for a name: it is bold, and a colourscheme with few colours
+    -- would leave none.
+    for _, capture in ipairs(TEXT_CAPTURES) do
+        local fg = fg_of(capture)
+        if fg and fg ~= normal.fg then
+            taken[fg] = true
+        end
     end
     local others = {}
     for _, source in ipairs(OTHER_SOURCES) do

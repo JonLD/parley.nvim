@@ -356,7 +356,7 @@ worked out from the groups in the second column, again after every colourscheme 
 | `ParleyLabelClaude` | `DiagnosticInfo` | Claude's name |
 | `ParleyLabelYou` | `DiagnosticOk` | Your name |
 | `ParleyLabelDraft` | `DiagnosticWarn` | The unsent reply's label |
-| `ParleyLabelOther1` to `ParleyLabelOther4` | the first four of `String`, `Statement`, `Number`, `Special`, `Identifier`, `DiagnosticHint`, `Constant`, `Type` with a colour not in use | Other reviewers' names |
+| `ParleyLabelOther1` to `ParleyLabelOther4` | the first four of `String`, `Statement`, `Number`, `Special`, `Identifier`, `DiagnosticHint`, `Constant`, `Type` with a colour not in use by a name or by what markdown colours inside a comment (inline code, bold, italic, strikethrough, links, quotes) | Other reviewers' names |
 | `ParleyBar<Who><Shade>` | as `ParleyAi`, `ParleyReview` or `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Review`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
 
 ## Thread files

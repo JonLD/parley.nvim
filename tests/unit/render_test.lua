@@ -89,4 +89,50 @@ return {
             H.ok(vim.endswith(cut, "…"))
         end,
     },
+    {
+        "another person's name never has a colour markdown gives text inside a comment",
+        function()
+            local api = vim.api
+            local function other_colours()
+                api.nvim_exec_autocmds("ColorScheme", {})
+                local fgs = {}
+                for i = 1, 4 do
+                    fgs[i] = api.nvim_get_hl(0, { name = "ParleyLabelOther" .. i, link = false }).fg
+                end
+                return fgs
+            end
+            local sources = { "String", "Statement", "Number", "Special", "Identifier", "DiagnosticHint", "Constant" }
+            for i, source in ipairs(sources) do
+                api.nvim_set_hl(0, source, { fg = i })
+            end
+            api.nvim_set_hl(0, "Type", { fg = 8 })
+
+            -- A colourscheme that names only the general group colours inline code through it.
+            api.nvim_set_hl(0, "@markup.raw", { fg = 1 })
+            api.nvim_set_hl(0, "@markup.strong", { fg = 2, bold = true })
+            api.nvim_set_hl(0, "@markup.italic", { italic = true })
+            api.nvim_set_hl(0, "@markup.link.label", { fg = 3 })
+            api.nvim_set_hl(0, "@markup.link.url", { fg = 4 })
+            api.nvim_set_hl(0, "@markup.quote", { fg = 5 })
+            api.nvim_set_hl(0, "@markup.strikethrough", { fg = 6 })
+            H.eq(other_colours(), { 7, 8, 7, 8 })
+
+            -- The group of inline code itself decides once it has a colour.
+            api.nvim_set_hl(0, "@markup.raw.markdown_inline", { fg = 7 })
+            H.eq(other_colours(), { 1, 8, 1, 8 })
+        end,
+    },
+    {
+        "another person's name may share the colour of plain text, which markdown also gives much of a comment",
+        function()
+            local api = vim.api
+            local normal = api.nvim_get_hl(0, { name = "Normal", link = false })
+            api.nvim_set_hl(0, "Normal", { fg = 0x333333, bg = 0x000000 })
+            api.nvim_set_hl(0, "String", { fg = 0x333333 })
+            api.nvim_set_hl(0, "@markup.italic.markdown_inline", { fg = 0x333333, italic = true })
+            api.nvim_exec_autocmds("ColorScheme", {})
+            H.eq(api.nvim_get_hl(0, { name = "ParleyLabelOther1", link = false }).fg, 0x333333)
+            api.nvim_set_hl(0, "Normal", normal)
+        end,
+    },
 }
