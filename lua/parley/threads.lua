@@ -163,7 +163,7 @@ local function take_in(thread, result, disk)
         thread.rt.with_agent = nil
         thread.rt.unread = true
     end
-    if result.reply_changed and thread.kind == "gl" then
+    if result.reply_changed and thread.kind == "review" then
         thread.rt.changed = true
     end
     if result.kept_mine then
@@ -448,7 +448,7 @@ function M.by_line(buf)
 end
 
 --- Starts a thread and writes its file. When the file cannot be written, that is reported and there is no thread.
----@param kind "ai"|"gl"
+---@param kind "ai"|"review"
 ---@return parley.Thread|nil
 function M.create(buf, kind, first, last)
     buf = bufnr(buf)

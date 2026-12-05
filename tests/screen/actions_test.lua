@@ -282,15 +282,26 @@ return {
                     table.insert(_G.heard, { msg, level })
                 end
                 local ok1 = pcall(vim.cmd, "Parley nonsense")
-                local ok2 = pcall(vim.cmd, "Parley new xx")
+                local ok2 = pcall(vim.cmd, "Parley new gl")
                 return { ok1, ok2, _G.heard }
             ]])
             H.eq({ got[1], got[2], #got[3] }, { true, true, 2 })
             H.has(got[3][1][1], "parley: unknown subcommand")
             H.has(got[3][1][1], "bars, delete, new, next, prev, reload, reply, resolve")
             H.eq(got[3][1][2], vim.log.levels.ERROR)
-            H.has(got[3][2][1], "ai, gl")
+            H.has(got[3][2][1], 'unknown kind "gl", use one of: ai, review')
             H.eq(got[3][2][2], vim.log.levels.ERROR)
+        end,
+    },
+    {
+        ":Parley new review starts a review draft, and the kinds complete after :Parley new",
+        function()
+            local child, p = open()
+            child:keys("jj:Parley new review<CR>x<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.kind, t.first, t.last, t.reply }, { "review", 3, 3, { "x" } })
+            H.eq(child:lua([[return vim.fn.getcompletion("Parley new ", "cmdline")]]), { "ai", "review" })
         end,
     },
     {

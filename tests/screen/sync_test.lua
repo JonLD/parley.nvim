@@ -168,7 +168,7 @@ return {
         "what a save takes in while the cursor is in the code is marked unread and changed by Claude",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
-            local t = H.seed(p, { path = "a.lua", first = 5, kind = "gl", comments = ASK, reply = { "draft" } })
+            local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
             local child = start(p)
             change_file(t, function(thread)
                 table.insert(thread.comments, { author = "Claude", time = "2026-01-02T00:00:00Z", lines = { "yes" } })
@@ -324,7 +324,7 @@ return {
         "a Claude edit of a GitLab draft shows as an undoable edit, marked changed by Claude",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
-            local t = H.seed(p, { path = "a.lua", first = 5, kind = "gl", comments = ASK, reply = { "draft" } })
+            local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
             local child = start(p)
             H.ok(child:row("You (draft)  draft"), "the draft is not shown")
             change_file(t, function(thread)

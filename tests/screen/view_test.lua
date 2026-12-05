@@ -147,7 +147,7 @@ return {
         function()
             local child = open({
                 { first = 7, comments = TWO },
-                { first = 7, kind = "gl", comments = {}, reply = { "Could this return early?" } },
+                { first = 7, kind = "review", comments = {}, reply = { "Could this return early?" } },
             })
             local s = child:screen()
             H.has(s[8], "╭─ AI you and Claude ─")

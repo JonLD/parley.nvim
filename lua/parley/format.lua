@@ -12,7 +12,7 @@ local M = {}
 ---@field forge_id? integer|string the forge's id for the comment
 
 ---@class parley.ForgeRef what a thread remembers of the discussion it is on a forge
----@field name string the forge's name, "gitlab"
+---@field name string the forge's name, its provider's key in the registry
 ---@field host string
 ---@field project string "group/sub/repo"
 ---@field number integer the merge request's
@@ -21,7 +21,7 @@ local M = {}
 
 ---@class parley.Thread
 ---@field id string "20261202T164700Z-3fa2"; the file is <id>.md
----@field kind "ai"|"gl"
+---@field kind "ai"|"review"
 ---@field path string relative to the repo root, forward slashes
 ---@field side "new"|"old"
 ---@field first integer 1-based, inclusive, in the text named by `base`
@@ -43,7 +43,7 @@ local M = {}
 ---@field disk? string the thread file's text as last read or written
 ---@field with_agent? boolean sent to Claude and not answered yet
 ---@field unread? boolean Claude wrote in it since the cursor was last in it
----@field changed? boolean a GitLab draft whose unsent text Claude changed since the cursor was last in it
+---@field changed? boolean a review draft whose unsent text Claude changed since the cursor was last in it
 
 local THREAD_ORDER =
     { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity", "forge" }
@@ -51,7 +51,7 @@ local COMMENT_ORDER = { "author", "time", "ready_to_resolve", "forge_id" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
-local KINDS = { ai = true, gl = true }
+local KINDS = { ai = true, review = true }
 local SIDES = { new = true, old = true }
 
 local function is_string(v)
@@ -102,7 +102,7 @@ end
 -- What each field of a marker must hold, in the order they are checked.
 local THREAD_RULES = {
     { "id", "a string", is_string },
-    { "kind", '"ai" or "gl"', is_kind },
+    { "kind", '"ai" or "review"', is_kind },
     { "path", "a string", is_string },
     { "side", '"new" or "old"', is_side },
     { "first", "a line number from 1", is_line },
@@ -276,6 +276,10 @@ function M.parse(text)
     local thread, err = decode_object(json, THREAD_ORDER)
     if not thread then
         return nil, "thread marker: " .. err
+    end
+    -- Older thread files call the review kind gl.
+    if thread.kind == "gl" then
+        thread.kind = "review"
     end
     local bad = check(thread, THREAD_RULES)
     if bad then

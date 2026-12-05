@@ -4,7 +4,7 @@ local api = vim.api
 
 local KINDS = {
     ai = { label = "AI", accent = "DiagnosticInfo" },
-    gl = { label = "GL", accent = "DiagnosticWarn" },
+    review = { label = "GL", accent = "DiagnosticWarn" },
 }
 
 -- Who wrote a comment decides the colour of its name. The unsent reply has a colour of its own.
@@ -38,7 +38,7 @@ local function part(s)
     return s:sub(1, 1):upper() .. s:sub(2)
 end
 
----@param kind "ai"|"gl"
+---@param kind "ai"|"review"
 ---@return { label: string, hl: string, line_hl: string, sign_hl: string }
 function M.kind(kind)
     local hl = "Parley" .. part(kind)
@@ -50,7 +50,7 @@ function M.label(key)
     return "ParleyLabel" .. part(key)
 end
 
---- The group of the bar beside a comment: `key` an author key, "draft", "ai" or "gl", `shade` "a" or "b".
+--- The group of the bar beside a comment: `key` an author key, "draft", "ai" or "review", `shade` "a" or "b".
 function M.bar(key, shade)
     return "ParleyBar" .. part(key) .. part(shade)
 end

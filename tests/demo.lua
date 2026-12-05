@@ -33,7 +33,7 @@ local function samples(line, count)
             reply = { "Thanks. Does the same hold for the caller further down?" },
         },
         {
-            kind = "gl",
+            kind = "review",
             first = line,
             last = line,
             comments = {},
@@ -58,7 +58,7 @@ local function samples(line, count)
     local further = math.min(line + 12, count)
     if further > resolved then
         table.insert(list, {
-            kind = "gl",
+            kind = "review",
             first = math.max(further - 3, resolved + 1),
             last = further,
             comments = {

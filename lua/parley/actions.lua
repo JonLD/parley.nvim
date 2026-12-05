@@ -11,7 +11,7 @@ local M = {}
 local api = vim.api
 local fn = vim.fn
 
-local KINDS = { ai = true, gl = true }
+local KINDS = { ai = true, review = true }
 
 -- The code window the cursor is in or over, its buffer, and the thread the cursor is in, if it is in one.
 ---@return integer win, integer buf, parley.Thread|nil inside
@@ -95,13 +95,13 @@ end
 --- lines `first`..`last`; without them, the selection in visual mode, or the cursor line. From inside a thread, it
 --- is about that thread's lines, and an empty thread of `kind` on exactly those lines, the one the cursor is in
 --- first, is used instead of a new one. Lines given in reverse are swapped; lines outside the buffer are reported.
----@param kind? "ai"|"gl"
+---@param kind? "ai"|"review"
 ---@param first? integer
 ---@param last? integer
 function M.new_thread(kind, first, last)
     kind = kind or "ai"
     if not KINDS[kind] then
-        Util.error(("unknown kind %q, use one of: ai, gl"):format(kind))
+        Util.error(("unknown kind %q, use one of: ai, review"):format(kind))
         return
     end
     local win, buf, inside = where()

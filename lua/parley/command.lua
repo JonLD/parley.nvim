@@ -83,7 +83,7 @@ function M.complete(lead, line)
     if #args == 1 then
         candidates = names()
     elseif #args == 2 and args[1] == "new" then
-        candidates = { "ai", "gl" }
+        candidates = { "ai", "review" }
     elseif #args == 2 and args[1] == "send" then
         candidates = { "all" }
     else

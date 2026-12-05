@@ -8,7 +8,7 @@ local M = {}
 --- The tool interface this code provides, { major, minor }, which the skill's parley.lua checks before running a
 --- command. A new command or flag raises the minor; removing or changing one raises the major and resets the minor.
 --- Change `NEEDS` in claude/skills/parley/parley.lua to match.
-M.INTERFACE = { 1, 2 }
+M.INTERFACE = { 2, 0 }
 
 --- Where the tool reads and writes.
 ---@class parley.CliIO
@@ -381,7 +381,7 @@ function M.commands.reply(run, args)
     end
     return change_thread(run, "reply", ids, function(thread, lines)
         if thread.kind ~= "ai" then
-            return ("%s is a GitLab thread; use draft to change its unsent text"):format(thread.id)
+            return ("%s is a review thread; use draft to change its unsent text"):format(thread.id)
         end
         local comment = Format.comment("Claude", lines)
         comment.ready_to_resolve = ready or nil
@@ -389,10 +389,10 @@ function M.commands.reply(run, args)
     end)
 end
 
---- Replaces the unsent text of a GitLab thread with the text on standard input.
+--- Replaces the unsent text of a review thread with the text on standard input.
 function M.commands.draft(run, args)
     return change_thread(run, "draft", args, function(thread, lines)
-        if thread.kind ~= "gl" then
+        if thread.kind ~= "review" then
             return ("%s is an AI thread; use reply"):format(thread.id)
         end
         thread.reply = lines

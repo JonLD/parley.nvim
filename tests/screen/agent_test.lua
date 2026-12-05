@@ -207,7 +207,7 @@ return {
             local replied = H.seed(p, { path = "a.lua", first = 3, comments = WHY, reply = { "one" } })
             local asked = H.seed(p, { path = "a.lua", first = 6, comments = { { "You", "two" } } })
             H.seed(p, { path = "a.lua", first = 9, comments = { { "You", "q" }, { "Claude", "a" } } })
-            H.seed(p, { path = "a.lua", first = 12, kind = "gl", comments = { { "You", "q" } }, reply = { "draft" } })
+            H.seed(p, { path = "a.lua", first = 12, kind = "review", comments = { { "You", "q" } }, reply = { "x" } })
             local away = H.seed(p, { path = "a.lua", first = 15, comments = WHY, reply = { "five" } })
             local child = start(p)
             -- Already with Claude: not waiting, so not sent again.

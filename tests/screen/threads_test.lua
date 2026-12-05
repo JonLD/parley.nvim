@@ -275,10 +275,10 @@ return {
         end,
     },
     {
-        "a gl thread whose line was rewritten shows outdated without saving it; an AI thread shows nothing",
+        "a review thread whose line was rewritten shows outdated without saving it; an AI thread shows nothing",
         function()
             local p = H.project({ ["a.lua"] = LINES })
-            local gl = H.seed(p, { path = "a.lua", first = 2, kind = "gl" })
+            local review = H.seed(p, { path = "a.lua", first = 2, kind = "review" })
             local ai = H.seed(p, { path = "a.lua", first = 3 })
             local child = open(p)
             local shown = child:lua([[
@@ -287,8 +287,9 @@ return {
                 Threads.attach(0)
                 return vim.tbl_map(function(t) return { t.kind, Threads.outdated(0, t) } end, Threads.for_buf(0))
             ]])
-            H.eq(shown, { { "gl", "outdated" }, { "ai", false } })
-            H.eq({ Store.read(gl.rt.dir, gl.id).outdated, Store.read(ai.rt.dir, ai.id).outdated }, { false, false })
+            H.eq(shown, { { "review", "outdated" }, { "ai", false } })
+            local saved = { Store.read(review.rt.dir, review.id).outdated, Store.read(ai.rt.dir, ai.id).outdated }
+            H.eq(saved, { false, false })
         end,
     },
     {

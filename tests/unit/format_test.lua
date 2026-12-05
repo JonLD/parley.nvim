@@ -59,7 +59,7 @@ return {
             H.eq(Format.ready_to_resolve(t), false)
             t.resolved = false
             H.eq(Format.ready_to_resolve(t), true, "unresolving shows the mark again")
-            t.kind = "gl"
+            t.kind = "review"
             H.eq(Format.ready_to_resolve(t), false, "only AI threads are ready to resolve")
             H.eq(Format.ready_to_resolve(thread({ comments = {} })), false)
         end,
@@ -189,6 +189,25 @@ return {
                 { Format.parse(text) },
                 { nil, "thread marker: base must be an object with a string snapshot, or a string commit and path" }
             )
+        end,
+    },
+    {
+        'a thread file of kind "gl" reads as a review thread and is written back as "review"',
+        function()
+            local text = Format.serialise(thread({ kind = "review" })):gsub('"kind":"review"', '"kind":"gl"', 1)
+            H.has(text, '"kind":"gl"')
+            local t = assert(Format.parse(text))
+            H.eq(t.kind, "review")
+            local out = Format.serialise(t)
+            H.has(out, '"kind":"review"')
+            H.ok(not out:find('"gl"', 1, true), out)
+        end,
+    },
+    {
+        "a kind other than ai or review is refused, saying which kinds there are",
+        function()
+            local text = Format.serialise(thread()):gsub('"kind":"ai"', '"kind":"mr"', 1)
+            H.eq({ Format.parse(text) }, { nil, 'thread marker: kind must be "ai" or "review"' })
         end,
     },
     {

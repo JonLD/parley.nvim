@@ -25,10 +25,10 @@ discuss, so you can read, reply to and resolve review comments without leaving
 the buffer. Threads are kept in plain files outside the repo, per repo and
 branch, and follow their lines as the code changes.
 
-A thread is an AI conversation ("ai") or a GitLab review comment ("gl"). It is
-drawn under the last line it discusses, in a float that scrolls with the code;
-the file's own text is never changed. Its unsent reply is typed straight into
-the thread and saved as you type.
+A thread is an AI conversation ("ai") or a GitLab review comment ("review").
+It is drawn under the last line it discusses, in a float that scrolls with the
+code; the file's own text is never changed. Its unsent reply is typed straight
+into the thread and saved as you type.
 
 ==============================================================================
 2. Requirements                                          *parley-requirements*
@@ -128,7 +128,7 @@ merged over its default. The defaults:
                                                                      *:Parley*
 :Parley                 Choose a subcommand from a list.
 
-:[range]Parley new [ai|gl]                                       *:Parley-new*
+:[range]Parley new [ai|review]                                   *:Parley-new*
                         Start a thread ("ai" by default) on the cursor line,
                         or on [range], and type its first message.
 
@@ -175,8 +175,8 @@ require("parley").setup({opts})                               *parley.setup()*
     Set parley up, or change its settings.
 
 require("parley").new_thread({kind}, {first}, {last})    *parley.new_thread()*
-    All optional. {kind} is "ai" or "gl"; {first} and {last} are the lines,
-    the selection in visual mode, or the cursor line.
+    All optional. {kind} is "ai" or "review"; {first} and {last} are the
+    lines, the selection in visual mode, or the cursor line.
 
 require("parley").reply()                                     *parley.reply()*
 require("parley").resolve()                                 *parley.resolve()*
@@ -344,11 +344,12 @@ every colourscheme change.
                           (Comment)
     ParleyShadeA          background of odd comments (Normal)
     ParleyShadeB          background of even comments, a touch lighter
-    ParleyAi, ParleyGl    the AI or GL label of a thread's outline
+    ParleyAi, ParleyReview
+                          the AI or GL label of a thread's outline
                           (DiagnosticInfo, DiagnosticWarn)
-    ParleyAiLine, ParleyGlLine
+    ParleyAiLine, ParleyReviewLine
                           the rest of the outline
-    ParleyAiSign, ParleyGlSign
+    ParleyAiSign, ParleyReviewSign
                           the gutter mark on a thread's lines
     ParleyLabelClaude     Claude's name (DiagnosticInfo)
     ParleyLabelYou        your name (DiagnosticOk)
@@ -359,9 +360,9 @@ every colourscheme change.
                           DiagnosticHint, Constant, Type with a colour not
                           already in use)
     ParleyBar{Who}{Shade}
-                          the bar beside a comment; {Who} is Ai, Gl, Claude,
-                          You, Draft or Other1 to Other4, {Shade} is A or B;
-                          in the colour of ParleyAi, ParleyGl or
+                          the bar beside a comment; {Who} is Ai, Review,
+                          Claude, You, Draft or Other1 to Other4, {Shade} is
+                          A or B; in the colour of ParleyAi, ParleyReview or
                           ParleyLabel{Who}, on ParleyShade{Shade}
 
 ==============================================================================

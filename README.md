@@ -7,7 +7,7 @@ branch, and follow their lines as the code changes.
 ## Features
 
 - Threads drawn under the last line they discuss, in floats that scroll with the code and leave the file's text alone.
-- Two kinds of thread: AI conversations (`ai`) and GitLab review comments (`gl`), each in its own colour.
+- Two kinds of thread: AI conversations (`ai`) and GitLab review comments (`review`), each in its own colour.
 - Type a reply straight into the thread; it is saved as you type and kept as an unsent draft.
 - `j` and `k` step into and out of threads as if they were lines; `za`, `zo` and `zc` fold them.
 - Threads follow their lines through edits, file rewrites and branch switches, and say "lines removed" when their
@@ -125,7 +125,7 @@ parley.nvim comes with the following defaults:
 
 | Command | What it does |
 | --- | --- |
-| `:Parley new [ai\|gl]` | Start a thread (`ai` by default) on the cursor line, or on a range (`:'<,'>Parley new`), and type its first message |
+| `:Parley new [ai\|review]` | Start a thread (`ai` by default) on the cursor line, or on a range (`:'<,'>Parley new`), and type its first message |
 | `:Parley reply` | Open the thread under the cursor and type in its reply |
 | `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one |
 | `:Parley delete` | Delete the thread under the cursor, asking first when it has any text |
@@ -142,7 +142,7 @@ parley.nvim comes with the following defaults:
 ```lua
 local parley = require("parley")
 parley.setup(opts) -- set parley up, or change its settings
--- All optional: "ai" or "gl", and the lines; without them, the selection in visual mode or the cursor line.
+-- All optional: "ai" or "review", and the lines; without them, the selection in visual mode or the cursor line.
 parley.new_thread(kind, first, last)
 parley.reply()
 parley.resolve()
@@ -268,14 +268,14 @@ worked out from the groups in the second column, again after every colourscheme 
 | `ParleyShadeA` | `Normal` | Background of odd comments |
 | `ParleyShadeB` | `Normal`, or `CursorLine` | Background of even comments, a touch lighter |
 | `ParleyAi` | `DiagnosticInfo` | The `AI` label in a thread's outline |
-| `ParleyGl` | `DiagnosticWarn` | The `GL` label in a thread's outline |
-| `ParleyAiLine` / `ParleyGlLine` | as above | The rest of the outline |
-| `ParleyAiSign` / `ParleyGlSign` | as above | The gutter mark on a thread's lines |
+| `ParleyReview` | `DiagnosticWarn` | The `GL` label in a thread's outline |
+| `ParleyAiLine` / `ParleyReviewLine` | as above | The rest of the outline |
+| `ParleyAiSign` / `ParleyReviewSign` | as above | The gutter mark on a thread's lines |
 | `ParleyLabelClaude` | `DiagnosticInfo` | Claude's name |
 | `ParleyLabelYou` | `DiagnosticOk` | Your name |
 | `ParleyLabelDraft` | `DiagnosticWarn` | The unsent reply's label |
 | `ParleyLabelOther1` to `ParleyLabelOther4` | the first four of `String`, `Statement`, `Number`, `Special`, `Identifier`, `DiagnosticHint`, `Constant`, `Type` with a colour not in use | Other reviewers' names |
-| `ParleyBar<Who><Shade>` | as `ParleyAi`, `ParleyGl` or `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Gl`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
+| `ParleyBar<Who><Shade>` | as `ParleyAi`, `ParleyReview` or `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Review`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
 
 ## Thread files
 

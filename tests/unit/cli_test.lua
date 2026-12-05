@@ -125,7 +125,7 @@ return {
             local p = H.project({ ["a.lua"] = LINES })
             local mine = H.seed(p, { path = "a.lua", first = 1, comments = { { "Claude", "q" }, { "You", "a" } } })
             H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "q" }, { "Claude", "a" } } })
-            H.seed(p, { path = "a.lua", first = 3, kind = "gl", comments = { { "You", "q" } } })
+            H.seed(p, { path = "a.lua", first = 3, kind = "review", comments = { { "You", "q" } } })
 
             local lines = heads(ok_run(p, "list", "--waiting"))
             H.eq(#lines, 1, vim.inspect(lines))
@@ -190,17 +190,17 @@ return {
         end,
     },
     {
-        "a gl thread whose lines were rewritten is flagged outdated; an AI thread is not",
+        "a review thread whose lines were rewritten is flagged outdated; an AI thread is not",
         function()
             local p = H.project({ ["a.lua"] = LINES })
-            local gl = H.seed(p, { path = "a.lua", first = 2, kind = "gl" })
+            local review = H.seed(p, { path = "a.lua", first = 2, kind = "review" })
             local ai = H.seed(p, { path = "a.lua", first = 2 })
-            local moved = H.seed(p, { path = "a.lua", first = 4, kind = "gl" })
+            local moved = H.seed(p, { path = "a.lua", first = 4, kind = "review" })
             H.write(p.root .. "/a.lua", { "new", "l1", "L2", "l3", "l4", "l5", "l6" })
             H.eq(heads(ok_run(p, "list")), {
-                gl.id .. " gl a.lua:3  outdated",
+                review.id .. " review a.lua:3  outdated",
                 ai.id .. " ai a.lua:3  -",
-                moved.id .. " gl a.lua:5  -",
+                moved.id .. " review a.lua:5  -",
             })
         end,
     },
@@ -390,11 +390,11 @@ return {
         end,
     },
     {
-        "reply refuses a GitLab thread",
+        "reply refuses a review thread",
         function()
             local p = H.project({ ["a.lua"] = LINES })
-            local t = H.seed(p, { path = "a.lua", first = 2, kind = "gl", comments = { { "You", "q" } } })
-            refused(p, t, t.id .. " is a GitLab thread; use draft to change its unsent text", "reply", t.id, {
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = { { "You", "q" } } })
+            refused(p, t, t.id .. " is a review thread; use draft to change its unsent text", "reply", t.id, {
                 stdin = "hi",
             })
         end,
@@ -417,15 +417,15 @@ return {
         end,
     },
     {
-        "reply takes no other flag, and --ready-to-resolve on a GitLab thread is refused",
+        "reply takes no other flag, and --ready-to-resolve on a review thread is refused",
         function()
             local p = H.project({ ["a.lua"] = LINES })
             local t = H.seed(p, { path = "a.lua", first = 2, comments = { { "You", "q" } } })
             refused(p, t, "reply does not take --ready", "reply", t.id, "--ready", { stdin = "hi" })
             refused(p, t, "reply takes one thread id", "reply", t.id, t.id, { stdin = "hi" })
-            local gl = H.seed(p, { path = "a.lua", first = 3, kind = "gl", comments = { { "You", "q" } } })
-            local msg = gl.id .. " is a GitLab thread; use draft to change its unsent text"
-            refused(p, gl, msg, "reply", gl.id, "--ready-to-resolve", { stdin = "hi" })
+            local review = H.seed(p, { path = "a.lua", first = 3, kind = "review", comments = { { "You", "q" } } })
+            local msg = review.id .. " is a review thread; use draft to change its unsent text"
+            refused(p, review, msg, "reply", review.id, "--ready-to-resolve", { stdin = "hi" })
         end,
     },
     {
@@ -527,7 +527,7 @@ return {
         function()
             local p = H.project({ ["a.lua"] = LINES })
             local ask = { { "You", "q" } }
-            local t = H.seed(p, { path = "a.lua", first = 2, kind = "gl", comments = ask, reply = { "old" } })
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = ask, reply = { "old" } })
             H.eq(ok_run(p, "draft", t.id, { stdin = "new one\r\nsecond\n" }), "")
             local saved = on_disk(p, t.id)
             H.eq(saved.reply, { "new one", "second" })

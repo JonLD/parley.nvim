@@ -35,9 +35,9 @@ return {
             child:settle()
             local expected = {
                 { "ai", 10, 10, 3, true, false },
-                { "gl", 10, 10, 0, true, false },
+                { "review", 10, 10, 0, true, false },
                 { "ai", 15, 15, 2, false, true },
-                { "gl", 19, 22, 3, false, false },
+                { "review", 19, 22, 3, false, false },
             }
             H.eq(summary(child), expected)
             local function drawn()

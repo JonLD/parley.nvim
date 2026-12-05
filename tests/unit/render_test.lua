@@ -31,8 +31,8 @@ return {
                 "you and Claude · lines 5-7 · resolved · lines removed"
             )
             H.eq(Render.title(thread({ title = "Empty list", severity = "issue" }), 1, 1), "[issue] Empty list")
-            H.eq(Render.title(thread({ kind = "gl" }), 1, 1), "MR discussion")
-            H.eq(Render.title(thread({ kind = "gl", comments = {} }), 1, 1), "MR draft, not posted")
+            H.eq(Render.title(thread({ kind = "review" }), 1, 1), "MR discussion")
+            H.eq(Render.title(thread({ kind = "review", comments = {} }), 1, 1), "MR draft, not posted")
         end,
     },
     {

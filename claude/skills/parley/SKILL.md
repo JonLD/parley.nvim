@@ -38,17 +38,17 @@ stop, and pass that line on to the user.
 - `list` prints the unresolved threads, `list --waiting` the AI threads whose last comment is the user's,
   `list --all` every thread. Each thread is two lines,
   `<id> <kind> <path>:<lines>  <flags>  <title or first words>` and then `  file: <thread file>`. `kind` is `ai`
-  (a thread between the user and you) or `gl` (a GitLab thread).
+  (a thread between the user and you) or `review` (a review comment on a GitLab merge request).
 - `show <id> [<id> ...]` prints each thread: where it is now, its code lines, its comments, and any unsent draft,
   with a line of dashes between threads. Give it every id you were sent in one call.
 - `reply <id> [--ready-to-resolve]` adds your comment to an AI thread. `--ready-to-resolve` marks the thread ready
   to resolve with that comment.
-- `draft <id>` replaces the whole unsent text of a GitLab thread.
+- `draft <id>` replaces the whole unsent text of a review thread.
 - `new <path> <first> [<last>] [--title <t>] [--severity <s>]` starts an AI thread on those lines of a file, with
   your comment as its first, and prints its id.
 
 The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `ready to resolve`, `resolved`,
-`lines removed`, `position unsure`, `outdated` (a `gl` thread's lines were rewritten since it was written),
+`lines removed`, `position unsure`, `outdated` (a `review` thread's lines were rewritten since it was written),
 `commit not in this repo` (the commit its lines refer to is not in the local repo, so its code lines are not
 available) and `file missing`. The thread files are Markdown at the paths the tool prints; read them directly when
 that is quicker. Write to them only through the tool.
@@ -66,8 +66,8 @@ You are given thread ids, or asked to answer what is waiting (`list --waiting`).
    `reply <id> --ready-to-resolve`. Give your final reasoning in that reply: the user reads it to decide whether
    to resolve. Leave the flag off whenever you ask something or expect an answer.
 
-"My draft" in an AI thread means the GitLab thread on the same lines, whose unsent text is the user's draft
-comment. Find it with `list` (kind `gl`, same path and lines), change it with `draft` when asked, and say in your
+"My draft" in an AI thread means the review thread on the same lines, whose unsent text is the user's draft
+comment. Find it with `list` (kind `review`, same path and lines), change it with `draft` when asked, and say in your
 `reply` what you changed.
 
 You are done when each id you were given has your reply. Marking a thread ready to resolve does not resolve it.
