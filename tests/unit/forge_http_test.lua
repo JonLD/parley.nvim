@@ -115,6 +115,16 @@ return {
         end,
     },
     {
+        "an empty body table is sent as the JSON object {}, not the array []",
+        function()
+            for _, body in ipairs({ {}, vim.empty_dict() }) do
+                local stdin = Http.config(post(body))
+                H.eq(config_value(stdin, "data-raw"), "{}")
+                H.has(stdin, 'header = "Content-Type: application/json"')
+            end
+        end,
+    },
+    {
         "a body string starting with @ is sent as text, never read as a file name",
         function()
             local body = { body = "@notes.txt" }

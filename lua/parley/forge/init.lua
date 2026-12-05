@@ -30,7 +30,7 @@ local M = {}
 ---@field author string "You" for the user, else the reviewer's name
 ---@field lines string[]
 ---@field time? string as the forge wrote it; `apply` reads it as UTC, keeps one it cannot read as it is, and takes
---- now for a missing one
+--- now for one that is not a string, a missing one included
 ---@field forge_id? integer|string the forge's id for the comment
 
 --- What a provider module returns. `threads` gives every inline review thread or nil: never a part of them. Every `cb`

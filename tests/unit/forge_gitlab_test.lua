@@ -319,6 +319,20 @@ return {
         end,
     },
     {
+        "request sends its method, url and body, and an empty answer reaches the callback as no data and no error",
+        function()
+            local url = "https://gitlab.example.com/api/v4/x"
+            local requests = with_routes({ ["POST " .. url] = { status = 201 } }, function()
+                local function pack(...)
+                    return { n = select("#", ...), ... }
+                end
+                H.eq(pack(call(Api.request, CONN, "POST", "/x", { a = 1 })), { n = 1 })
+            end)
+            H.eq(#requests, 1)
+            H.eq({ requests[1].method, requests[1].url, requests[1].body }, { "POST", url, { a = 1 } })
+        end,
+    },
+    {
         "a failed call gives the error and its status",
         function()
             with_routes({}, function()

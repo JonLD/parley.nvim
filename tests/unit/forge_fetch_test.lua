@@ -966,6 +966,45 @@ return {
         end,
     },
     {
+        "a fetch dropped by a write that changes the stored request runs again with the request the write stored",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First"), request(9, "Second") }, { hold = "threads" }))
+                assert(Store.write_request(p.dir, REQUEST))
+                local ended = { calls = 0 }
+                Fetch.dir(p.dir, {
+                    done = function(result, err)
+                        ended.calls, ended.result, ended.err = ended.calls + 1, result, err
+                    end,
+                })
+                wait_held(1)
+                H.eq(Fake.calls[#Fake.calls][3].number, 7)
+                local finish_write ---@type fun()
+                Flow.start(p.dir, {
+                    kind = "write",
+                    run = function(flow)
+                        assert(Store.write_request(p.dir, vim.tbl_extend("force", REQUEST, { number = 9 })))
+                        flow:await(function(cb)
+                            finish_write = cb
+                        end)
+                    end,
+                })
+                Fake.held[1]()
+                H.eq(md_files(p), {})
+                local from = #Fake.calls + 1
+                finish_write()
+                wait_held(2)
+                H.eq(call_names(from), { "request", "threads" })
+                H.eq({ Fake.calls[from][3], Fake.calls[from + 1][3].number }, { 9, 9 })
+                Fake.held[2]()
+                H.eq({ ended.calls, ended.err }, { 1, nil })
+                H.eq(ended.result and ended.result.new, 6)
+                H.eq(assert(Store.read_request(p.dir)).number, 9)
+                H.eq(messages(), { "parley: fetched #9: 6 review threads, 6 new" })
+            end)
+        end,
+    },
+    {
         "a fetch by thread folder with no checkout fetches the stored request, and refuses when there is none",
         function()
             with_fetch(nil, function(p)

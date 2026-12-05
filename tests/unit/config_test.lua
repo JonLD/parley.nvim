@@ -96,13 +96,22 @@ return {
             -- The name in any capitalisation, so environment variables such as GITLAB_TOKEN are caught too.
             local gitlab = "[Gg][Ii][Tt][Ll][Aa][Bb]"
             H.ok(("local url = vim.env.GITLAB_URL"):find(gitlab), "the pattern misses an environment variable")
-            -- GitLab's words for its requests and its short name, as whole words.
+            -- GitLab's words for its requests and its short name, as whole words. The two words are caught on one line,
+            -- with a hyphen or any run of spaces between them.
             local mr = "%f[%w]MRs?%f[^%w]"
-            local merge_request = "%f[%w][Mm]erge [Rr]equest"
+            local merge_request = "%f[%w][Mm]erge[ %-]+[Rr]equest"
             local gl = "%f[%w]GL%f[^%w]"
             for _, case in ipairs({
                 { mr, "MR", "an MR's", "two MRs" },
-                { merge_request, "a merge request", "a Merge Request", "merge requests" },
+                {
+                    merge_request,
+                    "a merge request",
+                    "a Merge Request",
+                    "merge requests",
+                    "a merge-request",
+                    "Merge-Requests",
+                    "merge   request",
+                },
                 { gl, "GL" },
             }) do
                 for i = 2, #case do

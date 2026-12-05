@@ -116,16 +116,20 @@ local function choose(flow, target, stored, opts)
     return open_request(flow, target, opts)
 end
 
---- The fetch's body: connects, chooses the request, asks for its review threads, and writes them in `dir`.
+--- The fetch's body: reads the request stored in `dir`, connects, chooses the request, asks for its review threads,
+--- and writes them in `dir`. A run dropped by a write starts again here, so it reads what the write stored.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param dir string
 ---@param target parley.ForgeTarget
----@param stored parley.RequestFile|nil
 ---@param opts parley.FetchOpts
 ---@return parley.FetchResult, parley.FlowNote[]
-local function run(flow, dir, target, stored, opts)
+local function run(flow, dir, target, opts)
     local forge = target.forge
+    local stored, none = Flow.stored(dir, target)
+    if not stored and not opts.checkout and not opts.number then
+        flow:refuse(assert(none))
+    end
     flow:connect(target)
     local me = flow:user()
     local request = choose(flow, target, stored, opts)
@@ -180,12 +184,11 @@ end
 function M.dir(dir, opts)
     opts = opts or {}
     local checkout = opts.checkout
-    local target, stored = Flow.target(dir, checkout and checkout.toplevel)
+    local target, err = Flow.target(dir, checkout and checkout.toplevel)
     if not target then
-        ---@cast stored string
-        return refused(opts, stored)
+        ---@cast err string
+        return refused(opts, err)
     end
-    ---@cast stored parley.RequestFile|nil
     local forge, host = target.forge, target.host
     if checkout and not opts.number and checkout.branch == "@detached" then
         return refused(opts, ("not on a branch: name the %s, :Parley fetch <number>"):format(forge.noun))
@@ -197,7 +200,7 @@ function M.dir(dir, opts)
         quiet = opts.quiet,
         done = opts.done,
         run = function(flow)
-            return run(flow, dir, target, stored, opts)
+            return run(flow, dir, target, opts)
         end,
     })
 end

@@ -375,7 +375,6 @@ return {
                 end)
                 H.eq({ replaced.calls, replaced.result, replaced.err }, { 1, nil, "replaced by another fetch" })
                 H.eq(first.ended, true)
-                H.eq(first:fresh(), false)
                 old.cb("late")
                 H.eq(after, false)
                 H.eq({ replaced.calls, ended.calls }, { 1, 0 })
@@ -414,22 +413,24 @@ return {
             local fetch, fetched = start(dir, "fetch", function(flow)
                 local held = holder()
                 table.insert(runs, held)
+                held.fresh = flow:fresh()
                 return flow:await(held.fn)
             end)
             H.eq(#runs, 1)
-            H.eq(fetch:fresh(), true)
+            H.eq(runs[1].fresh, true)
             local write = holder()
             local _, written = start(dir, "write", function(flow)
                 return flow:await(write.fn)
             end)
-            H.eq(fetch:fresh(), false)
+            H.eq(Flow._folder(dir).waiting, fetch)
             H.eq({ fetched.calls, fetch.ended }, { 0, nil })
             runs[1].cb("stale")
             H.eq({ fetched.calls, #runs }, { 0, 1 })
             write.cb("posted")
             H.eq({ written.calls, written.result }, { 1, "posted" })
             H.eq(#runs, 2)
-            H.eq(fetch:fresh(), true)
+            H.eq(runs[2].fresh, true)
+            H.eq(Flow._folder(dir).fetch, fetch)
             runs[2].cb("fresh")
             H.eq({ fetched.calls, fetched.result }, { 1, "fresh" })
             runs[1].cb("late")
@@ -437,30 +438,44 @@ return {
         end,
     },
     {
-        "writes to a folder run one at a time in the order started, and another folder's at once",
+        "writes to a folder run one at a time in the order started, the fetch they drop runs again after the last, "
+            .. "and another folder's write runs at once",
         function()
             local dir = new_dir()
             local order = {}
-            local one, two = holder(), holder()
-            local _, first = start(dir, "write", function(flow)
-                table.insert(order, "one runs")
-                flow:await(one.fn)
-                table.insert(order, "one ends")
+            local fetch_held = holder()
+            local _, fetched = start(dir, "fetch", function(flow)
+                table.insert(order, "fetch runs")
+                return flow:await(fetch_held.fn)
             end)
-            local _, second = start(dir, "write", function(flow)
-                table.insert(order, "two runs")
-                flow:await(two.fn)
-            end)
+            local held, written = {}, {}
+            for i = 1, 3 do
+                held[i] = holder()
+                _, written[i] = start(dir, "write", function(flow)
+                    table.insert(order, i .. " runs")
+                    flow:await(held[i].fn)
+                    table.insert(order, i .. " ends")
+                end)
+            end
             local _, elsewhere = start(new_dir(), "write", function()
                 table.insert(order, "elsewhere runs")
             end)
-            H.eq(order, { "one runs", "elsewhere runs" })
+            local function calls()
+                return { written[1].calls, written[2].calls, written[3].calls, fetched.calls }
+            end
+            H.eq(order, { "fetch runs", "1 runs", "elsewhere runs" })
             H.eq(elsewhere.calls, 1)
-            one.cb()
-            H.eq(order, { "one runs", "elsewhere runs", "one ends", "two runs" })
-            H.eq({ first.calls, second.calls }, { 1, 0 })
-            two.cb()
-            H.eq(second.calls, 1)
+            held[1].cb()
+            H.eq(order, { "fetch runs", "1 runs", "elsewhere runs", "1 ends", "2 runs" })
+            H.eq(calls(), { 1, 0, 0, 0 })
+            held[2].cb()
+            H.eq(vim.list_slice(order, 6), { "2 ends", "3 runs" })
+            H.eq(calls(), { 1, 1, 0, 0 })
+            held[3].cb()
+            H.eq(vim.list_slice(order, 8), { "3 ends", "fetch runs" })
+            H.eq(calls(), { 1, 1, 1, 0 })
+            fetch_held.cb("fetched")
+            H.eq({ fetched.calls, fetched.result }, { 1, "fetched" })
         end,
     },
     {
@@ -476,7 +491,7 @@ return {
                 local waiting, first = start(dir, "fetch", function()
                     table.insert(ran, "first")
                 end)
-                H.eq({ ran, first.calls, waiting:fresh() }, { {}, 0, false })
+                H.eq({ ran, first.calls, Flow._folder(dir).waiting == waiting }, { {}, 0, true })
                 local _, quiet = start(dir, "fetch", function()
                     table.insert(ran, "quiet")
                 end, { quiet = true })
@@ -515,7 +530,33 @@ return {
             held.cb()
             H.eq(seen, { true, false })
             H.eq({ ended.calls, ended.result, ended.err }, { 1, nil, "the list is stale" })
-            H.eq(flow:fresh(), false)
+            H.eq(flow.ended, true)
+        end,
+    },
+    {
+        "fresh answers for the run that asks: a dropped run is not fresh once the run after it has started",
+        function()
+            local dir = new_dir()
+            local held = holder()
+            local runs, seen = 0, {}
+            local _, ended = start(dir, "fetch", function(flow)
+                runs = runs + 1
+                local run = runs
+                if run == 1 then
+                    -- A write that ends at once, so this run is dropped and the next one starts and waits, all before
+                    -- `start` returns.
+                    start(dir, "write", function() end)
+                end
+                table.insert(seen, { run, flow:fresh() })
+                if run == 1 then
+                    return "stale"
+                end
+                return flow:await(held.fn)
+            end)
+            H.eq(seen, { { 2, true }, { 1, false } })
+            H.eq(ended.calls, 0)
+            held.cb("fresh")
+            H.eq({ ended.calls, ended.result }, { 1, "fresh" })
         end,
     },
     {

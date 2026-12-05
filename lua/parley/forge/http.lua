@@ -7,7 +7,7 @@ local M = {}
 ---@field method parley.HttpMethod
 ---@field url string
 ---@field headers table<string, string> the token is in one of these, as the forge wants it
----@field body? table sent as JSON
+---@field body? table sent as JSON; an empty table as the object `{}`, never the array `[]`
 
 ---@class parley.HttpResult
 ---@field status? integer
@@ -85,7 +85,9 @@ function M.config(req)
         if not typed then
             table.insert(config, "header = " .. quote("Content-Type: application/json"))
         end
-        table.insert(config, "data-raw = " .. quote(vim.json.encode(req.body)))
+        -- `vim.json.encode` gives `[]` for an empty table, which a forge wanting an object refuses.
+        local json = next(req.body) == nil and "{}" or vim.json.encode(req.body)
+        table.insert(config, "data-raw = " .. quote(json))
     end
     table.insert(config, "write-out = " .. quote(STATUS_MARK .. "%{http_code}"))
     table.insert(config, "url = " .. quote(req.url))

@@ -67,7 +67,7 @@ local function not_a_review_thread(given, request)
 end
 
 --- A comment's time as a thread holds it: the UTC time `Format.time` reads `time` as, else `time` as the forge wrote
---- it, else now when the forge gave no time.
+--- it, else now for a `time` that is not a string, a missing one included.
 ---@param time any
 ---@return string
 local function comment_time(time)

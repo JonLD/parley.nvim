@@ -295,6 +295,9 @@ A fetch runs:
   has none open, the one last fetched again, if the forge still has it;
 - on `:Parley fetch <number>`: that merge request.
 
+One fetch runs at a time for a branch's thread folder: `:Parley fetch` replaces one already running, and the fetch
+made when a branch's first file is opened gives way to one already running.
+
 Each fetch takes in what changed on the forge: new review threads and comments, edits and resolved review threads.
 An unsent reply you are typing is kept. A review thread deleted on the forge takes its thread with it, unless the
 thread holds your unsent reply; then it stays, marked `not on GitLab any more`. A review thread on a commit this repo
