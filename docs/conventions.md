@@ -95,12 +95,23 @@ the pattern a structural choice follows, or say that folke has none.
 - **Context sent to a CLI tool:** sidekick `lua/sidekick/cli/context/` (`selection.lua`, `location.lua`,
   `diagnostics.lua`, gathered by `context/init.lua`).
 - **Processes:** sidekick `lua/sidekick/cli/procs.lua` (a process's parent, children, folder and environment), and
-  `Util.exec` in `lua/sidekick/util.lua`, which runs a command with `vim.system` and reports a failure. parley's
-  `lua/parley/forge/http.lua` runs `curl` the same way, with an exit callback.
+  `Util.exec` in `lua/sidekick/util.lua`, which runs a command with `vim.system` and reports a failure. The same
+  file has `Util.curl`, which runs `curl` through `Util.exec` with its headers and body on the command line.
+  parley's `lua/parley/forge/http.lua` also runs `curl` with `vim.system`, but takes an exit callback where
+  `Util.exec` waits, gives a failure back to its caller where `Util.exec` notifies, and passes the whole request on
+  standard input.
 - **A backend registered by name:** sidekick `lua/sidekick/cli/session/init.lua`, with `session/tmux.lua` and
   `session/zellij.lua` registered by name, and trouble `lua/trouble/sources/init.lua` (sources by name, loaded when
   used). parley's forges are kept so: `M.forges` in `lua/parley/forge/init.lua` maps each forge's name to its
   provider module, required when first asked for, and `Forge.of(host)` chooses one per host.
+- **A forge:** snacks `lua/snacks/gh/api.lua` (a pull request's review threads, the current branch's pull request,
+  who the user is), `lua/snacks/gh/actions.lua` (a reply to a review comment, a comment on a diff line, a pending
+  review, and the refresh after each write; nothing resolves a review thread) and `lua/snacks/gh/types.lua`. Read
+  them for what a second forge needs; parley's departures are rulings.
+- **A sequence of asynchronous calls:** folke has no single way. snacks waits in a coroutine only inside a picker's
+  finder (`lua/snacks/picker/source/gh.lua`, on `picker/util/async.lua`); a buffer's render and every write are
+  callbacks (`gh/buf.lua`, `M._run` in `gh/actions.lua`); sidekick has no coroutine. For a background flow of
+  several calls that ends by writing files, folke has none.
 - **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
@@ -135,7 +146,10 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   (its own checkout, `$PARLEY_NVIM`, the Neovim at `$NVIM`, lazy.nvim's folder) and sets up `package.path` and the
   runtimepath before requiring it, as folke's `tests/minit.lua` does for `nvim -l`; it prints `parley: <message>`
   on stderr and exits 1 where Neovim would notify, and silences `vim.notify`, so a failure is printed once.
-- **Forges.** folke has no forge or HTTP code. parley's started from atlas.nvim (MIT; its notice is kept in
+- **Forges.** folke has forge code and HTTP code, of another kind: snacks `lua/snacks/gh/` reads and writes GitHub
+  pull requests by running GitHub's own `gh` program, which holds the sign-in, and sidekick's `Util.curl` is a
+  blocking `curl` for a tool on localhost. For a forge reached over HTTP with a token of the plugin's own, and for
+  more than one forge, folke has none. parley's forge code started from atlas.nvim (MIT; its notice is kept in
   `lua/parley/forge/ATLAS-LICENSE`, and each adapted file names its source). `parley.Forge`, declared in
   `lua/parley/forge/init.lua`, is the whole of what a provider must give: its name, title, noun and `ref` for
   messages, `serves` and `env_token` for a host, and the four calls `user`, `open_requests`, `request` and
@@ -151,13 +165,18 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   but for the comments of the `forge` defaults and the registry line. Everything else, that header aside, names a
   forge through the provider's `title`, `noun` and `ref`. The token reaches `curl` on its standard input only
   (`--config -`), never a command line, a file, a message or `:checkhealth`, which tells where a token would come
-  from with `Token.source` and runs nothing. A fetch holds no live thread, so it keeps `Store.update`'s `change` pure
+  from with `Token.source` and runs nothing. Every token source is tied to a host: `forge.token` is a function
+  given the host, a command holding `{host}`, or a table of hosts, never a bare token or a command for no host in
+  particular. An option that may hold a token is checked so that an issue tells only the value's type. A fetch
+  holds no live thread, so it keeps `Store.update`'s `change` pure
   and tells `threads` once after (`Threads.sync_dir`), as "Two writers of one file" says.
 - **The two forms of a base.** A thread's `base` is a snapshot of the text (`{ snapshot }`) or a commit and path
   (`{ commit, path }`), the form a fetched review thread has. The text a base names is read only through
   `Store.base_text` (a fetch first reads the commit texts it needs with one git process, `Store.prime`, into what
   `base_text` keeps), and `Carry.place` is the one function that finds a thread's lines from it; `Carry.outdated` is
-  the one rule for the outdated word a thread shows.
+  the one rule for the outdated word a thread shows. A commit's text is read in the checkout `Store.locate` last
+  found for the thread folder, so there is none for a folder never located. This is parley's own, as a thread knows
+  only its folder; folke passes the repo to each git function (lazy `lua/lazy/manage/git.lua`).
 - **The Claude Code plugin.** sidekick drives agents through terminals and has no hooks or skills. `claude/` is a
   Claude Code plugin (`.claude-plugin/plugin.json`, the `parley` skill, a `Stop` hook running the tool's `stop`),
   and `.claude-plugin/marketplace.json` at the repo root makes the repo its marketplace. Claude Code may run
@@ -1060,7 +1079,9 @@ Who may change what:
 - **A store tells the view; it never asks it.** A store or service may tell the view that something changed (as
   sidekick's `nes/init.lua` calls `require("sidekick.nes.ui").update()`); it never asks the view for state to decide
   its own data. `threads` marks every answer unread, and the view, which knows where the cursor is, clears the mark
-  with `Threads.read` when the answer's thread has the cursor.
+  with `Threads.read` when the answer's thread has the cursor. A service may also tell the view to hand each thread
+  what is typed in its buffer (`ThreadBuf.push_all()`) before it reads or writes threads; nothing comes back to the
+  caller.
 - **Plain records are writable by their users.** A thread is a plain record that `threads` owns, not a class
   instance, and its users set its fields: `actions` and `threads` write `thread.rt.collapsed`. folke does the same
   with records (flash's `lua/flash/labeler.lua` sets `m.label = label` on a match, which-key's
@@ -1098,6 +1119,10 @@ Where parley departs from folke on purpose. Each is also stated where it applies
 - **Hand-made timers per key** for saving each thread and watching each checkout and thread folder, where folke's
   `Util.debounce` keeps one timer per function ("Where to look").
 - **parley's own test runner** (section 12).
+- **`curl` and a token of parley's own for a forge**, tied to a host, where snacks.gh runs the forge's own program
+  and leaves the sign-in to it ("Forges"). parley needs no program but `git` and `curl`.
+- **A provider interface for forges** (`parley.Forge`), with nothing outside a provider's folder naming its forge,
+  where snacks.gh is GitHub only ("Forges").
 
 ## Review checklist
 
