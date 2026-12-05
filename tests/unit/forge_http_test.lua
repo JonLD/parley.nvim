@@ -1,0 +1,141 @@
+local H = require("tests.harness")
+local Http = require("parley.forge.http")
+
+local TOKEN = "s3cret-TOKEN"
+local FAKE = { vim.v.progpath, "--clean", "--headless", "-l", H.root .. "/tests/fake_curl.lua" }
+local VARS = { "ARGS", "STDIN", "BODY", "STATUS", "STDERR", "EXIT" }
+
+---@param url? string
+---@return parley.HttpRequest
+local function req(url)
+    return { method = "GET", url = url or "https://h.example/api/thing?x=1", headers = { ["X-Token"] = TOKEN } }
+end
+
+--- Runs `request` against the made-up curl answering as `answer` says (its keys are the fake's variables without
+--- their prefix), and returns the result, what curl was given on standard input and its arguments. The result must
+--- come once, on the main loop, and never hold the token.
+---@param answer table<string, string>
+---@param request? parley.HttpRequest
+---@param cmd? string[]
+---@return parley.HttpResult, string|nil stdin, string[]|nil args
+local function fetch(answer, request, cmd)
+    local dir = H.tmpdir()
+    answer = vim.tbl_extend("keep", answer, { ARGS = dir .. "/args", STDIN = dir .. "/stdin" })
+    for _, name in ipairs(VARS) do
+        vim.env["PARLEY_FAKE_CURL_" .. name] = answer[name]
+    end
+    Http.cmd = cmd or FAKE
+
+    local results, fast = {}, nil
+    local ok, err = pcall(Http.request, request or req(), function(res)
+        table.insert(results, res)
+        fast = vim.in_fast_event()
+    end)
+    vim.wait(10000, function()
+        return #results > 0
+    end)
+    vim.wait(50)
+    Http.cmd = { "curl" }
+    for _, name in ipairs(VARS) do
+        vim.env["PARLEY_FAKE_CURL_" .. name] = nil
+    end
+
+    assert(ok, err)
+    H.eq(#results, 1, "the callback ran " .. #results .. " times")
+    H.eq(fast, false, "the callback ran in a fast event")
+    local res = results[1]
+    H.ok(not vim.inspect(res):find(TOKEN, 1, true), "the result holds the token: " .. vim.inspect(res))
+
+    local stdin = H.read(answer.STDIN)
+    return res, stdin and table.concat(stdin, "\n"), H.read(answer.ARGS)
+end
+
+return {
+    {
+        "a 200 is decoded, with JSON null read as nil, and the request goes on standard input",
+        function()
+            local res, stdin, args = fetch({ BODY = '{"a":1,"b":null}', STATUS = "200" })
+            H.eq(res, { status = 200, json = { a = 1 } })
+            H.eq(args, { "--config -" })
+            H.has(stdin, "X-Token: " .. TOKEN)
+            H.has(stdin, 'url = "https://h.example/api/thing?x=1"')
+            H.has(stdin, 'request = "GET"')
+            H.has(stdin, "connect-timeout = 10")
+            H.has(stdin, "max-time = 60")
+        end,
+    },
+    {
+        "a url holding a quote and a backslash is written escaped on one line",
+        function()
+            local url = [[https://h.example/a"b\c]]
+            local _, stdin = fetch({ BODY = "{}", STATUS = "200" }, req(url))
+            local lines = vim.tbl_filter(function(line)
+                return vim.startswith(line, "url = ")
+            end, vim.split(stdin, "\n", { plain = true }))
+            H.eq(lines, { [[url = "https://h.example/a\"b\\c"]] })
+            local read_back = lines[1]:match('^url = "(.*)"$'):gsub("\\(.)", "%1")
+            H.eq(read_back, url)
+        end,
+    },
+    {
+        "a status outside 200-299 is an error with the body's message when it has one",
+        function()
+            local res = fetch({ BODY = '{"message":"404 Project Not Found"}', STATUS = "404" })
+            H.eq(res.status, 404)
+            H.eq(res.err, "HTTP 404: 404 Project Not Found")
+            res = fetch({ BODY = '{"error":"nope"}', STATUS = "404" })
+            H.eq(res.err, "HTTP 404")
+            res = fetch({ BODY = "not json", STATUS = "404" })
+            H.eq(res.err, "HTTP 404")
+            res = fetch({ BODY = '{"message":"401 Unauthorized"}', STATUS = "401" })
+            H.eq(res.status, 401)
+            H.ok(vim.startswith(res.err, "HTTP 401"), res.err)
+        end,
+    },
+    {
+        "a 200 whose body is not JSON is an error",
+        function()
+            local res = fetch({ BODY = "<html>", STATUS = "200" })
+            H.eq(res.status, 200)
+            H.eq(res.err, "the answer was not JSON")
+            H.eq(res.json, nil)
+        end,
+    },
+    {
+        "curl failing gives its exit code and stderr, and no status",
+        function()
+            local res = fetch({ EXIT = "28", STDERR = "curl: (28) Operation timed out\n" })
+            H.eq(res, { err = "curl failed (28): curl: (28) Operation timed out" })
+        end,
+    },
+    {
+        "curl that cannot be started says so, and the callback still runs once",
+        function()
+            local res = fetch({}, nil, { "no-such-program-xyz" })
+            H.has(res.err, "could not start curl")
+            H.eq(res.status, nil)
+        end,
+    },
+    {
+        "the token is in no result, even when curl's stderr echoes its input",
+        function()
+            local echo = Http.config(req())
+            H.has(echo, TOKEN)
+            local answers = {
+                { BODY = '{"a":1}', STATUS = "200" },
+                { BODY = '{"message":"404 Project Not Found"}', STATUS = "404" },
+                { BODY = "<html>", STATUS = "200" },
+                { BODY = "", STATUS = "401" },
+                { EXIT = "28" },
+            }
+            for _, answer in ipairs(answers) do
+                answer.STDERR = "curl: (28) Operation timed out\n" .. echo
+                fetch(answer)
+            end
+            local res = fetch({ EXIT = "28", STDERR = echo .. "curl: (28) Operation timed out\n" })
+            H.ok(vim.startswith(res.err, "curl failed (28): "), res.err)
+            H.has(res.err, "curl: (28) Operation timed out")
+            fetch({ STDERR = echo }, nil, { "no-such-program-xyz" })
+        end,
+    },
+}
