@@ -1,0 +1,357 @@
+-- A flow on a forge: a fetch, or a write (a post, a reply, a resolve), run as a coroutine that waits for each
+-- callback in turn, resumed straight from the callback, ended once, and claiming its thread folder so that a list of
+-- review threads is applied only if no write to the folder was in flight at any moment since the list was asked for.
+local Remote = require("parley.forge.remote")
+local Store = require("parley.store")
+local Token = require("parley.forge.token")
+local Util = require("parley.util")
+
+local M = {}
+
+--- A message to show when a flow ends, at a `vim.log.levels` value (INFO when nil).
+---@alias parley.FlowNote { [1]: string, [2]: integer|nil }
+
+---@class parley.ForgeFlowOpts
+---@field kind "fetch"|"write"
+---@field quiet? boolean a fetch that gives way to any other, and whose refusals say nothing
+---@field done? fun(result: any|nil, err: string|nil) called exactly once, when the flow is over
+---@field run async fun(flow: parley.ForgeFlow): any, parley.FlowNote[]|nil the flow's body
+
+--- Where a flow reaches a forge.
+---@class parley.ForgeTarget
+---@field forge parley.Forge
+---@field host string
+---@field repo string
+
+--- A flow for one thread folder. Its body runs as a coroutine and stops early through `refuse`, `fail` and `stop`.
+---@class parley.ForgeFlow
+---@field dir string the thread folder
+---@field kind "fetch"|"write"
+---@field opts parley.ForgeFlowOpts
+---@field ended? true once the flow is over
+---@field forge? parley.Forge set by `connect`
+---@field conn? parley.Conn set by `connect`
+---@field private co? thread the coroutine of the body's current run; nil before it runs, once dropped or ended
+---@field private since? integer the folder's count of writes started when the current run started
+local Flow = {}
+Flow.__index = Flow
+
+-- Raised to unwind a body that is stopped, or that runs on after its flow ended or was dropped. Never shown.
+local STOP = {}
+
+--- What claims each thread folder: the fetch running, the fetch waiting for the writes, the writes in the order
+--- started (the first one running), and the count of writes started.
+---@class parley.FlowFolder
+---@field fetch? parley.ForgeFlow
+---@field waiting? parley.ForgeFlow
+---@field writes parley.ForgeFlow[]
+---@field started integer
+
+---@type table<string, parley.FlowFolder>
+local folders = {}
+
+-- Who the user is on each lower-cased host, with the forge and token that were asked.
+---@type table<string, { forge: parley.Forge, token: string, name: string }>
+local users = {}
+
+---@param dir string
+---@return parley.FlowFolder
+local function folder(dir)
+    folders[dir] = folders[dir] or { writes = {}, started = 0 }
+    return folders[dir]
+end
+
+--- The claim of `dir`'s folder, for tests.
+---@private
+---@param dir string
+---@return parley.FlowFolder
+function M._folder(dir)
+    return folder(dir)
+end
+
+--- Whether `co` is the current run of the flow, which has not ended.
+---@private
+---@param co thread|nil
+---@return boolean
+function Flow:owns(co)
+    return not self.ended and co ~= nil and self.co == co
+end
+
+--- Raises the stop unless the caller is the flow's current run: a run dropped, or of a flow that ended, goes no
+--- further.
+---@private
+function Flow:check()
+    local co, main = coroutine.running()
+    assert(co and not main, "a flow's body calls this")
+    if not self:owns(co) then
+        error(STOP, 0)
+    end
+end
+
+--- Resumes the run `co` with `...`, and ends the flow with what the body returns, or as failed with any error the
+--- resume gives but the stop, unless the run no longer owns the flow.
+---@private
+---@param co thread
+function Flow:resume(co, ...)
+    local ok, result, notes = coroutine.resume(co, ...)
+    if not self:owns(co) then
+        return
+    elseif not ok then
+        local msg = ("the %s failed: %s"):format(self.kind, tostring(result))
+        return self:finish(nil, msg, { { msg, vim.log.levels.ERROR } })
+    elseif coroutine.status(co) == "dead" then
+        return self:finish(result, nil, notes)
+    end
+end
+
+--- Runs the body from the start, in a new coroutine.
+---@private
+function Flow:run()
+    local co = coroutine.create(self.opts.run)
+    self.co, self.since = co, folder(self.dir).started
+    self.forge, self.conn = nil, nil
+    self:resume(co, self)
+end
+
+--- Leaves the current run behind, without ending the flow: its late callbacks are ignored.
+---@private
+function Flow:drop()
+    self.co, self.since = nil, nil
+end
+
+--- Starts what may run next in `dir`: the first write queued, if it has not started, else, with no write queued, the
+--- waiting fetch.
+---@param dir string
+local function advance(dir)
+    local claim = folder(dir)
+    local write = claim.writes[1]
+    if write then
+        if not write.co then
+            write:run()
+        end
+    elseif claim.waiting and not claim.fetch then
+        local fetch = claim.waiting
+        claim.waiting, claim.fetch = nil, fetch
+        fetch:run()
+    end
+end
+
+--- Ends the flow, once: releases its claim, notifies each of `notes`, calls `done`, then starts what waited for it.
+---@private
+---@param result any
+---@param err string|nil
+---@param notes parley.FlowNote[]|nil
+function Flow:finish(result, err, notes)
+    if self.ended then
+        return
+    end
+    self.ended = true
+    self.co, self.since = nil, nil
+    local claim = folder(self.dir)
+    if claim.fetch == self then
+        claim.fetch = nil
+    elseif claim.waiting == self then
+        claim.waiting = nil
+    else
+        for i, write in ipairs(claim.writes) do
+            if write == self then
+                table.remove(claim.writes, i)
+                break
+            end
+        end
+    end
+    for _, note in ipairs(notes or {}) do
+        Util.notify(note[1], note[2])
+    end
+    if self.opts.done then
+        local ok, done_err = pcall(self.opts.done, result, err)
+        if not ok then
+            Util.error(("the %s's done callback failed: %s"):format(self.kind, done_err))
+        end
+    end
+    advance(self.dir)
+end
+
+--- Calls `fn(..., cb)` and returns what `cb` is given, suspending the body until then unless `cb` is called before
+--- `fn` returns. Only the first call of `cb` counts, and none once the flow has ended or this run was dropped; the
+--- body then stops here. An error `fn` raises is the body's.
+---@async
+---@param fn function
+---@return any ...
+function Flow:await(fn, ...)
+    self:check()
+    local co = coroutine.running()
+    local called, waiting, values = false, false, nil ---@type boolean, boolean, table|nil
+    local args = { n = select("#", ...) + 1, ... }
+    args[args.n] = function(...)
+        if called or not self:owns(co) then
+            return
+        end
+        called, values = true, { n = select("#", ...), ... }
+        if waiting then
+            self:resume(co)
+        end
+    end
+    fn(unpack(args, 1, args.n))
+    if not called then
+        waiting = true
+        coroutine.yield()
+    end
+    self:check()
+    return unpack(values, 1, values.n)
+end
+
+--- Ends the flow with `msg` as its error, shown at `level` when given, and stops the body.
+---@param msg string
+---@param level? integer
+function Flow:stop(msg, level)
+    self:check()
+    self:finish(nil, msg, level and { { msg, level } } or nil)
+    error(STOP, 0)
+end
+
+--- Stops with nothing to do: `msg` is a warning, or said nowhere but `done` when the flow is quiet.
+---@param msg string
+function Flow:refuse(msg)
+    self:stop(msg, not self.opts.quiet and vim.log.levels.WARN or nil)
+end
+
+--- Stops with the error `msg`. A call the forge refused as unauthorised (`status` 401) forgets the host's token and
+--- who the user is there, and says to check `forge.token`.
+---@param msg string
+---@param status? integer
+function Flow:fail(msg, status)
+    self:check()
+    if status == 401 then
+        if self.conn then
+            Token.forget(self.conn.host)
+            users[self.conn.host:lower()] = nil
+        end
+        msg = msg .. ": check forge.token"
+    end
+    self:stop(msg, vim.log.levels.ERROR)
+end
+
+--- Finds the token for `target`'s host, failing with why there is none, and keeps the forge and the connection in
+--- `self.forge` and `self.conn`.
+---@async
+---@param target parley.ForgeTarget
+---@return parley.Conn
+function Flow:connect(target)
+    local token, err = self:await(Token.get, target.host, target.forge)
+    if not token then
+        self:fail(err)
+    end
+    self.forge = target.forge
+    self.conn = { host = target.host, repo = target.repo, token = token }
+    return self.conn
+end
+
+--- Calls the forge's `name` with the connection, `...` and a callback, and returns what the callback is given.
+---@async
+---@param name string
+---@return any ...
+function Flow:call(name, ...)
+    return self:await(self.forge[name], self.conn, ...)
+end
+
+--- The user's name on the connection's host, asked of the forge once for each forge and token; fails when the forge
+--- does not say.
+---@async
+---@return string
+function Flow:user()
+    self:check()
+    local host = self.conn.host
+    local known = users[host:lower()]
+    if known and known.forge == self.forge and known.token == self.conn.token then
+        return known.name
+    end
+    local name, err, status = self:call("user")
+    if type(name) ~= "string" then
+        local msg = ("could not ask %s at %s who you are"):format(self.forge.title, host)
+        self:fail(("%s: %s"):format(msg, err or "no answer"), status)
+    end
+    users[host:lower()] = { forge = self.forge, token = self.conn.token, name = name }
+    return name
+end
+
+--- Whether a list asked for now may still be applied: the flow has not ended, and no write to its folder has started
+--- since its current run started.
+---@return boolean
+function Flow:fresh()
+    return not self.ended and self.since ~= nil and self.since == folder(self.dir).started
+end
+
+--- Starts a flow for thread folder `dir` and returns it. A write waits for the folder's writes started before it, and
+--- drops the folder's running fetch, which runs again from the start once the writes are done. A fetch waits while
+--- writes are queued; an explicit one ends the folder's running or waiting fetch with "replaced by another fetch",
+--- and a quiet one ends at once with "already fetching" while another runs or waits. Neither ending says anything.
+---@param dir string
+---@param opts parley.ForgeFlowOpts
+---@return parley.ForgeFlow
+function M.start(dir, opts)
+    assert(opts.kind == "fetch" or opts.kind == "write", "a flow is a fetch or a write")
+    local self = setmetatable({ dir = dir, kind = opts.kind, opts = opts }, Flow)
+    local claim = folder(dir)
+    if opts.kind == "write" then
+        claim.started = claim.started + 1
+        table.insert(claim.writes, self)
+        local running = claim.fetch
+        if running then
+            -- A fetch runs only while no write is queued, so none waits yet.
+            assert(not claim.waiting, "a fetch waits while another runs")
+            claim.fetch, claim.waiting = nil, running
+            running:drop()
+        end
+        advance(dir)
+        return self
+    end
+    if opts.quiet and (claim.fetch or claim.waiting) then
+        self:finish(nil, "already fetching")
+        return self
+    end
+    -- A loop, as the `done` of a fetch replaced may start another.
+    while claim.fetch or claim.waiting do
+        (claim.fetch or claim.waiting):finish(nil, "replaced by another fetch")
+    end
+    claim.waiting = self
+    advance(dir)
+    return self
+end
+
+--- The forge a flow for thread folder `dir` reaches: with the checkout at `toplevel`, the forge serving its `origin`
+--- remote's host; without one, the forge, host and repo of the folder's `request.json`. Gives the target and the
+--- request stored in the folder, when it is for that forge, host and repo; or nil and why there is no target.
+---@param dir string
+---@param toplevel? string
+---@return parley.ForgeTarget|nil, parley.RequestFile|string|nil stored_or_err
+function M.target(dir, toplevel)
+    local Forge = require("parley.forge")
+    local stored = Store.read_request(dir)
+    local target ---@type parley.ForgeTarget
+    if toplevel then
+        local remote, err = Remote.of(toplevel)
+        if not remote then
+            return nil, err
+        end
+        local forge = Forge.of(remote.host)
+        if not forge then
+            return nil, Forge.unknown(remote.host)
+        end
+        target = { forge = forge, host = remote.host, repo = remote.repo }
+    elseif not stored then
+        return nil, "no request was fetched into this thread folder"
+    else
+        local forge = Forge.get(stored.forge)
+        if not forge then
+            return nil, ("this thread folder's request is on %s, a forge parley does not know"):format(stored.forge)
+        end
+        target = { forge = forge, host = stored.host, repo = stored.repo }
+    end
+    if stored and (stored.forge ~= target.forge.name or stored.host ~= target.host or stored.repo ~= target.repo) then
+        stored = nil
+    end
+    return target, stored
+end
+
+return M
