@@ -48,8 +48,10 @@ stop, and pass that line on to the user.
   your comment as its first, and prints its id.
 
 The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `ready to resolve`, `resolved`,
-`lines removed`, `position unsure` and `file missing`. The thread files are Markdown at the paths the tool prints;
-read them directly when that is quicker. Write to them only through the tool.
+`lines removed`, `position unsure`, `outdated` (a `gl` thread's lines were rewritten since it was written),
+`commit not in this repo` (the commit its lines refer to is not in the local repo, so its code lines are not
+available) and `file missing`. The thread files are Markdown at the paths the tool prints; read them directly when
+that is quicker. Write to them only through the tool.
 
 ## Answering threads
 

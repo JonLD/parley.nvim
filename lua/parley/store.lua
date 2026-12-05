@@ -122,6 +122,10 @@ end
 -- folder -> { root, toplevel, gitdir } of the checkout it is in. Which checkout a folder is in does not change with
 -- the branch, so git is asked once per folder; `forget` asks again.
 local repos = {}
+-- thread folder -> the checkout `locate` last found it for, where `base_text` reads commits
+local checkouts = {}
+-- commit .. ":" .. path -> the file's text in that commit, or false when git could not give it
+local commit_texts = {}
 
 ---@return { root: string, toplevel: string, gitdir: string }|nil, string|nil err
 local function find_repo(start_dir)
@@ -180,9 +184,20 @@ local function branch_of(gitdir, start_dir)
     return branch ~= "" and branch or "@detached"
 end
 
---- Forgets which checkout each folder is in.
+--- Forgets which checkout each folder is in, and the text of every commit read.
 function M.forget()
     repos = {}
+    checkouts = {}
+    commit_texts = {}
+end
+
+--- Forgets which commits `base_text` found missing, so it asks git again, as after a fetch.
+function M.forget_commits()
+    for key, text in pairs(commit_texts) do
+        if not text then
+            commit_texts[key] = nil
+        end
+    end
 end
 
 ---@return parley.Repo|nil, string|nil err
@@ -211,6 +226,7 @@ function M.locate(start_dir)
         local base = dir or vim.fs.joinpath(vim.fn.stdpath("data"), "parley")
         info.dir = vim.fs.normalize(vim.fs.joinpath(base, repo_slug, branch_slug))
     end
+    checkouts[info.dir] = info.toplevel
     return info
 end
 
@@ -271,11 +287,37 @@ function M.read(dir, id)
     return thread, text, parse_err
 end
 
+--- The text `base` names, or nil when it is missing. A commit's file is read from git in the checkout `locate` last
+--- found `dir` for, so there is none for a folder never located, and is given as an editor buffer holds it: LF line
+--- ends and a final newline. What git gave for each commit and path, or that it gave nothing, is kept until `forget`;
+--- `forget_commits` asks again for those it gave nothing.
+---@param base parley.Base
+---@return string|nil
+function M.base_text(dir, base)
+    if base.snapshot then
+        return M.get_snapshot(dir, base.snapshot)
+    end
+    local toplevel = checkouts[dir]
+    if not toplevel then
+        return nil
+    end
+    local key = base.commit .. ":" .. base.path
+    if commit_texts[key] == nil then
+        -- Only a commit id in hex reaches git, so a thread file cannot pass it an option.
+        local text = base.commit:match("^%x+$") and git(toplevel, "show", key)
+        if text and text ~= "" and text:sub(-1) ~= "\n" then
+            text = text .. "\n"
+        end
+        commit_texts[key] = text or false
+    end
+    return commit_texts[key] or nil
+end
+
 --- Lines `first..last` of the text the thread is based on, or nil when that text is missing.
 ---@param thread parley.Thread
 ---@return string[]|nil
 function M.quote(dir, thread)
-    local text = M.get_snapshot(dir, thread.base.snapshot)
+    local text = M.base_text(dir, thread.base)
     if not text then
         return nil
     end

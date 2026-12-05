@@ -82,13 +82,8 @@ function H.git(root, ...)
     return vim.trim(res.stdout or "")
 end
 
-function H.git_repo(files, dir)
-    dir = dir or H.tmpdir()
-    H.git(dir, "init", "-q", "-b", "main")
-    H.git(dir, "config", "core.autocrlf", "false")
-    for rel, lines in pairs(files) do
-        H.write(dir .. "/" .. rel, lines)
-    end
+--- Commits everything in the checkout at `dir`.
+function H.commit(dir, msg)
     H.git(dir, "add", "-A")
     H.git(
         dir,
@@ -102,8 +97,18 @@ function H.git_repo(files, dir)
         "-q",
         "--allow-empty",
         "-m",
-        "init"
+        msg or "commit"
     )
+end
+
+function H.git_repo(files, dir)
+    dir = dir or H.tmpdir()
+    H.git(dir, "init", "-q", "-b", "main")
+    H.git(dir, "config", "core.autocrlf", "false")
+    for rel, lines in pairs(files) do
+        H.write(dir .. "/" .. rel, lines)
+    end
+    H.commit(dir, "init")
     return dir
 end
 
@@ -113,9 +118,10 @@ end
 
 local seed_count = 0
 
---- Stores a thread for `project` and returns it with rt set. Seeded ids sort before any id the plugin makes.
+--- Stores a thread for `project` and returns it with rt set. Seeded ids sort before any id the plugin makes. Its base
+--- is a snapshot of `text` (the file as it is, when nil), or `base` when given.
 ---@param spec { path: string, first: integer, last?: integer, kind?: string, side?: string,
----    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[] }
+---    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[], base?: parley.Base }
 function H.seed(project, spec)
     local Config = require("parley.config")
     local Store = require("parley.store")
@@ -147,7 +153,7 @@ function H.seed(project, spec)
         side = spec.side or "new",
         first = spec.first,
         last = spec.last or spec.first,
-        base = { snapshot = assert(Store.put_snapshot(info.dir, text)) },
+        base = spec.base or { snapshot = assert(Store.put_snapshot(info.dir, text)) },
         resolved = spec.resolved or false,
         outdated = false,
         comments = comments,

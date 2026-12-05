@@ -1,5 +1,5 @@
 {
   "name": "parley",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "The parley skill, for answering parley.nvim review threads and reviewing code into them, and a Stop hook that clears the threads' \"with Claude\" mark in the Neovim Claude runs in. Needs Neovim on the PATH."
 }

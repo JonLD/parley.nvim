@@ -21,6 +21,14 @@ end
 local function files(dir)
     return vim.fn.readdir(dir)
 end
+--- A project whose a.lua has two commits, "x" then "y", located with its thread folder under the project's base.
+local function two_commits()
+    local p = H.project({ ["a.lua"] = { "x" } })
+    H.write(p.root .. "/a.lua", { "y" })
+    H.commit(p.root)
+    Config.setup({ dir = p.base })
+    return p, assert(Store.locate(p.root)), H.git(p.root, "rev-parse", "HEAD~1")
+end
 -- Sets the snapshot's mtime 11 minutes back, past the grace period that keeps a new snapshot from being collected.
 local function age(dir, sha)
     local past = os.time() - 11 * 60
@@ -364,6 +372,83 @@ return {
             H.eq(Store.quote(dir, t), { "b", "c" })
             t.base = { snapshot = "missing" }
             H.eq(Store.quote(dir, t), nil)
+        end,
+    },
+    {
+        "base_text reads a snapshot, or a commit's file in the checkout of a located folder",
+        function()
+            local _, repo, first = two_commits()
+            H.eq(Store.base_text(repo.dir, { commit = first, path = "a.lua" }), "x\n")
+            H.eq(Store.base_text(repo.dir, { commit = ("0"):rep(40), path = "a.lua" }), nil)
+            H.eq(Store.base_text(repo.dir, { commit = first, path = "nope.lua" }), nil)
+            local sha = Store.put_snapshot(repo.dir, "snap\n")
+            H.eq(Store.base_text(repo.dir, { snapshot = sha }), "snap\n")
+            H.eq(Store.base_text(H.tmpdir(), { commit = first, path = "a.lua" }), nil)
+            Store.forget()
+            H.eq(Store.base_text(repo.dir, { commit = first, path = "a.lua" }), nil, "forget forgets the checkout")
+        end,
+    },
+    {
+        "base_text reads a file committed with CRLF line ends with LF, and gives it a final newline",
+        function()
+            local p = H.project({})
+            local f = assert(io.open(p.root .. "/a.lua", "wb"))
+            f:write("l1\r\nl2\r\nl3")
+            f:close()
+            H.commit(p.root)
+            Config.setup({ dir = p.base })
+            local repo = assert(Store.locate(p.root))
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            H.eq(Store.base_text(repo.dir, { commit = head, path = "a.lua" }), "l1\nl2\nl3\n")
+        end,
+    },
+    {
+        "a commit found missing stays missing until forget_commits",
+        function()
+            local p, repo = two_commits()
+            local other = H.git_repo({ ["b.lua"] = { "far" } })
+            local sha = H.git(other, "rev-parse", "HEAD")
+            local base = { commit = sha, path = "b.lua" }
+            H.eq(Store.base_text(repo.dir, base), nil)
+            H.git(p.root, "fetch", "-q", other, "main")
+            H.eq(Store.base_text(repo.dir, base), nil)
+            Store.forget_commits()
+            H.eq(Store.base_text(repo.dir, base), "far\n")
+        end,
+    },
+    {
+        "base_text runs git once for each commit and path",
+        function()
+            local _, repo, first = two_commits()
+            local system, runs = vim.system, 0
+            vim.system = function(cmd, ...)
+                runs = runs + 1
+                return system(cmd, ...)
+            end
+            local ok, err = pcall(function()
+                for _ = 1, 3 do
+                    H.eq(Store.base_text(repo.dir, { commit = first, path = "a.lua" }), "x\n")
+                    H.eq(Store.base_text(repo.dir, { commit = first, path = "nope.lua" }), nil)
+                    H.eq(Store.base_text(repo.dir, { commit = "--version", path = "a.lua" }), nil)
+                end
+            end)
+            vim.system = system
+            assert(ok, err)
+            H.eq(runs, 2, "git is not run for a commit that is not hex")
+        end,
+    },
+    {
+        "Store.quote of a thread with a commit base gives that commit's lines first..last",
+        function()
+            local p = H.project({ ["a.lua"] = { "one", "two", "three", "four" } })
+            H.write(p.root .. "/a.lua", { "changed" })
+            H.commit(p.root)
+            Config.setup({ dir = p.base })
+            local repo = assert(Store.locate(p.root))
+            local t = sample()
+            t.base = { commit = H.git(p.root, "rev-parse", "HEAD~1"), path = "a.lua" }
+            t.first, t.last = 2, 3
+            H.eq(Store.quote(repo.dir, t), { "two", "three" })
         end,
     },
     {

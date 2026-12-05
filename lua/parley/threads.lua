@@ -289,24 +289,23 @@ local function set_marks(buf, thread, first, last, outdated)
     attached[buf][thread.id] = marks
 end
 
---- Puts `thread` where its lines are now in `buf`, from its snapshot and `text`. The text may be unsaved, the file
---- of another branch for a moment during a checkout, or a revision diffview shows, so what carrying finds is only
---- shown, and only in `buf`; `rebase` saves it. A missing snapshot is saved, as it does not depend on the text.
+--- Puts `thread` where its lines are now in `buf`, from its base and `text`. The text may be unsaved, the file of
+--- another branch for a moment during a checkout, or a revision diffview shows, so what carrying finds is only shown,
+--- and only in `buf`; `rebase` saves it. A missing snapshot is saved, as it does not depend on the text. A thread whose
+--- commit is missing is not placed. A thread that is not an AI thread shows when a line of its range was rewritten.
 local function place(buf, thread, text)
-    local snapshot = Store.get_snapshot(thread.rt.dir, thread.base.snapshot)
-    local first, last, outdated
-    local missing = false
-    if snapshot then
-        local carried = Carry.carry(snapshot, text, thread.first, thread.last)
-        first, last = carried.first, carried.last
-        outdated = carried.outdated and "lines removed" or false
-    else
-        first, last, outdated = thread.first, thread.last, "position unsure"
-        missing = not thread.rt.saved_outdated
+    local placed =
+        Carry.place(thread.base, Store.base_text(thread.rt.dir, thread.base), text, thread.first, thread.last)
+    if not placed.shown then
+        return
     end
-    set_marks(buf, thread, first, last, outdated)
+    local outdated = placed.outdated
+    if not outdated and placed.changed and thread.kind ~= "ai" then
+        outdated = Carry.CHANGED
+    end
+    set_marks(buf, thread, placed.first, placed.last, outdated)
     -- Saved after the marks are set, as the save may take in a move from the file, which places the thread again.
-    if missing then
+    if outdated == Carry.UNSURE and not thread.rt.saved_outdated then
         thread.rt.saved_outdated = outdated
         save(thread)
     end
@@ -580,8 +579,9 @@ local function collect(dir)
     Store.gc_snapshots(dir, keep)
 end
 
---- Call after `buf` was written: every attached thread is carried to the written text and saved against it. Only a
---- file buffer is rebased: the text of any other, such as a revision diffview shows, is not the file's.
+--- Call after `buf` was written: every attached thread is carried to the written text and saved against a snapshot
+--- of it, whatever its base was. Only a file buffer is rebased: the text of any other, such as a revision diffview
+--- shows, is not the file's.
 function M.rebase(buf)
     buf = bufnr(buf)
     if not valid_attached(buf) or vim.bo[buf].buftype ~= "" then
@@ -604,15 +604,10 @@ function M.rebase(buf)
             shas[dir] = sha or false
         end
         if shas[dir] then
-            local snapshot = Store.get_snapshot(dir, thread.base.snapshot)
-            local first, last, outdated
-            if snapshot then
-                local carried = Carry.carry(snapshot, text, thread.first, thread.last)
-                first, last = carried.first, carried.last
-                outdated = carried.outdated and "lines removed" or false
-            else
+            local placed = Carry.place(thread.base, Store.base_text(dir, thread.base), text, thread.first, thread.last)
+            local first, last, outdated = placed.first, placed.last, placed.outdated
+            if outdated == Carry.UNSURE then
                 first, last = M.range(buf, thread)
-                outdated = "position unsure"
             end
             thread.first, thread.last = first, last
             thread.base = { snapshot = shas[dir] }

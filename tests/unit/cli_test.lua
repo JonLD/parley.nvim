@@ -161,6 +161,50 @@ return {
         end,
     },
     {
+        "show of an old-side thread on a commit prints that commit's lines",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local first = H.git(p.root, "rev-parse", "HEAD")
+            H.write(p.root .. "/a.lua", { "other" })
+            H.commit(p.root)
+            local t = H.seed(p, {
+                path = "a.lua",
+                side = "old",
+                first = 2,
+                last = 3,
+                text = LINES,
+                base = { commit = first, path = "a.lua" },
+            })
+            local shown = ok_run(p, "show", t.id)
+            H.has(shown, ("thread %s (ai) a.lua lines 2-3  -\n"):format(t.id))
+            H.has(shown, "    2 | l2\n    3 | l3\n")
+        end,
+    },
+    {
+        "a thread on a commit not in the repo is flagged and has no code lines",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, base = { commit = ("0"):rep(40), path = "a.lua" } })
+            H.eq(heads(ok_run(p, "list")), { t.id .. " ai a.lua:2  commit not in this repo" })
+            H.has(ok_run(p, "show", t.id), "\n(the code lines are not available)\n")
+        end,
+    },
+    {
+        "a gl thread whose lines were rewritten is flagged outdated; an AI thread is not",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local gl = H.seed(p, { path = "a.lua", first = 2, kind = "gl" })
+            local ai = H.seed(p, { path = "a.lua", first = 2 })
+            local moved = H.seed(p, { path = "a.lua", first = 4, kind = "gl" })
+            H.write(p.root .. "/a.lua", { "new", "l1", "L2", "l3", "l4", "l5", "l6" })
+            H.eq(heads(ok_run(p, "list")), {
+                gl.id .. " gl a.lua:3  outdated",
+                ai.id .. " ai a.lua:3  -",
+                moved.id .. " gl a.lua:5  -",
+            })
+        end,
+    },
+    {
         "a CRLF file with a BOM gives the same lines as the plugin",
         function()
             local p = H.project({ ["a.lua"] = {} })

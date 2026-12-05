@@ -8,7 +8,7 @@ local M = {}
 --- The tool interface this code provides, { major, minor }, which the skill's parley.lua checks before running a
 --- command. A new command or flag raises the minor; removing or changing one raises the major and resets the minor.
 --- Change `NEEDS` in claude/skills/parley/parley.lua to match.
-M.INTERFACE = { 1, 1 }
+M.INTERFACE = { 1, 2 }
 
 --- Where the tool reads and writes.
 ---@class parley.CliIO
@@ -25,14 +25,24 @@ M.INTERFACE = { 1, 1 }
 ---@class parley.CliPlace
 ---@field first integer
 ---@field last integer
----@field lines string[]|nil the code lines `first..last`, nil when neither the file nor the snapshot is there
----@field flags table<string, true> "lines removed", "position unsure", "file missing"
+---@field lines string[]|nil the code lines `first..last`, nil when neither the file nor the base's text is there, or
+--- the thread's commit is missing
+---@field flags table<string, true> Carry's words for how it is outdated, and "file missing"
 
 -- Every command, in the order the tool names them.
 local NAMES = { "list", "show", "reply", "new", "draft", "stop" }
 -- The flags a thread can have, in the order they are printed.
-local FLAG_ORDER =
-    { "waiting", "draft", "ready to resolve", "resolved", "lines removed", "position unsure", "file missing" }
+local FLAG_ORDER = {
+    "waiting",
+    "draft",
+    "ready to resolve",
+    "resolved",
+    Carry.REMOVED,
+    Carry.UNSURE,
+    Carry.CHANGED,
+    Carry.NO_COMMIT,
+    "file missing",
+}
 local SUMMARY_CHARS = 60
 local is_windows = vim.fn.has("win32") == 1
 
@@ -86,19 +96,17 @@ local function read_code(path)
     return text, lines
 end
 
+--- Where `thread` is in its file now, for a new-side thread whose file is there; otherwise where it is in its base's
+--- text.
 ---@param repo parley.Repo
 ---@param thread parley.Thread
 ---@return parley.CliPlace
 local function place(repo, thread)
-    local where = { first = thread.first, last = thread.last, flags = {} }
-    local snapshot = Store.get_snapshot(repo.dir, thread.base.snapshot)
+    local where = { flags = {} }
     if type(thread.outdated) == "string" then
         where.flags[thread.outdated] = true
     end
-    if not snapshot then
-        where.flags["position unsure"] = true
-    end
-
+    local base_text = Store.base_text(repo.dir, thread.base)
     local text, lines
     if thread.side == "new" then
         text, lines = read_code(vim.fs.joinpath(repo.toplevel, thread.path))
@@ -106,15 +114,15 @@ local function place(repo, thread)
             where.flags["file missing"] = true
         end
     end
-    if text and snapshot then
-        local carried = Carry.carry(snapshot, text, thread.first, thread.last)
-        where.first, where.last = carried.first, carried.last
-        if carried.outdated then
-            where.flags["lines removed"] = true
-        end
+    local placed = Carry.place(thread.base, base_text, text or base_text or "", thread.first, thread.last)
+    where.first, where.last = placed.first, placed.last
+    if placed.outdated then
+        where.flags[placed.outdated] = true
+    elseif placed.changed and thread.kind ~= "ai" and not thread.outdated then
+        where.flags[Carry.CHANGED] = true
     end
-    lines = lines or (snapshot and vim.split(snapshot, "\n", { plain = true }))
-    where.lines = lines and vim.list_slice(lines, where.first, where.last)
+    lines = lines or (base_text and vim.split(base_text, "\n", { plain = true }))
+    where.lines = placed.shown and lines and vim.list_slice(lines, where.first, where.last) or nil
     return where
 end
 

@@ -1,5 +1,19 @@
 local M = {}
 
+-- How a thread is outdated: the words its header and the tool show.
+M.REMOVED = "lines removed"
+M.UNSURE = "position unsure"
+M.NO_COMMIT = "commit not in this repo"
+-- Shown, never saved, for a thread that is not an AI thread when a line of its range was rewritten or removed.
+M.CHANGED = "outdated"
+
+---@class parley.Placed
+---@field first integer
+---@field last integer
+---@field outdated string|false Carry.REMOVED, Carry.UNSURE, Carry.NO_COMMIT or false
+---@field changed boolean a line of the range was rewritten or removed between the base and the text now
+---@field shown boolean false when there is nowhere to show the thread (Carry.NO_COMMIT)
+
 local function line_count(text)
     if text == "" then
         return 0
@@ -56,12 +70,19 @@ end
 ---@param new string   the text now
 ---@param first integer
 ---@param last integer
----@return { first: integer, last: integer, outdated: boolean }
+---@return { first: integer, last: integer, outdated: boolean, changed: boolean }
 function M.carry(old, new, first, last)
     local hunks = vim.diff(old, new, { result_type = "indices", ctxlen = 0 })
     local top = math.max(1, line_count(new))
     local function clamp(line)
         return math.min(math.max(line, 1), top)
+    end
+
+    -- A hunk that replaces or removes old lines, among them a line of the range.
+    local changed = false
+    for _, hunk in ipairs(hunks) do
+        local sa, ca = hunk[1], hunk[2]
+        changed = changed or (ca > 0 and sa <= last and sa + ca - 1 >= first)
     end
 
     local new_first, new_last, removed_in
@@ -75,7 +96,7 @@ function M.carry(old, new, first, last)
     end
     if not new_first then
         local sb = removed_in and removed_in[3] or first
-        return { first = clamp(sb), last = clamp(sb), outdated = true }
+        return { first = clamp(sb), last = clamp(sb), outdated = true, changed = changed }
     end
     for line = last, first, -1 do
         local mapped = map(hunks, line, true)
@@ -84,7 +105,32 @@ function M.carry(old, new, first, last)
             break
         end
     end
-    return { first = clamp(new_first), last = clamp(new_last), outdated = false }
+    return { first = clamp(new_first), last = clamp(new_last), outdated = false, changed = changed }
+end
+
+--- Where a thread on lines `first..last` of its base is in `now`. Without the base's text, the thread stays on the
+--- lines it names, unsure of them; one whose commit is missing is not shown at all, as those lines may be of another
+--- version of the file.
+---@param base parley.Base
+---@param base_text string|nil the text `base` names, nil when it is missing
+---@param now string the text now
+---@param first integer
+---@param last integer
+---@return parley.Placed
+function M.place(base, base_text, now, first, last)
+    if base_text then
+        local carried = M.carry(base_text, now, first, last)
+        return {
+            first = carried.first,
+            last = carried.last,
+            outdated = carried.outdated and M.REMOVED or false,
+            changed = carried.changed,
+            shown = true,
+        }
+    elseif base.commit then
+        return { first = first, last = last, outdated = M.NO_COMMIT, changed = false, shown = false }
+    end
+    return { first = first, last = last, outdated = M.UNSURE, changed = false, shown = true }
 end
 
 return M

@@ -29,6 +29,13 @@ return {
         end,
     },
     {
+        "a base that is a commit and path round-trips",
+        function()
+            local t = thread({ base = { commit = "abc", path = "a.lua" } })
+            H.eq(Format.parse(Format.serialise(t, { "local x = 1" })), t)
+        end,
+    },
+    {
         "a comment ready to resolve keeps its mark, written after its time",
         function()
             local t = thread()
@@ -170,6 +177,16 @@ return {
                 H.has(err, case[2])
             end
             H.ok(Format.parse(marker({ first = 2, last = 2, outdated = "lines removed", title = "t" })))
+        end,
+    },
+    {
+        "a commit base without a path is refused, saying what a base must be",
+        function()
+            local text = Format.serialise(thread({ base = { commit = "abc" } }))
+            H.eq(
+                { Format.parse(text) },
+                { nil, "thread marker: base must be an object with a string snapshot, or a string commit and path" }
+            )
         end,
     },
 }

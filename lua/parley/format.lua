@@ -1,5 +1,8 @@
 local M = {}
 
+--- The text a thread's lines refer to: a snapshot, by the sha256 of its text, or a file in a commit of the repo.
+---@alias parley.Base { snapshot: string }|{ commit: string, path: string }
+
 ---@class parley.Comment
 ---@field author string "You", "Claude", or a reviewer's name
 ---@field time string UTC, "2026-12-02T16:47:00Z"
@@ -14,9 +17,9 @@ local M = {}
 ---@field side "new"|"old"
 ---@field first integer 1-based, inclusive, in the text named by `base`
 ---@field last integer
----@field base { snapshot: string } sha256 of the text the lines refer to
+---@field base parley.Base the text the lines refer to
 ---@field resolved boolean
----@field outdated string|false "lines removed", "position unsure" or false, as saved; `threads.outdated` says as shown
+---@field outdated string|false Carry.REMOVED, Carry.UNSURE or false, as saved; `threads.outdated` says as shown
 ---@field title string|nil
 ---@field severity string|nil
 ---@field comments parley.Comment[]
@@ -66,7 +69,8 @@ local function is_last(v, thread)
 end
 
 local function is_base(v)
-    return type(v) == "table" and type(v.snapshot) == "string"
+    return type(v) == "table"
+        and (type(v.snapshot) == "string" or type(v.commit) == "string" and type(v.path) == "string")
 end
 
 local function is_optional_boolean(v)
@@ -85,7 +89,7 @@ local THREAD_RULES = {
     { "side", '"new" or "old"', is_side },
     { "first", "a line number from 1", is_line },
     { "last", "a line number from first", is_last },
-    { "base", "an object with a string snapshot", is_base },
+    { "base", "an object with a string snapshot, or a string commit and path", is_base },
     { "resolved", "true or false", is_optional_boolean },
     { "outdated", "false or a string", is_outdated },
     { "title", "a string", is_optional_string },

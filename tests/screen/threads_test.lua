@@ -231,6 +231,67 @@ return {
         end,
     },
     {
+        "a thread on a commit shows under that commit's line where it is now, and is based on a snapshot once written",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local first = H.git(p.root, "rev-parse", "HEAD")
+            H.write(p.root .. "/a.lua", vim.list_extend({ "new1", "new2" }, vim.deepcopy(LINES)))
+            local t = H.seed(p, { path = "a.lua", first = 2, text = LINES, base = { commit = first, path = "a.lua" } })
+            local child = open(p)
+            child:lua([[require("parley.threads").attach(0)]])
+            H.eq(range_of(child, t.id), { 4, 4 })
+            child:lua([[
+                vim.cmd("write")
+                require("parley.threads").rebase(0)
+            ]])
+            local saved = on_disk(t)
+            H.eq({ saved.first, saved.last, type(saved.base.snapshot), saved.base.commit }, { 4, 4, "string", nil })
+            local written = table.concat(H.read(p.root .. "/a.lua"), "\n") .. "\n"
+            H.eq(Store.get_snapshot(t.rt.dir, saved.base.snapshot), written)
+        end,
+    },
+    {
+        "a thread on a commit not in the repo is loaded, not shown, and its file left alone",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, base = { commit = ("0"):rep(40), path = "a.lua" } })
+            local file = t.rt.dir .. "/" .. t.id .. ".md"
+            local before = H.read(file)
+            local child = open(p)
+            H.eq(
+                child:lua(
+                    [[
+                        local Threads = require("parley.threads")
+                        Threads.attach(0)
+                        local ids = vim.tbl_map(function(thread) return thread.id end, Threads.all(...))
+                        return { ids, #Threads.for_buf(0) }
+                    ]],
+                    t.rt.dir
+                ),
+                { { t.id }, 0 }
+            )
+            child:settle(100)
+            H.eq(H.read(file), before)
+        end,
+    },
+    {
+        "a gl thread whose line was rewritten shows outdated without saving it; an AI thread shows nothing",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local gl = H.seed(p, { path = "a.lua", first = 2, kind = "gl" })
+            local ai = H.seed(p, { path = "a.lua", first = 3 })
+            local child = open(p)
+            local shown = child:lua([[
+                local Threads = require("parley.threads")
+                vim.api.nvim_buf_set_lines(0, 1, 3, false, { "L2", "L3" })
+                Threads.attach(0)
+                return vim.tbl_map(function(t) return { t.kind, Threads.outdated(0, t) } end, Threads.for_buf(0))
+            ]])
+            H.eq(shown, { { "gl", "outdated" }, { "ai", false } })
+            H.eq({ Store.read(gl.rt.dir, gl.id).outdated, Store.read(ai.rt.dir, ai.id).outdated }, { false, false })
+        end,
+    },
+    {
         "resolve and delete",
         function()
             local p = H.project({ ["a.lua"] = LINES })

@@ -5,7 +5,7 @@
 
 -- The tool interface this skill was written for, { major, minor }. parley.nvim's code is installed apart from this
 -- file, so it may be older or newer: it fits when it has the same major and the same or a later minor.
-local NEEDS = { 1, 1 }
+local NEEDS = { 1, 2 }
 
 local function has_parley(dir)
     return dir ~= nil and vim.uv.fs_stat(vim.fs.joinpath(dir, "lua", "parley", "cli.lua")) ~= nil
