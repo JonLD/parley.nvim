@@ -102,8 +102,10 @@ the pattern a structural choice follows, or say that folke has none.
   standard input.
 - **A backend registered by name:** sidekick `lua/sidekick/cli/session/init.lua`, with `session/tmux.lua` and
   `session/zellij.lua` registered by name, and trouble `lua/trouble/sources/init.lua` (sources by name, loaded when
-  used). parley's forges are kept so: `M.forges` in `lua/parley/forge/init.lua` maps each forge's name to its
-  provider module, required when first asked for, and `Forge.of(host)` chooses one per host.
+  used). parley's forges are kept as trouble keeps sources: `Forge.register(name, provider)` in
+  `lua/parley/forge/init.lua` stores a provider under its name in `Forge.forges`, as trouble's `M.register` does, and
+  `Forge.get(name)` registers a built-in forge from its module (`parley.forge.<name>`, the names in the module-local
+  `builtin` list) when first asked for, as trouble's `M.get` does. `Forge.of(host)` chooses one per host.
 - **A forge:** snacks `lua/snacks/gh/api.lua` (a pull request's review threads, the current branch's pull request,
   who the user is), `lua/snacks/gh/actions.lua` (a reply to a review comment, a comment on a diff line, a pending
   review, and the refresh after each write; nothing resolves a review thread) and `lua/snacks/gh/types.lua`. Read
@@ -111,7 +113,12 @@ the pattern a structural choice follows, or say that folke has none.
 - **A sequence of asynchronous calls:** folke has no single way. snacks waits in a coroutine only inside a picker's
   finder (`lua/snacks/picker/source/gh.lua`, on `picker/util/async.lua`); a buffer's render and every write are
   callbacks (`gh/buf.lua`, `M._run` in `gh/actions.lua`); sidekick has no coroutine. For a background flow of
-  several calls that ends by writing files, folke has none.
+  several calls that ends by writing files, folke has none. parley's forge flows run as coroutines through
+  `parley.ForgeFlow` (`lua/parley/forge/flow.lua`), shaped on snacks' `picker/util/async.lua` (a class around a
+  coroutine: `Async.new(fn)`, `suspend` and `resume`, `abort`, `running`) without its executor and time budget: a
+  flow is resumed straight from each callback, on the main loop, as it does nothing between calls that needs a
+  budget. `flow:await(fn, ...)` calls `fn(..., cb)` and returns what `cb` is given; only the first call of `cb`
+  counts, and none once the flow has ended.
 - **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
@@ -151,25 +158,52 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   blocking `curl` for a tool on localhost. For a forge reached over HTTP with a token of the plugin's own, and for
   more than one forge, folke has none. parley's forge code started from atlas.nvim (MIT; its notice is kept in
   `lua/parley/forge/ATLAS-LICENSE`, and each adapted file names its source). `parley.Forge`, declared in
-  `lua/parley/forge/init.lua`, is the whole of what a provider must give: its name, title, noun and `ref` for
-  messages, `serves` and `env_token` for a host, and the four calls `user`, `open_requests`, `request` and
-  `threads`, the last giving each inline review thread as a `parley.ForgeThread`. Adding a forge, GitHub say, takes a
-  folder `lua/parley/forge/github/` whose `init.lua` returns a `parley.Forge` (`serves` taking `github.com`,
-  `env_token` reading the forge's own environment variable, the four calls made through `Http.request` with the
-  forge's own authorisation header and paging, and its own mapping of review comments to `parley.ForgeThread`), one
-  line in `M.forges`, and a paragraph of the README. Nothing in `threads`, `store`, `format`, `carry`, the view, the
-  tool or the fetch changes, except the review thread header's label and words: the `GL` label
+  `lua/parley/forge/init.lua`, is the whole of what a provider must give: its title, noun and `ref` for messages,
+  `serves` and `env_token` for a host, and the four calls `user`, `open_requests`, `request` and `threads`, the last
+  giving each inline review thread as a `parley.ForgeThread`, whose comments carry their time as the forge wrote it
+  (`apply` reads it, keeps one it cannot read as it is, and takes now for a missing one, so no provider can make it
+  throw). A provider does not name itself: `Forge.register(name, provider)` sets its `name`, the key in
+  `Forge.forges` and in thread files, and the built-in forges are the names in `init.lua`'s `builtin` list, each
+  registered from `parley.forge.<name>` when first asked for. Adding a forge, GitHub say, takes a folder
+  `lua/parley/forge/github/` whose `init.lua` returns a `parley.Forge` (`serves` taking `github.com`, `env_token`
+  reading the forge's own environment variable, the four calls made through `Http.request` with the forge's own
+  authorisation header and paging, and its own mapping of review comments to `parley.ForgeThread`), its name in
+  `builtin`, and a paragraph of the README. Nothing in `threads`, `store`, `format`, `carry`, the view, the tool,
+  `apply`, the flow or the fetch changes, except the review thread header's label and words: the `GL` label
   (`lua/parley/view/highlights.lua`) and `MR discussion` and `MR draft, not posted` (`lua/parley/view/render.lua`)
-  are still GitLab's, and are to come from the provider. Only `lua/parley/forge/gitlab/` names GitLab, its URLs,
-  headers, fields or environment variables; `tests/unit/config_test.lua` fails on them anywhere else under `lua/`,
-  but for the comments of the `forge` defaults and the registry line. Everything else, that header aside, names a
+  are still GitLab's, and are to come from the provider. `Http.request` takes any of `GET`, `POST`, `PUT`, `PATCH`
+  and `DELETE`, and a table `body`, sent as JSON in the config text on standard input as `data-raw` (never `data`,
+  which would read a leading `@` as a file name), with a `Content-Type: application/json` header unless the request
+  sets one. A 2xx answer with an empty body is no data, not an error. A result's `unsent` is set only when the
+  request certainly never reached the forge (`curl` could not start, or never connected or never got past the TLS
+  handshake); any other failure leaves the outcome unknown. Only `lua/parley/forge/gitlab/` names GitLab, its URLs,
+  headers, fields, environment variables, its words for a request (`MR`, "merge request") or its short name (`GL`);
+  `tests/unit/config_test.lua` reads every file under `lua/` and `claude/` and fails on them anywhere else, but for
+  the comments of the `forge` defaults, the `builtin` line, and the review thread header's two lines in
+  `highlights.lua` and `render.lua` until they come from the provider. Everything else, that header aside, names a
   forge through the provider's `title`, `noun` and `ref`. The token reaches `curl` on its standard input only
   (`--config -`), never a command line, a file, a message or `:checkhealth`, which tells where a token would come
   from with `Token.source` and runs nothing. Every token source is tied to a host: `forge.token` is a function
   given the host, a command holding `{host}`, or a table of hosts, never a bare token or a command for no host in
   particular. An option that may hold a token is checked so that an issue tells only the value's type. A fetch
-  holds no live thread, so it keeps `Store.update`'s `change` pure
-  and tells `threads` once after (`Threads.sync_dir`), as "Two writers of one file" says.
+  holds no live thread, so it keeps `Store.update`'s `change` pure and tells `threads` once after
+  (`Threads.sync_dir`), as "Two writers of one file" says.
+- **Claiming a thread folder.** No folke plugin guards a refresh against a write in flight: snacks renders
+  refreshes in the order they arrive and deletes nothing. A fetch deletes the thread files of review threads gone
+  from the forge, so `lua/parley/forge/flow.lua` keeps one rule per thread folder: a list of review threads is
+  applied only if no write to the folder was in flight at any moment since the list was asked for. Writes (a post, a
+  reply, a resolve) queue, one at a time in the order started, and are never dropped, as a cut-off write's outcome
+  is unknown. A write drops a running fetch: its late answers are ignored and its `curl` is left to finish, and it
+  runs again from the start once the folder's writes are done, its `done` called once, when that run ends. A fetch
+  started while writes are queued waits for them. An explicit fetch replaces a running or waiting one, which ends
+  silently with "replaced by another fetch"; a quiet fetch gives way to any other, ending silently with "already
+  fetching". A fetch checks `flow:fresh()` (no write started since its run began) before it applies a list, so the
+  rule is written where it is enforced.
+- **Which processes may block.** Local `git` is run and waited for (`run_git` in `lua/parley/store.lua`,
+  `Remote.of` in `lua/parley/forge/remote.lua`), as sidekick's `Util.exec` (`lua/sidekick/util.lua`) and snacks'
+  `lua/snacks/gitbrowse.lua` wait on local commands, without a time limit. A request to a forge (`Http.request`)
+  and a `forge.token` command (`lua/parley/forge/token.lua`, stopped after `Token.timeout_ms`) never block: each is
+  run with `vim.system` and an exit callback, and answers on the main loop.
 - **The two forms of a base.** A thread's `base` is a snapshot of the text (`{ snapshot }`) or a commit and path
   (`{ commit, path }`), the form a fetched review thread has. The text a base names is read only through
   `Store.base_text` (a fetch first reads the commit texts it needs with one git process, `Store.prime`, into what
@@ -228,11 +262,14 @@ parley: `init.lua` (`setup`, forwarding to `actions.lua`), `config.lua`, `util.l
 `command.lua` (`:Parley`), and `view/` for drawing: `view/init.lua` (the autocommands that keep threads drawn),
 `view/code_win.lua` and `view/thread_buf.lua` (the classes of section 15), `view/layout.lua`, `view/render.lua`,
 `view/highlights.lua` and `view/workarounds.lua`, and `forge/` for reading a forge's review threads:
-`forge/init.lua` (the registry of forges, `apply`, the fetch and `setup`, which fetches when a branch's first file is
-opened), `forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
-`forge/http.lua` (a request through `curl`), `forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/`
-(`init.lua`, the provider; `api.lua`, its requests and paging; `map.lua`, its review threads as thread fields). Outside
-`lua/`, `claude/` is the Claude Code plugin (its
+`forge/init.lua` (the provider types, the registry of forges, and `apply`, `refetched`, `fetch` and `setup`
+forwarding to their modules), `forge/apply.lua` (fetched review threads written into thread files, and the fetch's
+counts), `forge/flow.lua` (`parley.ForgeFlow`, a flow on a forge run as a coroutine, the claim on each thread folder,
+and the way from a thread folder to a forge), `forge/fetch.lua` (the fetch, by thread folder or by buffer, and the
+fetch when a branch's first file is opened), `forge/http.lua` (a request through `curl`), `forge/remote.lua` (a
+checkout's host and repo), `forge/token.lua` (where a host's token comes from), `forge/ATLAS-LICENSE`, and a folder
+per provider, `forge/gitlab/` (`init.lua`, the provider; `api.lua`, its requests and paging; `map.lua`, its review
+threads as thread fields). Outside `lua/`, `claude/` is the Claude Code plugin (its
 `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's entry script,
 `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 
@@ -681,7 +718,7 @@ parley:
   making a thread buffer never makes its handlers again after the view's.
 - A subscription that must happen once (`Threads.on_change`, `ThreadBuf.on_redraw`,
   `Workarounds.on_textoff_change`) is guarded by a module-local `did_subscribe`, as in `watch.lua` and
-  `forge/init.lua`, which make no autocommands of their own. This guard is parley's own: no
+  `forge/fetch.lua`, which make no autocommands of their own. This guard is parley's own: no
   folke plugin has one ("Where folke has no pattern").
 - `desc` on every autocommand says whose it is (`"parley: view"`); nothing searches by it.
 - parley has no disable, so no group is ever deleted.
@@ -1067,9 +1104,17 @@ parley:
   service for the whole of Neovim. `agent` keeps its state in module locals (the Claude terminal last sent to, and
   the start that waits for Claude to be ready), as sidekick's `status.lua` does. `cli` is a module of the tool's
   commands, run by `claude/skills/parley/parley.lua` outside the editor; `claude/` holds no Lua module.
-- `forge` (`lua/parley/forge/init.lua`) is a module too, one service for all of Neovim, keeping its state in module
-  locals as sidekick's `status.lua` does: the thread folders being fetched, who the user is on each host, and the
-  thread folders looked at for a first-open fetch this session, whatever the answer.
+- `forge` (`lua/parley/forge/`) is modules too, one service for all of Neovim. The registry of forges is on `M`
+  (`Forge.forges` in `forge/init.lua`), as trouble keeps `M.sources`; the rest of the state is in module locals, as
+  sidekick's `status.lua` keeps it: `forge/flow.lua` holds each thread folder's claim (the fetch running, the fetch
+  waiting, the writes queued and the count of writes started) and who the user is on each host, and
+  `forge/fetch.lua` the thread folders looked at for a first-open fetch this session, whatever the answer.
+- `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
+  connection, and the folder's count of writes started when its run began. Its lifetime is kept by thread folder,
+  in the folder's claim, and other modules make it only through the module, by that folder (`Flow.start(dir, opts)`;
+  the body is handed the flow), so it takes the second shape, as snacks' `scroll.lua` `State`: the class table
+  `Flow` is private and the file returns `M`. Its ending, once only, does what `close` does: it leaves the claim and
+  ignores every late callback.
 
 Who may change what:
 
@@ -1123,6 +1168,13 @@ Where parley departs from folke on purpose. Each is also stated where it applies
   and leaves the sign-in to it ("Forges"). parley needs no program but `git` and `curl`.
 - **A provider interface for forges** (`parley.Forge`), with nothing outside a provider's folder naming its forge,
   where snacks.gh is GitHub only ("Forges").
+- **Forge flows are coroutines run by `parley.ForgeFlow`** (`lua/parley/forge/flow.lua`), where folke has no single
+  way: snacks waits in a coroutine only inside a picker's finder, and sidekick has no coroutine ("A sequence of
+  asynchronous calls").
+- **A transport notifies nothing; the flow decides what the user hears.** `Http.request` and `Token.get` give a
+  failure back to their caller, where snacks' `lua/snacks/gh/api.lua` and sidekick's `Util.exec` notify ("Forges").
+- **`Forge.register` replaces a forge registered before under the name**, where trouble's `M.register`
+  (`lua/trouble/sources/init.lua`) errors on a second registration ("A backend registered by name").
 
 ## Review checklist
 
