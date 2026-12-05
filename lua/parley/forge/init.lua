@@ -30,7 +30,7 @@ local fetching = {}
 -- Who the user is on each host, with the forge and token that were asked.
 ---@type table<string, { forge: parley.Forge, token: string, name: string }>
 local users = {}
--- The thread folders a fetch was started for on opening one of their files, this session.
+-- The thread folders looked at for a first-open fetch this session, whatever the answer.
 ---@type table<string, true>
 local tried = {}
 local did_subscribe = false

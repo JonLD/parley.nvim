@@ -144,13 +144,15 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   `env_token` reading the forge's own environment variable, the four calls made through `Http.request` with the
   forge's own authorisation header and paging, and its own mapping of review comments to `parley.ForgeThread`), one
   line in `M.forges`, and a paragraph of the README. Nothing in `threads`, `store`, `format`, `carry`, the view, the
-  tool or the fetch changes. Only `lua/parley/forge/gitlab/` names GitLab, its URLs, headers, fields or environment
-  variables; `tests/unit/config_test.lua` fails on them anywhere else under `lua/`, but for the comments of the
-  `forge` defaults and the registry line. Everything else names a forge through the provider's `title`, `noun` and
-  `ref`. The token reaches `curl` on its standard input only (`--config -`), never a command line, a file, a
-  message or `:checkhealth`, which tells where a token would come from with `Token.source` and runs nothing. A fetch
-  holds no live thread, so it keeps `Store.update`'s `change` pure and tells `threads` once after
-  (`Threads.sync_dir`), as "Two writers of one file" says.
+  tool or the fetch changes, except the review thread header's label and words: the `GL` label
+  (`lua/parley/view/highlights.lua`) and `MR discussion` and `MR draft, not posted` (`lua/parley/view/render.lua`)
+  are still GitLab's, and are to come from the provider. Only `lua/parley/forge/gitlab/` names GitLab, its URLs,
+  headers, fields or environment variables; `tests/unit/config_test.lua` fails on them anywhere else under `lua/`,
+  but for the comments of the `forge` defaults and the registry line. Everything else, that header aside, names a
+  forge through the provider's `title`, `noun` and `ref`. The token reaches `curl` on its standard input only
+  (`--config -`), never a command line, a file, a message or `:checkhealth`, which tells where a token would come
+  from with `Token.source` and runs nothing. A fetch holds no live thread, so it keeps `Store.update`'s `change` pure
+  and tells `threads` once after (`Threads.sync_dir`), as "Two writers of one file" says.
 - **The two forms of a base.** A thread's `base` is a snapshot of the text (`{ snapshot }`) or a commit and path
   (`{ commit, path }`), the form a fetched discussion has. The text a base names is read only through
   `Store.base_text`, and `Carry.place` is the one function that finds a thread's lines from it; `Carry.outdated` is
@@ -1047,7 +1049,7 @@ parley:
   commands, run by `claude/skills/parley/parley.lua` outside the editor; `claude/` holds no Lua module.
 - `forge` (`lua/parley/forge/init.lua`) is a module too, one service for all of Neovim, keeping its state in module
   locals as sidekick's `status.lua` does: the thread folders being fetched, who the user is on each host, and the
-  thread folders a first-open fetch was started for.
+  thread folders looked at for a first-open fetch this session, whatever the answer.
 
 Who may change what:
 
