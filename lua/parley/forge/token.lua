@@ -8,6 +8,7 @@ local M = {}
 local found = {}
 
 --- Milliseconds a token command may take before it is stopped.
+---@private
 M.timeout_ms = 30000
 
 ---@param value any

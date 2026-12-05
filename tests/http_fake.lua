@@ -7,12 +7,12 @@ local Fake = {}
 ---@type fun(req: parley.HttpRequest, cb: fun(res: parley.HttpResult))|nil
 local real
 
---- Each request asked, in order, headers included.
+--- Each request asked, in order, headers and body included.
 ---@type parley.HttpRequest[]
 Fake.requests = {}
 
---- Replaces `Http.request`. `routes` maps `"GET <url>"`, the url exactly as asked, to the result to give, such as
---- `{ status = 200, json = ... }` or `{ status = 500, err = "..." }`; any other request answers 404.
+--- Replaces `Http.request`. `routes` maps `"<METHOD> <url>"`, the url exactly as asked, to the result to give,
+--- such as `{ status = 200, json = ... }` or `{ status = 500, err = "..." }`; any other request answers 404.
 ---@param routes table<string, parley.HttpResult>
 function Fake.install(routes)
     real = real or Http.request

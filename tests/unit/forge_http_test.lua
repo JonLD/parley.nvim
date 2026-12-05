@@ -11,6 +11,31 @@ local function req(url)
     return { method = "GET", url = url or "https://h.example/api/thing?x=1", headers = { ["X-Token"] = TOKEN } }
 end
 
+--- A POST of `body`, with `headers` besides the token's.
+---@param body table
+---@param headers? table<string, string>
+---@return parley.HttpRequest
+local function post(body, headers)
+    local request = req()
+    request.method = "POST"
+    request.body = body
+    request.headers = vim.tbl_extend("force", request.headers, headers or {})
+    return request
+end
+
+--- The value of the config line `<name> = "..."`, read back as curl reads it, or nil when there is none.
+---@param stdin string
+---@param name string
+---@return string|nil
+local function config_value(stdin, name)
+    for _, line in ipairs(vim.split(stdin, "\n", { plain = true })) do
+        local value = line:match("^" .. vim.pesc(name) .. ' = "(.*)"$')
+        if value then
+            return (value:gsub("\\(.)", "%1"))
+        end
+    end
+end
+
 --- Runs `request` against the made-up curl answering as `answer` says (its keys are the fake's variables without
 --- their prefix), and returns the result, what curl was given on standard input and its arguments. The result must
 --- come once, on the main loop, and never hold the token.
@@ -62,6 +87,81 @@ return {
             H.has(stdin, 'request = "GET"')
             H.has(stdin, "connect-timeout = 10")
             H.has(stdin, "max-time = 60")
+            H.ok(not stdin:find("data-raw", 1, true), "a GET with no body sent one")
+            H.ok(not stdin:lower():find("content-type", 1, true), "a GET with no body sent a content type")
+        end,
+    },
+    {
+        "a POST's body goes in the config text as JSON, with a JSON content type, and never in the arguments",
+        function()
+            local body = { body = 'a "note"\nover two lines\\', position = { new_line = 3 } }
+            local res, stdin, args = fetch({ BODY = '{"id":7}', STATUS = "201" }, post(body))
+            H.eq(res, { status = 201, json = { id = 7 } })
+            H.eq(args, { "--config -" })
+            H.has(stdin, 'request = "POST"')
+            H.has(stdin, 'header = "Content-Type: application/json"')
+            H.eq(vim.json.decode(config_value(stdin, "data-raw")), body)
+        end,
+    },
+    {
+        "a body keeps the content type the request gives, whatever its capitals",
+        function()
+            local _, stdin = fetch(
+                { BODY = "{}", STATUS = "200" },
+                post({ a = 1 }, { ["content-type"] = "application/merge-patch+json" })
+            )
+            H.has(stdin, 'header = "content-type: application/merge-patch+json"')
+            H.ok(not stdin:find("application/json", 1, true), "a second content type was sent")
+        end,
+    },
+    {
+        "a body string starting with @ is sent as text, never read as a file name",
+        function()
+            local body = { body = "@notes.txt" }
+            local _, stdin = fetch({ BODY = "{}", STATUS = "200" }, post(body))
+            H.eq(vim.json.decode(config_value(stdin, "data-raw")), body)
+            for _, line in ipairs(vim.split(stdin, "\n", { plain = true })) do
+                local option = line:match("^(data[%w%-]*) =")
+                H.ok(not option or option == "data-raw", "the body was sent with " .. tostring(option))
+            end
+        end,
+    },
+    {
+        "an empty or white-space body with a 2xx status is no data and no error",
+        function()
+            H.eq(fetch({ BODY = "", STATUS = "200" }), { status = 200 })
+            H.eq(fetch({ BODY = " \t ", STATUS = "201" }), { status = 201 })
+        end,
+    },
+    {
+        "a 204 with no body is no data and no error",
+        function()
+            H.eq(fetch({ STATUS = "204" }), { status = 204 })
+        end,
+    },
+    {
+        "an empty body with a status outside 200-299 is still an error",
+        function()
+            H.eq(fetch({ BODY = "", STATUS = "500" }), { status = 500, err = "HTTP 500" })
+            H.eq(fetch({ BODY = "  ", STATUS = "404" }), { status = 404, err = "HTTP 404" })
+        end,
+    },
+    {
+        "curl failing to resolve the host or to connect is unsent",
+        function()
+            local res = fetch({ EXIT = "6", STDERR = "curl: (6) Could not resolve host: h.example\n" })
+            H.eq(res, { err = "curl failed (6): curl: (6) Could not resolve host: h.example", unsent = true })
+            res = fetch({ EXIT = "7", STDERR = "curl: (7) Failed to connect to h.example port 443\n" })
+            H.eq(res, { err = "curl failed (7): curl: (7) Failed to connect to h.example port 443", unsent = true })
+        end,
+    },
+    {
+        "curl timing out or getting an empty reply leaves unsent unset, as the forge may have had the request",
+        function()
+            H.eq(fetch({ EXIT = "28" }), { err = "curl failed (28)" })
+            H.eq(fetch({ EXIT = "52", STDERR = "curl: (52) Empty reply from server\n" }), {
+                err = "curl failed (52): curl: (52) Empty reply from server",
+            })
         end,
     },
     {
@@ -109,11 +209,10 @@ return {
         end,
     },
     {
-        "curl that cannot be started says so, and the callback still runs once",
+        "curl that cannot be started says so, is unsent, and the callback still runs once",
         function()
             local res = fetch({}, nil, { "no-such-program-xyz" })
-            H.eq(res.err, "could not start no-such-program-xyz")
-            H.eq(res.status, nil)
+            H.eq(res, { err = "could not start no-such-program-xyz", unsent = true })
         end,
     },
     {

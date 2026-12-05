@@ -15,22 +15,34 @@ function M.encode(s)
     end))
 end
 
---- Asks for `https://<host>/api/v4<path>` with the token in the `PRIVATE-TOKEN` header. `cb` gets the decoded answer,
---- or nil, the error and its HTTP status, on the main loop. Notifies nothing.
+--- Sends `method` to `https://<host>/api/v4<path>` with the token in the `PRIVATE-TOKEN` header and `body`, when
+--- given, as JSON. `cb` gets the decoded answer (nil for an empty one), or nil, the error and its HTTP status, on the
+--- main loop. Notifies nothing.
 ---@param conn parley.Conn
+---@param method parley.HttpMethod
 ---@param path string
+---@param body table|nil
 ---@param cb fun(json: any|nil, err: string|nil, status: integer|nil)
-function M.get(conn, path, cb)
+function M.request(conn, method, path, body, cb)
     Http.request({
-        method = "GET",
+        method = method,
         url = ("https://%s/api/v4%s"):format(conn.host, path),
         headers = { ["PRIVATE-TOKEN"] = conn.token },
+        body = body,
     }, function(res)
         if res.err then
             return cb(nil, res.err, res.status)
         end
         cb(res.json)
     end)
+end
+
+--- `request` with GET and no body.
+---@param conn parley.Conn
+---@param path string
+---@param cb fun(json: any|nil, err: string|nil, status: integer|nil)
+function M.get(conn, path, cb)
+    M.request(conn, "GET", path, nil, cb)
 end
 
 --- `get` for a list: asks for its pages of 100 in turn until one has fewer, and gives every item of them, or nil, the
