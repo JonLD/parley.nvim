@@ -1,6 +1,7 @@
 local Agent = require("parley.agent")
 local CodeWin = require("parley.view.code_win")
 local Forge = require("parley.forge")
+local Format = require("parley.format")
 local Pane = require("parley.pane")
 local ThreadBuf = require("parley.view.thread_buf")
 local Threads = require("parley.threads")
@@ -237,7 +238,7 @@ function M.resolve()
     local thread, _, buf, inside = under_cursor()
     if not thread then
         return
-    elseif thread.forge then
+    elseif Format.is_fetched(thread) then
         Util.warn("resolving a posted discussion comes with posting, which is not built yet")
         return
     end

@@ -257,6 +257,8 @@ return {
             local p = H.project({ ["a.lua"] = numbered(40) })
             local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
             local child = start(p)
+            -- Without the watcher, only the save sees the change.
+            child:lua([[require("parley.watch").stop_all()]])
             change_file(t, function(thread)
                 table.insert(thread.comments, { author = "Claude", time = "2026-01-02T00:00:00Z", lines = { "yes" } })
                 thread.reply = { "better" }
@@ -288,6 +290,8 @@ return {
             local p = H.project({ ["a.lua"] = numbered(40) })
             local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
             local child = start(p)
+            -- Without the watcher, only the save sees the change.
+            child:lua([[require("parley.watch").stop_all()]])
             change_file(t, function(thread)
                 table.insert(thread.comments, { author = "Claude", time = "2026-01-02T00:00:00Z", lines = { "yes" } })
                 thread.reply = { "better" }

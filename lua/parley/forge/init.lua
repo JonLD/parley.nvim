@@ -35,9 +35,6 @@ local users = {}
 local tried = {}
 local did_subscribe = false
 
--- The fields that say where a thread is.
-local POSITION = { "path", "side", "first", "last", "base" }
-
 ---@class parley.Conn: parley.Remote
 ---@field token string
 
@@ -48,7 +45,8 @@ local POSITION = { "path", "side", "first", "last", "base" }
 ---@field state "open"|"merged"|"closed"
 ---@field refs? table the forge's own commit ids for it
 
----@class parley.ForgeThread: the fields of one inline discussion, for Format.new
+--- The fields of one inline discussion, for Format.new.
+---@class parley.ForgeThread
 ---@field id string the thread id to use when the discussion has no file yet
 ---@field path string
 ---@field side "new"|"old"
@@ -91,24 +89,53 @@ function M.get(name)
     return module and require(module) or nil
 end
 
+--- The name `forge.hosts` gives the forge of `host`, or nil.
+---@param host string lower case
+---@return string|nil
+local function named_forge(host)
+    for named, name in pairs(Config.forge.hosts) do
+        if named:lower() == host then
+            return name
+        end
+    end
+end
+
+--- The names of the forges parley knows, sorted.
+---@return string[]
+local function known_names()
+    local names = vim.tbl_keys(M.forges)
+    table.sort(names)
+    return names
+end
+
 --- The forge of `host`: the one `forge.hosts` names for it, else the first, by name, that serves it.
 ---@param host string
 ---@return parley.Forge|nil
 function M.of(host)
     host = host:lower()
-    for named, name in pairs(Config.forge.hosts) do
-        if named:lower() == host then
-            return M.get(name)
-        end
+    local name = named_forge(host)
+    if name then
+        return M.get(name)
     end
-    local names = vim.tbl_keys(M.forges)
-    table.sort(names)
-    for _, name in ipairs(names) do
-        local forge = M.get(name)
+    for _, known in ipairs(known_names()) do
+        local forge = M.get(known)
         if forge and forge.serves(host) then
             return forge
         end
     end
+end
+
+--- Why `M.of` gives no forge for `host`.
+---@param host string
+---@return string
+local function no_forge(host)
+    host = host:lower()
+    local known, name = table.concat(known_names(), ", "), named_forge(host)
+    if name then
+        return ("forge.hosts names %s for %s, but parley knows no such forge (it knows %s)"):format(name, host, known)
+    end
+    local msg = "no forge parley knows (%s) serves %s by its name: if one of them does, name it in forge.hosts"
+    return msg:format(known, host)
 end
 
 --- Whether `thread` is on a discussion of `request`.
@@ -117,12 +144,11 @@ end
 ---@return boolean
 local function of_request(thread, request)
     local ref = thread.forge
-    return type(ref) == "table"
+    return Format.is_fetched(thread)
         and ref.name == request.forge
         and ref.host == request.host
         and ref.project == request.project
         and ref.number == request.number
-        and type(ref.discussion) == "string"
 end
 
 --- The word a fetch of `request` marks a thread with when its discussion is gone from the forge.
@@ -142,12 +168,6 @@ function M.refetched(thread)
     return request ~= nil and of_request(thread, request) and thread.outdated ~= gone_mark(request)
 end
 
----@param thread parley.Thread
----@return boolean
-local function has_reply(thread)
-    return thread.reply ~= nil and table.concat(thread.reply, "\n"):find("%S") ~= nil
-end
-
 --- The thread as its file holds it.
 ---@param thread parley.Thread
 ---@return parley.Thread
@@ -164,7 +184,7 @@ end
 local function not_a_discussion(given, request)
     if type(given) ~= "table" then
         return "it is not a table"
-    elseif type(given.id) ~= "string" or not given.id:match("^[%w%-]+$") then
+    elseif not Format.is_id(given.id) then
         return "its id is not a thread id"
     elseif not of_request(given, request) then
         return "it is not a discussion of this request"
@@ -184,7 +204,7 @@ local function build(given, theirs, gone)
     if theirs then
         fields.id, fields.reply = theirs.id, theirs.reply
         if vim.deep_equal(theirs.forge.position, given.forge.position) then
-            for _, key in ipairs(POSITION) do
+            for _, key in ipairs(Format.POSITION) do
                 fields[key] = theirs[key]
             end
             fields.outdated = theirs.outdated ~= gone and theirs.outdated or false
@@ -251,12 +271,11 @@ function M.apply(dir, request, threads)
     -- none, as then any discussion may be among those given.
     local given = {} ---@type table<string, true>|false
     for _, fields in ipairs(threads) do
-        local named = type(fields) == "table" and type(fields.forge) == "table" and fields.forge.discussion
-        if type(named) ~= "string" then
+        if not (type(fields) == "table" and Format.is_fetched(fields)) then
             given = false
             break
         end
-        given[named] = true
+        given[fields.forge.discussion] = true
     end
 
     for _, fields in ipairs(threads) do
@@ -313,7 +332,7 @@ function M.apply(dir, request, threads)
                 elseif not (of_request(theirs, request) and theirs.forge.discussion == discussion) then
                     return nil
                 end
-                keep = has_reply(theirs)
+                keep = Format.has_reply(theirs)
                 if not keep or theirs.outdated == gone then
                     return nil
                 end
@@ -442,7 +461,7 @@ function M.fetch(buf, opts)
         local host = remote.host
         local forge = M.of(host)
         if not forge then
-            return refuse(("parley does not know what serves %s: set forge.hosts"):format(host))
+            return refuse(no_forge(host))
         elseif not opts.number and info.branch == "@detached" then
             return refuse(("not on a branch: name the %s, :Parley fetch <number>"):format(forge.noun))
         elseif quiet and not Token.source(host, forge) then
@@ -507,13 +526,16 @@ function M.fetch(buf, opts)
             )
         end
 
-        --- Gives `cb` request `number` as the forge has it now.
-        local function fetch_request(number, cb)
+        --- Gives `cb` request `number` as the forge has it now, or calls `missing`, when given, if the forge has no
+        --- such request.
+        local function fetch_request(number, cb, missing)
             forge.request(
                 conn,
                 number,
                 step(function(request, err, status)
-                    if type(request) ~= "table" then
+                    if type(request) ~= "table" and status == 404 and missing then
+                        return missing()
+                    elseif type(request) ~= "table" then
                         return failed(("could not fetch %s: %s"):format(forge.ref(number), err or "no answer"), status)
                     end
                     cb(request)
@@ -567,7 +589,7 @@ function M.fetch(buf, opts)
         end
 
         --- Gives `cb` the request to fetch: the one asked for, the one last fetched while it is open, or the
-        --- branch's open one.
+        --- branch's open one, else the one last fetched if the forge still has it.
         local function choose(cb)
             if opts.number then
                 return fetch_request(opts.number, cb)
@@ -579,6 +601,8 @@ function M.fetch(buf, opts)
                         return cb(request)
                     end
                     open_request(cb, request)
+                end, function()
+                    open_request(cb)
                 end)
             end
             open_request(cb)

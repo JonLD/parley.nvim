@@ -291,4 +291,35 @@ return {
             H.ok(not Format.serialise(t):find("forge", 1, true))
         end,
     },
+    {
+        "a fetched discussion is a thread with a forge ref whose discussion is a string",
+        function()
+            H.eq(Format.is_fetched(thread({ forge = { name = "fake", discussion = "d1" } })), true)
+            H.eq(Format.is_fetched(thread({ forge = { name = "fake", discussion = 7 } })), false)
+            H.eq(Format.is_fetched(thread({ forge = { name = "fake" } })), false)
+            H.eq(Format.is_fetched(thread({ forge = "d1" })), false)
+            H.eq(Format.is_fetched(thread()), false)
+        end,
+    },
+    {
+        "a reply is one with text that is not blank",
+        function()
+            H.eq(Format.has_reply(thread({ reply = { "", "x" } })), true)
+            H.eq(Format.has_reply(thread({ reply = { "", " \t" } })), false)
+            H.eq(Format.has_reply(thread({ reply = {} })), false)
+            local none = thread()
+            none.reply = nil
+            H.eq(Format.has_reply(none), false)
+        end,
+    },
+    {
+        "a thread id is letters, digits and dashes only",
+        function()
+            H.eq(Format.is_id("20261202T164700Z-3fa2"), true)
+            for _, bad in ipairs({ "", "../x", "a/b", "a b", "a.md", 7 }) do
+                H.eq(Format.is_id(bad), false, tostring(bad))
+            end
+            H.eq(Format.POSITION, { "path", "side", "first", "last", "base" })
+        end,
+    },
 }

@@ -15,7 +15,7 @@ local M = {}
 ---@field name string the forge's name, its provider's key in the registry
 ---@field host string
 ---@field project string "group/sub/repo"
----@field number integer the merge request's
+---@field number integer the request's
 ---@field discussion string the forge's id for it
 ---@field position table the forge's own position object, read only by its provider
 
@@ -54,6 +54,9 @@ local NOT_IN_COMMENT_JSON = { lines = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
 local KINDS = { ai = true, review = true }
 local SIDES = { new = true, old = true }
+
+--- The fields of a thread that say where it is.
+M.POSITION = { "path", "side", "first", "last", "base" }
 
 local function is_string(v)
     return type(v) == "string"
@@ -439,6 +442,27 @@ function M.new(fields)
         error("parley: a new thread's " .. bad)
     end
     return thread
+end
+
+--- Whether `thread` is on a discussion fetched from a forge: it has a forge ref naming the discussion.
+---@param thread table a thread, or the fields of one
+---@return boolean
+function M.is_fetched(thread)
+    return type(thread.forge) == "table" and type(thread.forge.discussion) == "string"
+end
+
+--- Whether `thread` has an unsent reply with any text in it.
+---@param thread parley.Thread
+---@return boolean
+function M.has_reply(thread)
+    return thread.reply ~= nil and table.concat(thread.reply, "\n"):find("%S") ~= nil
+end
+
+--- Whether `value` is a thread id: letters, digits and "-" only, so it cannot name a path.
+---@param value any
+---@return boolean
+function M.is_id(value)
+    return type(value) == "string" and value:match("^[%w%-]+$") ~= nil
 end
 
 --- Whether `thread` is an unresolved AI thread whose last comment marks it ready to resolve. Any comment after the

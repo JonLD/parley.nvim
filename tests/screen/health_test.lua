@@ -276,6 +276,38 @@ return {
         end,
     },
     {
+        "a hand-edited request file's title and state that are not strings show as missing",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            H.git(p.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
+            local Store = require("parley.store")
+            require("parley.config").setup({ dir = p.base })
+            local dir = assert(Store.locate(p.root)).dir
+            vim.fn.mkdir(dir, "p")
+            local request = {
+                forge = "fake",
+                host = "forge.example",
+                project = "group/repo",
+                number = 7,
+                title = { "not", "a", "title" },
+                fetched = "2026-12-02T16:47:00Z",
+            }
+            H.write(dir .. "/request.json", { vim.json.encode(request) })
+            local child = H.child()
+            child:lua(
+                [[
+                    package.path = ... .. "/?.lua;" .. package.path
+                    require("tests.forge_fake").install()
+                ]],
+                H.root
+            )
+            child:lua([[require("parley").setup(...)]], { dir = p.base, forge = { auto_fetch = false } })
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.has(report, "OK #7 [title missing] (state missing), its discussions fetched 2026-12-02T16:47:00Z")
+        end,
+    },
+    {
         "the forge section says why there is none for a checkout without an origin",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })

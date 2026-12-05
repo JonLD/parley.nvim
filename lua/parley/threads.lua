@@ -125,9 +125,6 @@ local function as_saved(thread)
     return copy
 end
 
--- The fields that say where a thread is shown.
-local POSITION = { "path", "side", "first", "last", "base" }
-
 -- Defined below, with placing.
 local place_again
 
@@ -144,7 +141,7 @@ end
 local function take_in(thread, result, disk)
     local merged = result.thread
     local moved = false
-    for _, k in ipairs(POSITION) do
+    for _, k in ipairs(Format.POSITION) do
         moved = moved or not vim.deep_equal(thread[k], merged[k])
     end
     local resolved = thread.resolved
@@ -621,7 +618,7 @@ function M.rebase(buf)
             end
             -- A fetched thread's lines are the reviewer's, so that they were rewritten outlasts the new base.
             local saved = placed.outdated
-            if thread.forge then
+            if Format.is_fetched(thread) then
                 saved = Carry.outdated(thread.kind, placed, thread.rt.saved_outdated)
             end
             thread.first, thread.last = first, last

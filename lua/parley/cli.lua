@@ -132,17 +132,12 @@ local function is_waiting(thread)
 end
 
 ---@param thread parley.Thread
-local function has_draft(thread)
-    return thread.reply ~= nil and table.concat(thread.reply, "\n"):find("%S") ~= nil
-end
-
----@param thread parley.Thread
 ---@param where parley.CliPlace
 ---@return string
 local function flags_of(thread, where)
     local set = vim.tbl_extend("force", {}, where.flags)
     set.waiting = is_waiting(thread) or nil
-    set.draft = has_draft(thread) or nil
+    set.draft = Format.has_reply(thread) or nil
     set["ready to resolve"] = Format.ready_to_resolve(thread) or nil
     set.resolved = thread.resolved or nil
     local list = {}
@@ -169,11 +164,11 @@ local function file_of(repo, id)
     return vim.fs.joinpath(repo.dir, id .. ".md")
 end
 
---- Why `id` is not a thread id, or nil when it is. Only letters, digits and "-" pass, so an id cannot name a path.
+--- Why `id` is not a thread id, or nil when it is.
 ---@param id string
 ---@return string|nil
 local function not_an_id(id)
-    if not id:match("^[%w%-]+$") then
+    if not Format.is_id(id) then
         return "not a thread id: " .. id
     end
 end
@@ -277,7 +272,7 @@ local function shown(repo, id)
         vim.list_extend(out, { "", ("%s (%s):"):format(comment.author, comment.time) })
         vim.list_extend(out, comment.lines)
     end
-    if has_draft(thread) then
+    if Format.has_reply(thread) then
         vim.list_extend(out, { "", "unsent (draft):" })
         vim.list_extend(out, thread.reply)
     end

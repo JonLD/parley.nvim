@@ -132,6 +132,24 @@ return {
         end,
     },
     {
+        "outdated gives placing's word, else outdated for a rewritten range of a thread that is not an AI thread",
+        function()
+            local function placed(outdated, changed)
+                return { first = 1, last = 1, outdated = outdated, changed = changed, shown = true }
+            end
+            for _, word in ipairs({ Carry.REMOVED, Carry.UNSURE, Carry.NO_COMMIT }) do
+                H.eq(Carry.outdated("ai", placed(word, true)), word)
+                H.eq(Carry.outdated("review", placed(word, false), Carry.CHANGED), word)
+            end
+            H.eq(Carry.outdated("review", placed(false, true)), Carry.CHANGED)
+            H.eq(Carry.outdated("review", placed(false, true), false), Carry.CHANGED)
+            H.eq(Carry.outdated("review", placed(false, true), "not on Fake any more"), false)
+            H.eq(Carry.outdated("ai", placed(false, true)), false)
+            H.eq(Carry.outdated("review", placed(false, false)), false)
+            H.eq(Carry.outdated("ai", placed(false, false)), false)
+        end,
+    },
+    {
         "the flags' words",
         function()
             H.eq(

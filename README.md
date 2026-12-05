@@ -92,8 +92,8 @@ parley.nvim comes with the following defaults:
     -- milliseconds to wait after the last edit of a thread before writing
     -- its file
     save_delay_ms = 500,
-    -- what the bar left of a thread is coloured by: "kind" (AI or MR) or
-    -- "author"
+    -- what the bar left of a thread is coloured by: "kind" (AI or
+    -- review) or "author"
     bars = "kind",
     -- Keys mapped in attached code buffers and thread buffers; false
     -- turns one off.
@@ -290,8 +290,9 @@ A fetch runs:
 - the first time a file of a branch is opened in a session, when `forge.auto_fetch` is on (the default) and the
   checkout's `origin` is on a host a forge serves and that has a token. It says nothing when there is nothing to
   fetch, and with several open merge requests for the branch it only says so;
-- on `:Parley fetch`: the merge request last fetched for the branch while it is open, otherwise the branch's open
-  one, chosen from a list when there are several;
+- on `:Parley fetch`: the merge request last fetched for the branch while it is open. Once it is merged or closed,
+  or the forge no longer has it, the branch's open one, chosen from a list when there are several; when the branch
+  has none open, the one last fetched again, if the forge still has it;
 - on `:Parley fetch <number>`: that merge request.
 
 Each fetch takes in what changed on the forge: new discussions and comments, edits and resolved discussions. An
@@ -327,8 +328,7 @@ A token on its own, or a command without `{host}`, is not tied to a host: parley
 The token reaches `curl` on its standard input only: it is never on a command line, in a file, in a message or in
 `:checkhealth`. When the forge refuses it, parley says to check `forge.token`, and asks for it again on the next fetch.
 
-A suggested key, in the `keys` spec above: `{ "<leader>if", "<Cmd>Parley fetch<CR>", desc = "Fetch merge request
-(Parley)" }`.
+The suggested `keys` spec above maps `<leader>if` to `:Parley fetch`.
 
 Nothing is posted to the forge yet. A fetched discussion cannot be resolved from parley; a review draft of your own,
 which is not on the forge, can. Nor can a fetched discussion be deleted while the next fetch would bring it back: one

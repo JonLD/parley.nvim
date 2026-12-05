@@ -59,8 +59,8 @@ local defaults = {
     -- milliseconds to wait after the last edit of a thread before writing
     -- its file
     save_delay_ms = 500,
-    -- what the bar left of a thread is coloured by: "kind" (AI or MR) or
-    -- "author"
+    -- what the bar left of a thread is coloured by: "kind" (AI or
+    -- review) or "author"
     bars = "kind",
     -- Keys mapped in attached code buffers and thread buffers; false
     -- turns one off.

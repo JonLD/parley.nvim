@@ -242,7 +242,10 @@ local function check_forge(info)
     if request then
         local of = Forge.get(request.forge)
         local ref = of and of.ref(request.number) or tostring(request.number)
-        health.ok(("%s %s (%s), its discussions fetched %s"):format(ref, request.title, request.state, request.fetched))
+        -- The file may have been edited by hand: a field that is not a string is shown as missing.
+        local title = type(request.title) == "string" and request.title or "[title missing]"
+        local state = type(request.state) == "string" and request.state or "state missing"
+        health.ok(("%s %s (%s), its discussions fetched %s"):format(ref, title, state, request.fetched))
     else
         health.info("nothing has been fetched for this branch: run :Parley fetch")
     end

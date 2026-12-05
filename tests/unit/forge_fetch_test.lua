@@ -15,9 +15,6 @@ local TOKENS = { ["forge.example"] = TOKEN, ["gitlab.example.com"] = TOKEN }
 local REMOTE = "git@forge.example:group/repo.git"
 local GONE = "not on Fake any more"
 
--- Every message notified and every error `done` was given, in every test, for the last test to look through.
-local said = {}
-
 ---@param n integer
 ---@param word string
 ---@return string[]
@@ -192,9 +189,30 @@ end
 -- The notifications of the test running, as { msg, level }.
 local notes = {}
 
+---@param text any
+---@return boolean
+local function holds_token(text)
+    return tostring(text):find(TOKEN, 1, true) ~= nil
+end
+
+--- Runs `body` with every notification kept in `notes`, then checks that none held the token.
+local function noting(body, ...)
+    notes = {}
+    local leaked = false
+    local notify = vim.notify
+    vim.notify = function(msg, level)
+        table.insert(notes, { msg, level })
+        leaked = leaked or holds_token(msg)
+    end
+    local ok, err = pcall(body, ...)
+    vim.notify = notify
+    assert(ok, err)
+    H.eq(leaked, false, "a message held the token")
+end
+
 --- Runs `body` with a project whose `origin` is `remote` (`REMOTE` when nil, none when false) and branch `main`, its
---- a.lua open and every notification kept in `notes`; then takes the made-up forge away, which `body` installs, and
---- puts everything back.
+--- a.lua open and every notification kept in `notes`, none holding the token; then takes the made-up forge away,
+--- which `body` installs, and puts everything back.
 local function with_fetch(remote, body)
     local p = project()
     if remote ~= false then
@@ -202,28 +220,23 @@ local function with_fetch(remote, body)
     end
     vim.cmd.edit(vim.fn.fnameescape(p.root .. "/a.lua"))
     p.buf = vim.api.nvim_get_current_buf()
-    notes = {}
-    local notify, select = vim.notify, vim.ui.select
-    vim.notify = function(msg, level)
-        table.insert(notes, { msg, level })
-        table.insert(said, msg)
-    end
-    local ok, err = pcall(body, p)
+    local select = vim.ui.select
+    local ok, err = pcall(noting, body, p)
     Fake.uninstall()
-    vim.notify, vim.ui.select = notify, select
+    vim.ui.select = select
     vim.cmd("silent! %bwipeout!")
     Config.setup()
     assert(ok, err)
 end
 
---- Fetches for `p`'s a.lua and waits for `done`, which must be called once; returns what it was given.
+--- Fetches for `p`'s a.lua and waits for `done`, which must be called once and not with the token; returns what it
+--- was given.
 ---@return parley.FetchResult|nil, string|nil
 local function fetch(p, opts)
     local calls, result, err = 0, nil, nil
     opts = vim.tbl_extend("force", opts or {}, {
         done = function(r, e)
             calls, result, err = calls + 1, r, e
-            table.insert(said, e or "")
         end,
     })
     Forge.fetch(p.buf, opts)
@@ -235,6 +248,7 @@ local function fetch(p, opts)
     )
     vim.wait(20)
     H.eq(calls, 1, "done was called " .. calls .. " times")
+    H.eq(err ~= nil and holds_token(err), false, "the fetch's error holds the token")
     return result, err
 end
 
@@ -650,6 +664,9 @@ return {
                     refs = { head = "h7" },
                 })
                 H.eq(notes, { { "parley: fetched #7: 6 discussions, 6 new", vim.log.levels.INFO } })
+                for name, file in pairs(folder(p)) do
+                    H.eq(holds_token(file.text), false, name .. " holds the token")
+                end
             end)
         end,
     },
@@ -833,7 +850,8 @@ return {
                 { false, "this checkout has no origin remote" },
                 {
                     "git@other.example:group/repo.git",
-                    "parley does not know what serves other.example: set forge.hosts",
+                    "no forge parley knows (fake, gitlab) serves other.example by its name: if one of them does, name "
+                        .. "it in forge.hosts",
                 },
             }
             for _, case in ipairs(cases) do
@@ -853,6 +871,55 @@ return {
                     H.eq(Fake.calls, {})
                 end)
             end
+        end,
+    },
+    {
+        "a host forge.hosts names a forge parley does not know for is said, and nothing when quiet",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }))
+                local tokens = {}
+                local forge = { token = counting(tokens), hosts = { ["Forge.Example"] = "gitlub" }, auto_fetch = false }
+                Config.setup({ dir = Config.dir, forge = forge })
+                local want = "forge.hosts names gitlub for forge.example, but parley knows no such forge (it knows fake, "
+                    .. "gitlab)"
+                local result, err = fetch(p)
+                H.eq({ result, err }, { nil, want })
+                H.eq(messages(), { "parley: " .. want })
+                notes = {}
+                fetch(p, { quiet = true })
+                H.eq(notes, {})
+                H.eq(tokens.n, 0)
+                H.eq(Fake.calls, {})
+            end)
+        end,
+    },
+    {
+        "a stored request the forge does not have gives way to the branch's open one, but a number asked for does not",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(9, "Second") }))
+                assert(Store.write_request(p.dir, vim.tbl_extend("force", REQUEST, { number = 5 })))
+                local result = fetch(p)
+                H.eq(call_names(), { "user", "request", "open_requests", "request", "threads" })
+                H.eq({ Fake.calls[2][3], Fake.calls[4][3], Fake.calls[5][3].number }, { 5, 9, 9 })
+                H.eq(result and result.new, 6)
+                H.eq(messages(), { "parley: fetched #9: 6 discussions, 6 new" })
+                H.eq(assert(Store.read_request(p.dir)).number, 9)
+
+                notes = {}
+                local _, err = fetch(p, { number = 5 })
+                H.eq(err, "could not fetch #5: HTTP 404")
+                H.eq(messages(), { "parley: could not fetch #5: HTTP 404" })
+
+                -- With no open one either, there is nothing to fetch.
+                Fake.install(serve(p, {}))
+                assert(Store.write_request(p.dir, vim.tbl_extend("force", REQUEST, { number = 5 })))
+                notes = {}
+                _, err = fetch(p)
+                H.eq(err, "no open change request for branch main in group/repo on forge.example")
+                H.eq(call_names(), { "user", "request", "open_requests" })
+            end)
         end,
     },
     {
@@ -888,13 +955,7 @@ return {
                     json = vim.json.decode(text, { luanil = { object = true, array = true } }),
                 },
             })
-            notes = {}
-            local notify = vim.notify
-            vim.notify = function(msg, level)
-                table.insert(notes, { msg, level })
-                table.insert(said, msg)
-            end
-            local ok, err = pcall(function()
+            local ok, err = pcall(noting, function()
                 local result = fetch(p)
                 H.eq(messages(), { "parley: fetched !7: 6 discussions, 6 new" })
                 H.eq(result and result.hidden, 0)
@@ -903,8 +964,18 @@ return {
                 for _, thread in ipairs(threads) do
                     H.eq(thread.forge.name, "gitlab")
                 end
+
+                -- The same answer again writes nothing.
+                local before = folder(p)
+                before["request.json"] = nil
+                vim.wait(20)
+                result = fetch(p)
+                H.eq(messages()[2], "parley: fetched !7: 6 discussions, nothing new")
+                H.eq(result and result.names, {})
+                local after = folder(p)
+                after["request.json"] = nil
+                H.eq(after, before)
             end)
-            vim.notify = notify
             HttpFake.uninstall()
             vim.cmd("silent! %bwipeout!")
             Config.setup()
@@ -1043,6 +1114,23 @@ return {
         end,
     },
     {
+        "opening a file whose host a forge serves but has no token source fetches nothing, says nothing, runs nothing",
+        function()
+            with_fetch(nil, function(p)
+                Forge.setup()
+                local tokens = {}
+                set_auto({ ["other.example"] = counting(tokens) })
+                Fake.install(serve(p, { request(7, "First") }))
+                local a = open_file(p, "a.lua")
+                vim.wait(300)
+                H.eq(tokens.n, 0)
+                H.eq(Fake.calls, {})
+                H.eq(notes, {})
+                Threads.detach(a)
+            end)
+        end,
+    },
+    {
         "a thread folder is looked at once a session for the first-open fetch, with no forge for its host or no origin",
         function()
             local Remote = require("parley.forge.remote")
@@ -1057,7 +1145,6 @@ return {
                         local a = open_file(p, "a.lua")
                         local b = open_file(p, "b.lua")
                         H.ok(Threads.attach(a), "a.lua is not attached again")
-                        Threads.sync_dir(p.dir, nil)
                         vim.wait(200)
                         H.eq(asked.n, 1, tostring(remote))
                         Threads.detach(a)
@@ -1125,15 +1212,6 @@ return {
                 H.eq(#notes, 1)
                 Threads.detach(a)
             end)
-        end,
-    },
-    {
-        "no message or error of any fetch holds the token",
-        function()
-            H.ok(#said > 10, "too few messages to look through")
-            for _, msg in ipairs(said) do
-                H.eq(tostring(msg):find(TOKEN, 1, true), nil, msg)
-            end
         end,
     },
 }
