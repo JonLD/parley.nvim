@@ -457,10 +457,16 @@ function M.create(buf, kind, first, last)
     end
     local info = assert(Pane.of(buf))
     local folder = load(info.dir)
-    local snapshot, err = Store.put_snapshot(info.dir, Carry.text_of(buf))
-    if not snapshot then
-        Util.error(err)
-        return nil
+    local base ---@type parley.Base
+    if info.side == "old" and info.commit then
+        base = { commit = info.commit, path = info.path }
+    else
+        local snapshot, err = Store.put_snapshot(info.dir, Carry.text_of(buf))
+        if not snapshot then
+            Util.error(err)
+            return nil
+        end
+        base = { snapshot = snapshot }
     end
     local thread = Format.new({
         id = Store.new_id(),
@@ -469,11 +475,11 @@ function M.create(buf, kind, first, last)
         side = info.side,
         first = first,
         last = last,
-        base = { snapshot = snapshot },
+        base = base,
         reply = { "" },
     })
     thread.rt = { dir = info.dir, collapsed = false, saved_outdated = false }
-    err = select(2, write(thread))
+    local err = select(2, write(thread))
     if err then
         Util.error(err)
         return nil

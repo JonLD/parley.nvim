@@ -162,6 +162,57 @@ local tests = {
         end,
     },
     {
+        "a thread made in a commit's left pane is anchored to that commit, and shows wherever it is the left pane",
+        function()
+            local p = project()
+            local child = open(p, "HEAD~1..HEAD")
+            focus(child, panes(child).old)
+            child:keys("20G<leader>inon the commit<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.side, t.base }, { "old", { commit = H.git(p.root, "rev-parse", "HEAD~1"), path = "a.lua" } })
+            local snapshots = vim.fs.joinpath(Store.locate(p.root).dir, "snapshots")
+            H.eq(vim.fn.globpath(snapshots, "*", true, true), {})
+            child:cmd("DiffviewClose")
+            diffview(child, "DiffviewOpen HEAD~1")
+            local buf = panes(child).old
+            local first = child:lua(
+                [[
+                    local Threads = require("parley.threads")
+                    local list = Threads.for_buf(...)
+                    return #list == 1 and Threads.range(..., list[1]) or #list
+                ]],
+                buf
+            )
+            H.eq(first, 20)
+            H.eq(count(child, "You (draft)  on the commit"), 1)
+        end,
+    },
+    {
+        "a thread made in the index pane is anchored to a snapshot",
+        function()
+            local p = project()
+            local child = open(p)
+            focus(child, panes(child).old)
+            child:keys("20G<leader>inon the index<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.side, type(t.base.snapshot) }, { "old", "string" })
+        end,
+    },
+    {
+        "a thread made in a commit's right pane is anchored to a snapshot",
+        function()
+            local p = project()
+            local child = open(p, "HEAD~1..HEAD")
+            focus(child, panes(child).new)
+            child:keys("20G<leader>inon the new side<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.side, type(t.base.snapshot) }, { "new", "string" })
+        end,
+    },
+    {
         "a new-side thread shows in a commit pane, carried to that commit's text",
         function()
             local p = project()

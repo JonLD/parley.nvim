@@ -34,6 +34,7 @@ local SIDES = { a = "old", b = "new" }
 ---@field side "old"|"new"
 ---@field path string relative to `toplevel`
 ---@field toplevel string
+---@field commit? string the full commit id the pane shows, nil for the index or the working tree
 
 -- Whether a layout with panes `symbols` shows a two-way diff, in both panes or in "b" alone. A merge layout's panes
 -- (ours, the result, theirs, the base) are not sides of one diff.
@@ -52,14 +53,19 @@ end
 ---@return parley.DiffviewFile|nil
 local function diffview_entry(file)
     local ok, entry = pcall(function()
+        local Rev = package.loaded["diffview.vcs.rev"]
         return {
             buf = file.bufnr,
             side = SIDES[file.symbol],
             path = file.path,
             toplevel = file.adapter.ctx.toplevel,
+            commit = file.rev.type == Rev.RevType.COMMIT and file.rev.commit or nil,
         }
     end)
     if ok and type(entry.buf) == "number" and entry.side and type(entry.path) == "string" then
+        if type(entry.commit) ~= "string" then
+            entry.commit = nil
+        end
         return type(entry.toplevel) == "string" and entry or nil
     end
     return nil
@@ -101,7 +107,7 @@ end
 
 -- What diffview says of a buffer that is not a file buffer, as one string: "" when it does not show it.
 local function diffview_key(file)
-    return file and table.concat({ file.side, file.path, file.toplevel }, "\n") or ""
+    return file and table.concat({ file.side, file.path, file.toplevel, file.commit or "" }, "\n") or ""
 end
 
 -- A buffer diffview made for a revision: the side is the pane diffview put it in.
@@ -112,6 +118,7 @@ local function resolve_diffview(file)
     end
     info.path = vim.fs.normalize(file.path)
     info.side = file.side
+    info.commit = file.commit
     return info
 end
 
@@ -146,6 +153,8 @@ end
 ---@class parley.Pane: parley.Repo
 ---@field path string relative to `toplevel`, forward slashes
 ---@field side "new"|"old"
+---@field commit? string the full commit id a diffview pane shows; nil for a file buffer, the index or any pane
+---    diffview gives no commit for
 
 ---@return parley.Pane|nil
 function M.of(buf)
