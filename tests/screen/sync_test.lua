@@ -249,6 +249,37 @@ return {
         end,
     },
     {
+        "what a save takes in while the cursor is in the code is marked unread and changed by Claude",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
+            local child = start(p)
+            change_file(t, function(thread)
+                table.insert(thread.comments, { author = "Claude", time = "2026-01-02T00:00:00Z", lines = { "yes" } })
+                thread.reply = { "better" }
+            end)
+            -- Saves the thread as it is, so the save takes in what changed in its file.
+            child:lua([[
+                local Threads = require("parley.threads")
+                local thread = Threads.for_buf(0)[1]
+                Threads.set_reply(thread, thread.reply)
+                Threads.flush()
+            ]])
+            local saved = on_disk(t)
+            H.eq(
+                { texts(saved), saved.reply, saved.resolved },
+                { { "You: is this right?", "Claude: yes" }, { "better" }, false }
+            )
+            H.eq(
+                child:lua([[
+                    local rt = require("parley.threads").for_buf(0)[1].rt
+                    return { rt.unread or false, rt.changed or false }
+                ]]),
+                { true, true }
+            )
+        end,
+    },
+    {
         "what a save takes in is marked changed by Claude, and not unread in a resolved review thread",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
@@ -707,6 +738,25 @@ return {
             child:lua([[require("parley.threads").reload()]])
             child:settle()
             H.has(under(child, "line 5"), GONE)
+        end,
+    },
+    {
+        "a fetch that drops the discussion a reply is being typed in keeps the typed text and its file",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            local child = start_forge(p)
+            local a = discussion(head, 1, 5, { { REVIEWER, "please rename" } })
+            local b = discussion(head, 2, 12, { { REVIEWER, "and this" } })
+            fetch_in(child, { a, b })
+            local dir = dir_of(child)
+            child:keys("]r<leader>ir")
+            child:keys("hello")
+            H.eq(Store.read(dir, a.id).reply, nil)
+            fetch_in(child, { b })
+            H.eq(child:lua([[return vim.api.nvim_buf_get_lines(0, 0, -1, false)]]), { "please rename", "hello" })
+            local saved = assert(Store.read(dir, a.id))
+            H.eq({ saved.reply, saved.outdated }, { { "hello" }, GONE })
         end,
     },
 }

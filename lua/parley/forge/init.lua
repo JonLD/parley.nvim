@@ -152,7 +152,7 @@ end
 
 --- The thread `given` makes of its file as it is, `theirs`: the file's id and reply are kept, and so are where it is
 --- and how it is outdated while the forge's position is the same, unless it was marked `gone`. Nil and why not when
---- `given` holds fields a thread cannot have.
+--- `given` holds fields a thread file cannot hold, as one that would not read back.
 ---@param given parley.ForgeThread
 ---@param theirs parley.Thread|nil
 ---@param gone string
@@ -169,9 +169,15 @@ local function build(given, theirs, gone)
             fields.outdated = theirs.outdated ~= gone and theirs.outdated or false
         end
     end
-    local ok, thread = pcall(Format.new, fields)
+    local ok, thread, err = pcall(function()
+        local made = Format.new(fields)
+        local back, why = Format.parse(Format.serialise(made))
+        return back and made, why
+    end)
     if not ok then
         return nil, (tostring(thread):gsub("^.-:%d+: ", ""):gsub("^parley: ", ""))
+    elseif not thread then
+        return nil, ("it would not read back: %s"):format(err)
     end
     return thread
 end
@@ -186,9 +192,10 @@ local function unreadable(dir, id, text, err)
 end
 
 --- Writes the thread files of `request`'s discussions in `dir` from `threads`, each the fields of one, and removes
---- those of discussions no longer given, unless an unsent reply keeps one. Each file is found by its discussion, so
---- its id is kept. Files of anything else are left alone. Every file is changed through `Store.update`, and nothing
---- of Neovim's is touched.
+--- those of discussions no longer given, unless an unsent reply keeps one; none when an entry of `threads` names no
+--- discussion. A discussion its file cannot hold is in `errors`, and its file is left. Each file is found by its
+--- discussion, so its id is kept, and is written when what would be written differs, quote included. Files of
+--- anything else are left alone. Every file is changed through `Store.update`, and nothing of Neovim's is touched.
 ---@param dir string
 ---@param request parley.RequestFile
 ---@param threads parley.ForgeThread[]
@@ -208,14 +215,24 @@ function M.apply(dir, request, threads)
         end
     end
 
-    local given = {} ---@type table<string, true>
+    -- The discussions given, refused ones too, so that no file of theirs is taken for gone; false when an entry names
+    -- none, as then any discussion may be among those given.
+    local given = {} ---@type table<string, true>|false
+    for _, fields in ipairs(threads) do
+        local named = type(fields) == "table" and type(fields.forge) == "table" and fields.forge.discussion
+        if type(named) ~= "string" then
+            given = false
+            break
+        end
+        given[named] = true
+    end
+
     for _, fields in ipairs(threads) do
         local bad = not_a_discussion(fields, request)
         if bad then
             table.insert(result.errors, ("a discussion was not written: %s"):format(bad))
         else
             local discussion = fields.forge.discussion
-            given[discussion] = true
             local id = files[discussion] and files[discussion].id or fields.id
             -- What the last run of `change` made, and whether the file was new to it.
             local made, new
@@ -231,10 +248,12 @@ function M.apply(dir, request, threads)
                     return nil, ("discussion %s was not written: %s"):format(discussion, why)
                 end
                 made, new = thread, theirs == nil
-                if theirs and vim.deep_equal(thread, as_file(theirs)) then
+                -- Compared as written, so a quote that can be read now, as of a commit fetched since, is written.
+                local quote = Store.quote(dir, thread)
+                if text == Format.serialise(thread, quote) then
                     return nil
                 end
-                return thread, Store.quote(dir, thread)
+                return thread, quote
             end)
             if err then
                 table.insert(result.errors, err)
@@ -251,7 +270,7 @@ function M.apply(dir, request, threads)
     end
 
     for discussion, file in pairs(files) do
-        if not given[discussion] then
+        if given and not given[discussion] then
             local id = file.id
             -- Whether the last run of `change` found an unsent reply, or nil when the file is no longer this one's.
             local keep
@@ -444,6 +463,7 @@ function M.fetch(buf, opts)
                         table.insert(result.errors, write_err)
                     end
                     Threads.sync_dir(info.dir, result.names)
+                    Threads.place_unplaced(info.dir)
                     local notes = { { summary(forge, request.number, result), vim.log.levels.INFO } }
                     if #result.errors > 0 then
                         local what = #result.errors == 1 and "a problem" or #result.errors .. " problems"

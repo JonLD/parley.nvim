@@ -749,6 +749,35 @@ function M.sync_dir(dir, names)
     end
 end
 
+--- Places each live thread of the loaded folder `dir` that is not placed in an attached buffer of its path and side,
+--- as one whose commit was missing when it was placed, and may be there now.
+function M.place_unplaced(dir)
+    local folder = folders[dir]
+    if not folder then
+        return
+    end
+    local ids = vim.tbl_keys(folder.threads)
+    table.sort(ids)
+    local placed = {} ---@type table<integer, true>
+    for _, id in ipairs(ids) do
+        local thread = folder.threads[id]
+        for _, buf in ipairs(bufs_of(dir, thread.path, thread.side)) do
+            local marks = attached[buf][id]
+            if not (marks and marks.thread == thread) then
+                place(buf, thread, Carry.text_of(buf))
+                if attached[buf][id] then
+                    placed[buf] = true
+                end
+            end
+        end
+    end
+    local bufs = vim.tbl_keys(placed)
+    table.sort(bufs)
+    for _, buf in ipairs(bufs) do
+        emit("placed", nil, buf)
+    end
+end
+
 --- The cursor has been in `thread`: what Claude wrote or changed in it is no longer new.
 function M.seen(thread)
     thread = live(thread)

@@ -6,6 +6,7 @@ local Format = require("parley.format")
 local H = require("tests.harness")
 local HttpFake = require("tests.http_fake")
 local Store = require("parley.store")
+local Threads = require("parley.threads")
 
 -- A token no message would hold by chance.
 local TOKEN = "s3cret-TOKEN"
@@ -493,13 +494,76 @@ return {
             local p = project()
             with_fake({}, function()
                 local list = six(p)
+                for n = 7, 9 do
+                    list[n] = discussion(p, n)
+                end
                 list[1].first = 0
                 list[2] = "not a discussion"
                 list[3].id = "../outside"
-                local result = apply(p, list)
-                H.eq(#result.errors, 3)
+                list[4].comments = "x"
+                list[5].comments = { "a string" }
+                list[6].comments[1].author = nil
+                local result
+                local ok, err = pcall(function()
+                    result = apply(p, list)
+                end)
+                H.ok(ok, err)
+                H.eq(#result.errors, 6)
+                local errors = table.concat(result.errors, "\n")
+                for n = 4, 6 do
+                    H.has(errors, "discussion d" .. n .. " was not written")
+                end
                 H.eq(result.new, 3)
-                H.eq(#md_files(p), 3)
+                H.eq(md_files(p), { list[7].id .. ".md", list[8].id .. ".md", list[9].id .. ".md" })
+                local _, problems = Store.load(p.dir)
+                H.eq(problems, {})
+            end)
+        end,
+    },
+    {
+        "a refused discussion keeps its file, and an entry that names no discussion takes no file away",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local before = folder(p)
+                local broken = vim.deepcopy(list)
+                broken[1].comments = "x"
+                local result = apply(p, broken)
+                H.eq({ #result.errors, result.removed, result.kept }, { 1, 0, 0 })
+                H.has(result.errors[1], "discussion d1 was not written")
+                H.eq(folder(p), before)
+
+                local nameless = vim.list_slice(list, 1, 5)
+                table.insert(nameless, { id = "20261201T000000Z-0001" })
+                result = apply(p, nameless)
+                H.eq({ #result.errors, result.removed, result.kept }, { 1, 0, 0 })
+                H.eq(folder(p), before)
+            end)
+        end,
+    },
+    {
+        "a thread on a commit that is not in the repo is shown by the fetch after the commit comes",
+        function()
+            with_fetch(nil, function(p)
+                local other = H.git_repo({ ["a.lua"] = numbered(50, "far") })
+                local d = discussion(p, 1)
+                d.base = { commit = H.git(other, "rev-parse", "HEAD"), path = "a.lua" }
+                Fake.install({ requests = { request(7, "First") }, threads = { d } })
+                H.ok(Threads.attach(p.buf), "a.lua is not attached")
+                local result = fetch(p)
+                H.eq(result and result.hidden, 1)
+                H.has(messages()[1], "1 on a commit that is not in this repo (git fetch may bring it)")
+                H.eq(Threads.range(p.buf, assert(Threads.get(p.dir, d.id))), nil)
+                H.eq(text_of(path_of(p, d.id)):find("far 5", 1, true), nil)
+
+                H.git(p.root, "fetch", "-q", other, "main")
+                result = fetch(p)
+                H.eq(result and result.hidden, 0)
+                H.eq({ Threads.range(p.buf, assert(Threads.get(p.dir, d.id))) }, { 5, 5 })
+                H.has(text_of(path_of(p, d.id)), "```\nfar 5\n```")
+                Threads.detach(p.buf)
             end)
         end,
     },
