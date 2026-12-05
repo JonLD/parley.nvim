@@ -223,7 +223,7 @@ return {
             )
             child:lua(
                 [[require("parley").setup(...)]],
-                { dir = p.base, forge = { token = "s3cret-TOKEN", auto_fetch = false } }
+                { dir = p.base, forge = { token = { ["forge.example"] = "s3cret-TOKEN" }, auto_fetch = false } }
             )
             edit(child, p.root .. "/a.lua")
             local report = health(child)

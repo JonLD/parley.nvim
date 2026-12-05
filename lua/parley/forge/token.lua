@@ -14,14 +14,22 @@ local function is_command(value)
     return type(value) == "table" and #value > 0 and vim.islist(value)
 end
 
---- What `forge.token` gives for `host`: a string, a function, a command, or nil. A list is a command for every host;
---- any other table maps hosts to one of the others.
+--- What `forge.token` gives for `host`: a string, a function, a command, or nil. At the top, only a function or a
+--- command with `{host}` in it counts, so a token is always tied to a host; any other table maps hosts to a token, a
+--- function or a command.
 ---@param host string lower case
 ---@return string|function|string[]|nil
 local function option(host)
     local token = Config.forge.token
-    if type(token) ~= "table" or is_command(token) then
+    if type(token) == "function" then
         return token
+    elseif is_command(token) then
+        local for_host = vim.iter(token):any(function(item)
+            return type(item) == "string" and item:find("{host}", 1, true) ~= nil
+        end)
+        return for_host and token or nil
+    elseif type(token) ~= "table" then
+        return nil
     end
     for named, value in pairs(token) do
         if named:lower() == host then

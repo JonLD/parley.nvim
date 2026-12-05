@@ -10,6 +10,8 @@ local Threads = require("parley.threads")
 
 -- A token no message would hold by chance.
 local TOKEN = "s3cret-TOKEN"
+-- `forge.token` with the token for each host of these tests.
+local TOKENS = { ["forge.example"] = TOKEN, ["gitlab.example.com"] = TOKEN }
 local REMOTE = "git@forge.example:group/repo.git"
 local GONE = "not on Fake any more"
 
@@ -35,7 +37,7 @@ local function project()
     H.write(p.root .. "/a.lua", numbered(50, "line"))
     H.commit(p.root)
     p.head = H.git(p.root, "rev-parse", "HEAD")
-    Config.setup({ dir = p.base, forge = { token = TOKEN, auto_fetch = false } })
+    Config.setup({ dir = p.base, forge = { token = TOKENS, auto_fetch = false } })
     p.dir = assert(Store.locate(p.root)).dir
     return p
 end
@@ -841,7 +843,7 @@ return {
             H.commit(p.root)
             local head = H.git(p.root, "rev-parse", "HEAD")
             H.git(p.root, "remote", "add", "origin", "git@gitlab.example.com:group/repo.git")
-            Config.setup({ dir = p.base, forge = { token = TOKEN, auto_fetch = false } })
+            Config.setup({ dir = p.base, forge = { token = TOKENS, auto_fetch = false } })
             vim.cmd.edit(vim.fn.fnameescape(p.root .. "/src/a.lua"))
             p.buf = vim.api.nvim_get_current_buf()
             p.dir = assert(Store.locate(p.root)).dir
@@ -893,7 +895,7 @@ return {
         function()
             with_fetch(nil, function(p)
                 Forge.setup()
-                set_auto(TOKEN)
+                set_auto(TOKENS)
                 H.write(p.root .. "/b.lua", { "b" })
                 Fake.install(serve(p, { request(7, "First") }))
                 local a = open_file(p, "a.lua")
@@ -911,7 +913,7 @@ return {
             end)
             -- Quietly: nothing is said when there is nothing to fetch, and no request is chosen.
             with_fetch(nil, function(p)
-                set_auto(TOKEN)
+                set_auto(TOKENS)
                 Fake.install(serve(p, { request(7, "First"), request(9, "Second") }))
                 vim.ui.select = function()
                     error("asked to choose on opening a file")
@@ -925,7 +927,7 @@ return {
                 Threads.detach(a)
             end)
             with_fetch(nil, function(p)
-                set_auto(TOKEN)
+                set_auto(TOKENS)
                 Fake.install(serve(p, { request(7, "First", { state = "merged" }) }))
                 local a = open_file(p, "a.lua")
                 wait_for(function()
@@ -942,7 +944,7 @@ return {
         function()
             with_fetch(nil, function(p)
                 Forge.setup()
-                set_auto(TOKEN, false)
+                set_auto(TOKENS, false)
                 Fake.install(serve(p, { request(7, "First") }))
                 local a = open_file(p, "a.lua")
                 vim.wait(300)
@@ -957,7 +959,7 @@ return {
         function()
             with_fetch(nil, function(p)
                 Forge.setup()
-                set_auto(TOKEN)
+                set_auto(TOKENS)
                 Fake.install(serve(p, { request(7, "First") }))
                 local rev = vim.api.nvim_create_buf(true, false)
                 vim.bo[rev].buftype = "nofile"
@@ -1026,7 +1028,7 @@ return {
             for _, remote in ipairs({ "git@other.example:group/repo.git", false }) do
                 with_fetch(remote, function(p)
                     Forge.setup()
-                    set_auto(TOKEN)
+                    set_auto(TOKENS)
                     H.write(p.root .. "/b.lua", { "b" })
                     Fake.install(serve(p, { request(7, "First") }))
                     local asked = {}
@@ -1051,7 +1053,7 @@ return {
         function()
             with_fetch(nil, function(p)
                 Forge.setup()
-                set_auto(TOKEN)
+                set_auto(TOKENS)
                 H.write(p.root .. "/b.lua", { "b" })
                 local fail = { call = "threads", err = "HTTP 500", status = 500 }
                 Fake.install(serve(p, { request(7, "First") }, { fail = fail }))
@@ -1078,7 +1080,7 @@ return {
             local function looks()
                 local seen = {}
                 with_fetch("git@other.example:group/repo.git", function(p)
-                    set_auto(TOKEN)
+                    set_auto(TOKENS)
                     counting_calls(Pane, "of", seen, function()
                         Threads.detach(open_file(p, "a.lua"))
                     end)
@@ -1092,7 +1094,7 @@ return {
             with_fetch(nil, function(p)
                 Forge.setup()
                 Forge.setup()
-                set_auto(TOKEN)
+                set_auto(TOKENS)
                 Fake.install(serve(p, { request(7, "First") }))
                 local a = open_file(p, "a.lua")
                 wait_for(function()

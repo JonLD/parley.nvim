@@ -224,6 +224,8 @@ return {
                 { { agent = { focus = "yes" } }, "agent.focus", false },
                 { { forge = 3 }, "forge", { hosts = {}, auto_fetch = true } },
                 { { forge = { token = 3 } }, "forge.token", nil },
+                { { forge = { token = "t" } }, "forge.token", nil },
+                { { forge = { token = { "cmd", "--host" } } }, "forge.token", nil },
                 { { forge = { token = { 1, 2 } } }, "forge.token", nil },
                 { { forge = { token = { ["h"] = 3 } } }, "forge.token", nil },
                 { { forge = { hosts = { h = 3 } } }, "forge.hosts", {} },
@@ -324,6 +326,17 @@ return {
                 H.eq(#notes, 2)
                 H.has(notes[2], "opts.forge: expected a table, got a string")
                 H.eq(notes[2]:find("s3cret", 1, true), nil)
+                -- A token or a command not tied to a host is refused, and the issue says to name the host.
+                local forms = "a function, a command with {host} in it, or a table of hosts to a token, a function or a "
+                    .. "command"
+                for _, token in ipairs({ "s3cret", { "s3cret-cmd", "--host" } }) do
+                    notes = {}
+                    Config.setup({ forge = { token = token } })
+                    H.eq(#notes, 1)
+                    H.has(notes[1], ("opts.forge.token: expected %s, got a %s"):format(forms, type(token)))
+                    H.eq(notes[1]:find("s3cret", 1, true), nil)
+                    H.eq(Config.forge.token, nil)
+                end
             end)
             vim.notify = notify
             Config.setup()
@@ -343,11 +356,16 @@ return {
                     return "t"
                 end
                 for _, token in ipairs({
-                    "t",
                     fn,
                     { "cmd", "{host}" },
+                    { "cmd", "--host={host}", "x" },
                     {},
-                    { ["a.example"] = "t", ["b.example"] = fn, ["c.example"] = { "cmd", "{host}" } },
+                    {
+                        ["a.example"] = "t",
+                        ["b.example"] = fn,
+                        ["c.example"] = { "cmd", "{host}" },
+                        ["d.example"] = { "cmd" },
+                    },
                 }) do
                     Config.setup({ forge = { token = token, hosts = { ["x.example"] = "fake" }, auto_fetch = false } })
                     H.eq(notes, {})

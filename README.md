@@ -119,13 +119,14 @@ parley.nvim comes with the following defaults:
         focus = false,
     },
     forge = {
-        -- The token for a forge's API. nil: the one in the forge's own
-        -- environment variable, if it reads one. A string: the token. A
-        -- function(host) returning it. A command, a list of strings with
-        -- "{host}" for the host, printing it; it runs once a session per
-        -- host, so it can read a keyring, as GitLab's glab does with
+        -- The token for a forge's API, always tied to a host. nil: the
+        -- one in the forge's own environment variable, if it reads one. A
+        -- function(host) returning it, which must decide by the host. A
+        -- command, a list of strings with "{host}" for the host, printing
+        -- it; it runs once a session per host, so it can read a keyring,
+        -- as GitLab's glab does with
         -- { "glab", "config", "get", "token", "--host", "{host}" }. A
-        -- table of hosts to any of these.
+        -- table of hosts to the token, a function or a command.
         token = nil,
         -- The forge of each host it cannot tell by name, as
         -- { ["code.example.com"] = "gitlab" }.
@@ -309,15 +310,19 @@ opts = {
 }
 ```
 
-The token needs only to read the API (GitLab's `read_api` scope). `forge.token` can be:
+The token needs only to read the API (GitLab's `read_api` scope). A token is always tied to a host, so it is never
+sent to a host it was not issued for. `forge.token` can be:
 
 - `nil`: `$GITLAB_TOKEN`, for the host of `$GITLAB_URL`, or for gitlab.com when `$GITLAB_URL` is not set;
-- a string: the token;
-- a function, given the host, that returns the token;
+- a function, given the host, that returns the token for that host, or nil for a host it has none for: it must
+  decide by the host;
 - a command, a list of strings with `{host}` for the host, that prints the token. It runs once a session per host.
   With [glab](https://gitlab.com/gitlab-org/cli) logged in, this reads its token from the keyring:
   `{ "glab", "config", "get", "token", "--host", "{host}" }`;
-- a table of hosts to any of these.
+- a table of hosts to the token, a function or a command (a command here needs no `{host}`), as
+  `{ ["gitlab.example.com"] = "<token>" }`.
+
+A token on its own, or a command without `{host}`, is not tied to a host: parley refuses it as a wrong option.
 
 The token reaches `curl` on its standard input only: it is never on a command line, in a file, in a message or in
 `:checkhealth`. When the forge refuses it, parley says to check `forge.token`, and asks for it again on the next fetch.

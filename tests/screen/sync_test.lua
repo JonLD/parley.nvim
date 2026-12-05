@@ -129,7 +129,10 @@ local function start_forge(p, opts)
         H.root
     )
     child:lua(
-        [[require("parley").setup({ dir = ..., save_delay_ms = 400, forge = { token = "t", auto_fetch = false } })]],
+        [[
+            local forge = { token = { ["forge.example"] = "t" }, auto_fetch = false }
+            require("parley").setup({ dir = ..., save_delay_ms = 400, forge = forge })
+        ]],
         p.base
     )
     H.map_action_keys(child)

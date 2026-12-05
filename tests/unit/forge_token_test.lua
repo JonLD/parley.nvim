@@ -51,11 +51,33 @@ end
 
 return {
     {
-        "a string is the token for every host",
+        "a string or a command without {host}, set straight into the options, is no token and the environment is asked",
         function()
-            with_token("abc", nil, function(fake)
-                H.eq({ get("h.example", fake) }, { "abc" })
+            local spec = {
+                env = function(host)
+                    return host == "forge.example" and "env-t" or nil
+                end,
+            }
+            local script = echo_script()
+            for _, token in ipairs({ "s3cret-abc", nvim_l(script, "s3cret-abc") }) do
+                with_token(nil, spec, function(fake)
+                    Config.forge.token = token
+                    H.eq(Token.source("h.example", fake), nil)
+                    H.eq({ get("h.example", fake) }, { nil, "no token for h.example: set forge.token" })
+                    H.eq(Token.source("forge.example", fake), "env")
+                    H.eq({ get("forge.example", fake) }, { "env-t" })
+                end)
+            end
+            H.eq(H.read(script .. ".runs"), nil)
+        end,
+    },
+    {
+        "a command with {host} in it is run for any host",
+        function()
+            local script = echo_script()
+            with_token(nvim_l(script, "t-{host}"), nil, function(fake)
                 H.eq(Token.source("h.example", fake), "option")
+                H.eq({ get("h.example", fake) }, { "t-h.example" })
             end)
         end,
     },
@@ -108,7 +130,7 @@ return {
         function()
             local script = H.tmpdir() .. "/fail.lua"
             H.write(script, { "io.stdout:write('leaked-out')", "io.stderr:write('leaked-err')", "os.exit(3)" })
-            with_token(nvim_l(script), nil, function(fake)
+            with_token({ ["h.example"] = nvim_l(script) }, nil, function(fake)
                 H.eq({ get("h.example", fake) }, { nil, "the forge.token command failed for h.example (exit 3)" })
             end)
         end,
@@ -116,7 +138,7 @@ return {
     {
         "a command that cannot be started names its first word",
         function()
-            with_token({ "parley-no-such-program", "secret-arg" }, nil, function(fake)
+            with_token({ ["h.example"] = { "parley-no-such-program", "secret-arg" } }, nil, function(fake)
                 local token, err = get("h.example", fake)
                 H.eq(token, nil)
                 H.has(err, "parley-no-such-program")
@@ -126,7 +148,7 @@ return {
         end,
     },
     {
-        "a table of hosts gives each host its own token",
+        "a table of hosts gives each host its own token, and none to a host it does not name",
         function()
             local script = echo_script()
             local token = { ["a.example"] = "ta", ["B.Example"] = nvim_l(script, "{host}-tb") }

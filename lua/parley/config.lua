@@ -10,16 +10,18 @@ local M = {}
 ---@field agent? parley.AgentOpts
 ---@field forge? parley.ForgeOpts
 
---- A forge's token: the token, a function(host) giving it, or a command printing it.
----@alias parley.TokenSource string|fun(host: string): string|nil|string[]
+--- Where a host's token comes from: a function(host) giving it, deciding by the host, or a command printing it. At
+--- the top of `forge.token` a command must hold "{host}"; in a table of hosts it need not, and a value may also be
+--- the token itself.
+---@alias parley.TokenSource (fun(host: string): string|nil)|string[]
 
 ---@class parley.ForgeOpts
----@field token? parley.TokenSource|table<string, parley.TokenSource>
+---@field token? parley.TokenSource|table<string, string|parley.TokenSource>
 ---@field hosts? table<string, string>
 ---@field auto_fetch? boolean
 
 ---@class parley.ForgeConfig
----@field token parley.TokenSource|table<string, parley.TokenSource>|nil
+---@field token parley.TokenSource|table<string, string|parley.TokenSource>|nil
 ---@field hosts table<string, string>
 ---@field auto_fetch boolean
 
@@ -84,13 +86,14 @@ local defaults = {
         focus = false,
     },
     forge = {
-        -- The token for a forge's API. nil: the one in the forge's own
-        -- environment variable, if it reads one. A string: the token. A
-        -- function(host) returning it. A command, a list of strings with
-        -- "{host}" for the host, printing it; it runs once a session per
-        -- host, so it can read a keyring, as GitLab's glab does with
+        -- The token for a forge's API, always tied to a host. nil: the
+        -- one in the forge's own environment variable, if it reads one. A
+        -- function(host) returning it, which must decide by the host. A
+        -- command, a list of strings with "{host}" for the host, printing
+        -- it; it runs once a session per host, so it can read a keyring,
+        -- as GitLab's glab does with
         -- { "glab", "config", "get", "token", "--host", "{host}" }. A
-        -- table of hosts to any of these.
+        -- table of hosts to the token, a function or a command.
         token = nil,
         -- The forge of each host it cannot tell by name, as
         -- { ["code.example.com"] = "gitlab" }.
@@ -108,15 +111,12 @@ local options
 ---@type { key: string, msg: string }[]
 M.issues = {}
 
-local TOKEN_FORMS = "a string, a function, a command (a list of strings) or a table of hosts to these"
+local TOKEN_FORMS = "a function, a command with {host} in it, or a table of hosts to a token, a function or a command"
 
---- Whether `value` is a token, a function or a command: a list of one or more strings.
+--- Whether `value` is a command: a list of one or more strings.
 ---@param value any
 ---@return boolean
-local function token_source(value)
-    if type(value) == "string" or type(value) == "function" then
-        return true
-    end
+local function is_command(value)
     if type(value) ~= "table" or #value == 0 or not vim.islist(value) then
         return false
     end
@@ -128,18 +128,23 @@ local function token_source(value)
     return true
 end
 
---- Whether `value` fits `forge.token`: nil, a token source, or a table of hosts to token sources.
+--- Whether `value` fits `forge.token`: nil, a function, a command with `{host}` in it, or a table of hosts to a
+--- token, a function or a command. A token, or a command for no host in particular, is not tied to a host.
 ---@param value any
 ---@return boolean
 local function token_option(value)
-    if value == nil or token_source(value) then
+    if value == nil or type(value) == "function" then
         return true
-    end
-    if type(value) ~= "table" then
+    elseif is_command(value) then
+        return vim.iter(value):any(function(item)
+            return item:find("{host}", 1, true) ~= nil
+        end)
+    elseif type(value) ~= "table" then
         return false
     end
     for host, source in pairs(value) do
-        if type(host) ~= "string" or not token_source(source) then
+        local ok = type(source) == "string" or type(source) == "function" or is_command(source)
+        if type(host) ~= "string" or not ok then
             return false
         end
     end
