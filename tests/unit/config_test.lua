@@ -63,15 +63,18 @@ return {
     {
         "nothing outside the GitLab provider's folder is GitLab-shaped",
         function()
-            local patterns = { "[Gg]it[Ll]ab", "PRIVATE%-TOKEN", "api/v4", "%f[%w_]iid%f[^%w_]", "merge_request" }
+            -- The name in any capitalisation, so environment variables such as GITLAB_TOKEN are caught too.
+            local gitlab = "[Gg][Ii][Tt][Ll][Aa][Bb]"
+            H.ok(("local url = vim.env.GITLAB_URL"):find(gitlab), "the pattern misses an environment variable")
+            local patterns = { gitlab, "PRIVATE%-TOKEN", "api/v4", "%f[%w_]iid%f[^%w_]", "merge_request" }
             -- What may match, by file and pattern: lines matching `line` and, when `from` is given, inside a block that
             -- opens on a line matching `from` and closes on one matching `to`.
             local allowed = {
                 ["lua/parley/forge/init.lua"] = {
-                    { pattern = "[Gg]it[Ll]ab", line = '^    gitlab = "parley%.forge%.gitlab",$' },
+                    { pattern = gitlab, line = '^    gitlab = "parley%.forge%.gitlab",$' },
                 },
                 ["lua/parley/config.lua"] = {
-                    { pattern = "[Gg]it[Ll]ab", line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },
+                    { pattern = gitlab, line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },
                 },
             }
             local function within(lines, i, from, to)

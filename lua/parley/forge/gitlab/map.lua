@@ -55,12 +55,12 @@ local function author(user, me)
     return name or username or "unknown"
 end
 
---- A note's body as lines, without its last line end.
+--- A note's body as lines, without its last line end. A carriage return, alone or before a newline, ends a line.
 ---@param body any
 ---@return string[]
 local function lines(body)
     local text = type(body) == "string" and body or ""
-    text = text:gsub("\r\n", "\n"):gsub("\n$", "")
+    text = text:gsub("\r\n?", "\n"):gsub("\n$", "")
     return vim.split(text, "\n", { plain = true })
 end
 

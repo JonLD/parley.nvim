@@ -175,6 +175,18 @@ return {
         end,
     },
     {
+        "a lone carriage return ends a line, and the thread reads back the same",
+        function()
+            local d = fixture()[9]
+            d.notes[1].body = "a\r\r\nb"
+            d.notes[2].body = "c\rd\r"
+            local t = Map.thread(d, CTX)
+            H.eq({ t.comments[1].lines, t.comments[2].lines }, { { "a", "", "b" }, { "c", "d" } })
+            local thread = Format.new(vim.tbl_extend("force", t, { kind = "review" }))
+            H.eq(Format.parse(Format.serialise(thread)).comments, t.comments)
+        end,
+    },
+    {
         "a note's time that cannot be read is kept as it is, and the thread id uses now",
         function()
             local d = fixture()[1]
