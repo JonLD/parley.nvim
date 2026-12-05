@@ -10,10 +10,15 @@ local Fake = {}
 ---@field threads? parley.ForgeThread[]|fun(request: parley.ForgeRequest): parley.ForgeThread[]
 ---@field fail? { call: string, err: string, status?: integer } the call named fails with `err` and `status`
 ---@field env? fun(host: string): string|nil the forge's token from the environment
+---@field hold? string the call named answers only when the test calls the function it adds to `Fake.held`
 
 --- Each call made, in order, as `{ name, conn, ... }` with the call's other arguments but its callback.
 ---@type table[]
 Fake.calls = {}
+
+--- For each call held, in order, the function that gives its answer.
+---@type fun()[]
+Fake.held = {}
 
 --- Registers the made-up forge and returns it.
 ---@param spec? parley.FakeForgeSpec
@@ -21,12 +26,13 @@ Fake.calls = {}
 function Fake.install(spec)
     spec = spec or {}
     Fake.calls = {}
+    Fake.held = {}
 
     --- Records the call, then gives `value` to `cb` on the main loop, or the failure the spec names for this call, or
-    --- an `HTTP 404` when there is no value.
+    --- an `HTTP 404` when there is no value; a call the spec holds gives it when the test says.
     local function answer(name, args, cb, value)
         table.insert(Fake.calls, { name, unpack(args) })
-        vim.schedule(function()
+        local function give()
             local fail = spec.fail
             if fail and fail.call == name then
                 cb(nil, fail.err, fail.status)
@@ -35,7 +41,12 @@ function Fake.install(spec)
             else
                 cb(vim.deepcopy(value))
             end
-        end)
+        end
+        if spec.hold == name then
+            table.insert(Fake.held, give)
+        else
+            vim.schedule(give)
+        end
     end
 
     ---@type parley.Forge
@@ -82,6 +93,7 @@ end
 function Fake.uninstall()
     Forge.forges.fake = nil
     Fake.calls = {}
+    Fake.held = {}
 end
 
 return Fake

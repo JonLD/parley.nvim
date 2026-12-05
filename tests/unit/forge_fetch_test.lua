@@ -1,6 +1,8 @@
 local Carry = require("parley.carry")
 local Config = require("parley.config")
 local Fake = require("tests.forge_fake")
+local Fetch = require("parley.forge.fetch")
+local Flow = require("parley.forge.flow")
 local Forge = require("parley.forge")
 local Format = require("parley.format")
 local H = require("tests.harness")
@@ -229,17 +231,21 @@ local function with_fetch(remote, body)
     assert(ok, err)
 end
 
---- Fetches for `p`'s a.lua and waits for `done`, which must be called once and not with the token; returns what it
---- was given.
+--- Fetches for `p`'s a.lua, or for its thread folder with no checkout when `by_folder` is set, and waits for `done`,
+--- which must be called once and not with the token; returns what it was given.
 ---@return parley.FetchResult|nil, string|nil
-local function fetch(p, opts)
+local function fetch(p, opts, by_folder)
     local calls, result, err = 0, nil, nil
     opts = vim.tbl_extend("force", opts or {}, {
         done = function(r, e)
             calls, result, err = calls + 1, r, e
         end,
     })
-    Forge.fetch(p.buf, opts)
+    if by_folder then
+        Fetch.dir(p.dir, opts)
+    else
+        Forge.fetch(p.buf, opts)
+    end
     H.ok(
         vim.wait(5000, function()
             return calls > 0
@@ -250,6 +256,47 @@ local function fetch(p, opts)
     H.eq(calls, 1, "done was called " .. calls .. " times")
     H.eq(err ~= nil and holds_token(err), false, "the fetch's error holds the token")
     return result, err
+end
+
+--- Starts a fetch for `p`'s a.lua without waiting for it, and returns the record of its `done` calls: how many, and
+--- the last result and error.
+---@return { calls: integer, result: parley.FetchResult|nil, err: string|nil }
+local function start_fetch(p, opts)
+    local ended = { calls = 0 }
+    Forge.fetch(
+        p.buf,
+        vim.tbl_extend("force", opts or {}, {
+            done = function(result, err)
+                ended.calls, ended.result, ended.err = ended.calls + 1, result, err
+            end,
+        })
+    )
+    return ended
+end
+
+--- Waits until the made-up forge holds `n` answers.
+local function wait_held(n)
+    H.ok(
+        vim.wait(5000, function()
+            return #Fake.held >= n
+        end),
+        ("the made-up forge holds %d answers, not %d"):format(#Fake.held, n)
+    )
+end
+
+--- What the made-up forge answers, holding each list of review threads until the test gives it: three review
+--- threads the first time it is asked for them, six after that.
+---@return parley.FakeForgeSpec
+local function three_then_six(p)
+    local asked = 0
+    return serve(p, { request(7, "First") }, {
+        hold = "threads",
+        threads = function(given)
+            asked = asked + 1
+            local list = six(p, given.number)
+            return asked == 1 and vim.list_slice(list, 1, 3) or list
+        end,
+    })
 end
 
 ---@return string[]
@@ -837,29 +884,130 @@ return {
         end,
     },
     {
-        "a fetch started while one runs for the folder is refused",
+        "a fetch started while one runs for the folder replaces it, and the first one's late list is never applied",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(three_then_six(p))
+                local first = start_fetch(p)
+                wait_held(1)
+                local second = start_fetch(p)
+                H.eq({ first.calls, first.result, first.err }, { 1, nil, "replaced by another fetch" })
+                H.eq(notes, {})
+                wait_held(2)
+                Fake.held[1]()
+                H.eq(md_files(p), {})
+                H.eq((Store.read_request(p.dir)), nil)
+                H.eq(second.calls, 0)
+                Fake.held[2]()
+                H.eq({ second.calls, second.err }, { 1, nil })
+                H.eq({ second.result.total, second.result.new }, { 6, 6 })
+                H.eq(#md_files(p), 6)
+                H.eq(first.calls, 1)
+                local asked = { "open_requests", "request", "threads" }
+                H.eq(call_names(), { "user", asked[1], asked[2], asked[3], asked[1], asked[2], asked[3] })
+                H.eq(messages(), { "parley: fetched #7: 6 review threads, 6 new" })
+                Fake.install(serve(p, { request(7, "First") }))
+                fetch(p)
+                H.eq(messages()[2], "parley: fetched #7: 6 review threads, nothing new")
+            end)
+        end,
+    },
+    {
+        "a quiet fetch started while one runs for the folder gives way, and says nothing",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }, { hold = "threads" }))
+                local first = start_fetch(p)
+                wait_held(1)
+                local quiet = start_fetch(p, { quiet = true })
+                H.eq({ quiet.calls, quiet.result, quiet.err }, { 1, nil, "already fetching" })
+                H.eq(notes, {})
+                Fake.held[1]()
+                H.eq({ first.calls, first.err, first.result and first.result.new }, { 1, nil, 6 })
+                H.eq(#Fake.held, 1)
+                H.eq(messages(), { "parley: fetched #7: 6 review threads, 6 new" })
+            end)
+        end,
+    },
+    {
+        "a write started while a fetch waits for its list drops the fetch, which fetches a fresh list after the write",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(three_then_six(p))
+                local fetched = start_fetch(p)
+                wait_held(1)
+                local finish_write, written ---@type fun(...), any
+                Flow.start(p.dir, {
+                    kind = "write",
+                    done = function(result)
+                        written = result
+                    end,
+                    run = function(flow)
+                        return flow:await(function(cb)
+                            finish_write = cb
+                        end)
+                    end,
+                })
+                Fake.held[1]()
+                H.eq(md_files(p), {})
+                H.eq(fetched.calls, 0)
+                finish_write("posted")
+                H.eq(written, "posted")
+                wait_held(2)
+                H.eq(fetched.calls, 0)
+                Fake.held[2]()
+                H.eq({ fetched.calls, fetched.err }, { 1, nil })
+                H.eq({ fetched.result.total, fetched.result.new }, { 6, 6 })
+                H.eq(#md_files(p), 6)
+                H.eq(messages(), { "parley: fetched #7: 6 review threads, 6 new" })
+                vim.wait(100)
+                H.eq(fetched.calls, 1)
+            end)
+        end,
+    },
+    {
+        "a fetch by thread folder with no checkout fetches the stored request, and refuses when there is none",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First"), request(9, "Second") }))
+                local none = "no request was fetched into this thread folder"
+                local result, err = fetch(p, nil, true)
+                H.eq({ result, err }, { nil, none })
+                H.eq(notes, { { "parley: " .. none, vim.log.levels.WARN } })
+                notes = {}
+                fetch(p, { quiet = true }, true)
+                H.eq(notes, {})
+                H.eq(Fake.calls, {})
+
+                assert(Store.write_request(p.dir, vim.tbl_extend("force", REQUEST, { number = 9 })))
+                result = fetch(p, nil, true)
+                H.eq(call_names(), { "user", "request", "threads" })
+                H.eq({ Fake.calls[2][3], Fake.calls[3][3].number }, { 9, 9 })
+                H.eq(result and result.new, 6)
+                H.eq(messages(), { "parley: fetched #9: 6 review threads, 6 new" })
+                H.eq(assert(Store.read_request(p.dir)).number, 9)
+
+                local from = #Fake.calls + 1
+                fetch(p, { number = 7 }, true)
+                H.eq(call_names(from), { "request", "threads" })
+                H.eq(Fake.calls[from][3], 7)
+            end)
+        end,
+    },
+    {
+        "a fetch for a buffer that is not a file in a git repository is refused, and says nothing when quiet",
         function()
             with_fetch(nil, function(p)
                 Fake.install(serve(p, { request(7, "First") }))
-                local first
-                Forge.fetch(p.buf, {
-                    done = function(r)
-                        first = r or false
-                    end,
-                })
+                p.buf = vim.api.nvim_create_buf(true, true)
+                local want = "this buffer is not a file in a git repository"
                 local result, err = fetch(p)
-                H.eq({ result, err }, { nil, "already fetching" })
-                H.ok(
-                    vim.wait(5000, function()
-                        return first ~= nil
-                    end),
-                    "the first fetch did not finish"
-                )
-                H.ok(first, "the first fetch failed")
-                H.eq(call_names(), { "user", "open_requests", "request", "threads" })
-                H.eq(messages(), { "parley: already fetching", "parley: fetched #7: 6 review threads, 6 new" })
-                fetch(p)
-                H.eq(messages()[3], "parley: fetched #7: 6 review threads, nothing new")
+                H.eq({ result, err }, { nil, want })
+                H.eq(notes, { { "parley: " .. want, vim.log.levels.WARN } })
+                notes = {}
+                fetch(p, { quiet = true })
+                H.eq(notes, {})
+                H.eq(Fake.calls, {})
             end)
         end,
     },
