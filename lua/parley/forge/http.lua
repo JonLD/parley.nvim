@@ -52,13 +52,13 @@ function M.config(req)
     return table.concat(config, "\n") .. "\n"
 end
 
---- curl's stderr on one line, without any line that holds a header's value: a value may be a token.
----@param stderr string
+--- `text`, such as curl's stderr, on one line, without any line that holds a header's value: a value may be a token.
+---@param text string
 ---@param headers table<string, string>
 ---@return string
-local function stderr_text(stderr, headers)
+local function safe_text(text, headers)
     local kept = {}
-    for line in stderr:gmatch("[^\r\n]+") do
+    for line in text:gmatch("[^\r\n]+") do
         local secret = vim.iter(pairs(headers)):any(function(_, value)
             return value ~= "" and line:find(value, 1, true) ~= nil
         end)
@@ -75,7 +75,7 @@ end
 ---@return parley.HttpResult
 local function result(out, headers)
     if out.code ~= 0 then
-        local text = stderr_text(out.stderr or "", headers)
+        local text = safe_text(out.stderr or "", headers)
         return { err = ("curl failed (%d)"):format(out.code) .. (text ~= "" and (": " .. text) or "") }
     end
 
@@ -89,7 +89,8 @@ local function result(out, headers)
     local ok, json = pcall(vim.json.decode, stdout:sub(1, at - 1), { luanil = { object = true, array = true } })
     if status < 200 or status > 299 then
         local message = ok and type(json) == "table" and json.message
-        if type(message) == "string" then
+        message = type(message) == "string" and safe_text(message, headers) or ""
+        if message ~= "" then
             return { status = status, err = ("HTTP %d: %s"):format(status, message) }
         end
         return { status = status, err = ("HTTP %d"):format(status) }
@@ -116,7 +117,7 @@ function M.request(req, cb)
         answer(result(out, headers))
     end)
     if not ok then
-        answer({ err = ("could not start curl: %s did not run"):format(M.cmd[1]) })
+        answer({ err = ("could not start %s"):format(M.cmd[1]) })
     end
 end
 

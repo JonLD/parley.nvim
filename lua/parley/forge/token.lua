@@ -3,10 +3,12 @@ local Config = require("parley.config")
 local M = {}
 
 -- The token each host's function or command gave, by lower-cased host, with the function or command it came from:
--- a token is used again only while `forge.token` still holds that one (`setup` copies a command, so after a new
--- `setup` a command runs again).
+-- a token is used again while `forge.token` still holds the same function or table.
 ---@type table<string, { from: function|string[], token: string }>
 local found = {}
+
+--- Milliseconds a token command may take before it is stopped.
+M.timeout_ms = 30000
 
 ---@param value any
 ---@return boolean
@@ -38,8 +40,8 @@ local function option(host)
     end
 end
 
---- Runs the command, with each `{host}` in it replaced by the host, and gives `answer` its trimmed output. Neither
---- the output nor the arguments go in an error.
+--- Runs the command, with each `{host}` in it replaced by the host, and gives `answer` its trimmed output; one that
+--- takes longer than `M.timeout_ms` is stopped. Neither the output nor the arguments go in an error.
 ---@param cmd string[]
 ---@param host string
 ---@param answer fun(token: string|nil, err: string|nil)
@@ -49,8 +51,13 @@ local function run(cmd, host, answer)
             return host
         end))
     end, cmd)
-    local ok = pcall(vim.system, argv, { text = true }, function(res)
-        if res.code ~= 0 then
+    local limit, started = M.timeout_ms, vim.uv.hrtime()
+    local ok = pcall(vim.system, argv, { text = true, timeout = limit }, function(res)
+        -- `vim.system` gives a command it stopped the exit code 124, which a command may also give itself.
+        if res.code == 124 and (vim.uv.hrtime() - started) / 1e6 >= limit then
+            local msg = "the forge.token command gave no answer for %s in %g seconds"
+            return answer(nil, msg:format(host, limit / 1000))
+        elseif res.code ~= 0 then
             return answer(nil, ("the forge.token command failed for %s (exit %d)"):format(host, res.code))
         end
         local token = vim.trim(res.stdout or "")

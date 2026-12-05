@@ -112,8 +112,19 @@ return {
         "curl that cannot be started says so, and the callback still runs once",
         function()
             local res = fetch({}, nil, { "no-such-program-xyz" })
-            H.has(res.err, "could not start curl")
+            H.eq(res.err, "could not start no-such-program-xyz")
             H.eq(res.status, nil)
+        end,
+    },
+    {
+        "an error body whose message echoes the token gives no message",
+        function()
+            local message = vim.json.encode({ message = "bad header X-Token: " .. TOKEN })
+            local res = fetch({ BODY = message, STATUS = "401" })
+            H.eq(res, { status = 401, err = "HTTP 401" })
+            message = vim.json.encode({ message = "first line\nX-Token: " .. TOKEN })
+            res = fetch({ BODY = message, STATUS = "401" })
+            H.eq(res, { status = 401, err = "HTTP 401: first line" })
         end,
     },
     {

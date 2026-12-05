@@ -136,6 +136,24 @@ return {
         end,
     },
     {
+        "a command that gives no answer in time is stopped and says so, without its output or arguments",
+        function()
+            local script = H.tmpdir() .. "/slow.lua"
+            H.write(script, { "io.stdout:write('leaked-out')", "io.stdout:flush()", "vim.uv.sleep(20000)" })
+            local limit = Token.timeout_ms
+            Token.timeout_ms = 500
+            local ok, err = pcall(with_token, { ["h.example"] = nvim_l(script, "secret-arg") }, nil, function(fake)
+                H.eq({ get("h.example", fake) }, {
+                    nil,
+                    "the forge.token command gave no answer for h.example in 0.5 seconds",
+                })
+            end)
+            Token.timeout_ms = limit
+            assert(ok, err)
+            H.eq(Token.timeout_ms, 30000)
+        end,
+    },
+    {
         "a command that cannot be started names its first word",
         function()
             with_token({ ["h.example"] = { "parley-no-such-program", "secret-arg" } }, nil, function(fake)
