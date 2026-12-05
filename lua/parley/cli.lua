@@ -328,12 +328,6 @@ local function text_in(run)
     return vim.split(text, "\n", { plain = true })
 end
 
----@return parley.Comment
-local function claude_comment(lines)
-    local time = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]]
-    return { author = "Claude", time = time, lines = lines }
-end
-
 --- Reads thread `args[1]` from its file as it is now, gives it to `change`, and saves it, through `Store.update`, so
 --- a save Neovim makes meanwhile is read and changed again rather than lost. `change` returns an error message to
 --- leave the file alone.
@@ -389,7 +383,7 @@ function M.commands.reply(run, args)
         if thread.kind ~= "ai" then
             return ("%s is a GitLab thread; use draft to change its unsent text"):format(thread.id)
         end
-        local comment = claude_comment(lines)
+        local comment = Format.comment("Claude", lines)
         comment.ready_to_resolve = ready or nil
         table.insert(thread.comments, comment)
     end)
@@ -464,8 +458,7 @@ function M.commands.new(run, args)
     if not snapshot then
         return fail(run.io, snapshot_err)
     end
-    ---@type parley.Thread
-    local thread = {
+    local thread = Format.new({
         id = Store.new_id(),
         kind = "ai",
         path = file:sub(#prefix + 1),
@@ -473,13 +466,11 @@ function M.commands.new(run, args)
         first = first,
         last = last,
         base = { snapshot = snapshot },
-        resolved = false,
-        outdated = false,
         title = opts.title,
         severity = opts.severity,
-        comments = { claude_comment(lines) },
-        rt = { dir = repo.dir, collapsed = false },
-    }
+        comments = { Format.comment("Claude", lines) },
+    })
+    thread.rt = { dir = repo.dir, collapsed = false }
     local saved, save_err = Store.update(repo.dir, thread.id, function(_, there, read_err)
         if there or read_err then
             return nil, ("%s is there already"):format(file_of(repo, thread.id))

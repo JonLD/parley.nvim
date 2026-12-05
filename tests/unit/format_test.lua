@@ -170,6 +170,8 @@ return {
                 { comment({ author = 5 }), "author" },
                 { comment({ time = false }), "time" },
                 { comment({ ready_to_resolve = "yes" }), "ready_to_resolve" },
+                { marker({ forge = "gitlab" }), "forge" },
+                { comment({ forge_id = true }), "forge_id" },
             }
             for _, case in ipairs(cases) do
                 local t, err = Format.parse(case[1])
@@ -187,6 +189,87 @@ return {
                 { Format.parse(text) },
                 { nil, "thread marker: base must be an object with a string snapshot, or a string commit and path" }
             )
+        end,
+    },
+    {
+        "a time with a zone or fractions reads as UTC seconds",
+        function()
+            H.eq(Format.time("2026-12-02T16:47:00.123Z"), "2026-12-02T16:47:00Z")
+            H.eq(Format.time("2026-12-02T18:47:00.000+02:00"), "2026-12-02T16:47:00Z")
+            H.eq(Format.time("2026-12-31T23:30:00-01:00"), "2027-01-01T00:30:00Z")
+            H.eq(Format.time("2026-12-02T16:47:00Z"), "2026-12-02T16:47:00Z")
+            H.eq(Format.time("2024-03-01T00:30:00+01:00"), "2024-02-29T23:30:00Z", "a leap day")
+            H.eq(Format.time("yesterday"), nil)
+            H.eq(Format.time("2026-12-02T16:47:00"), nil, "no zone")
+            H.eq(Format.time("2026-02-30T16:47:00Z"), nil, "no such day")
+            H.eq(Format.time("2026-12-02T24:00:00Z"), nil, "no such hour")
+            H.ok(Format.now():match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$"))
+        end,
+    },
+    {
+        "a comment holds its author, time and lines; its time normalised, now when not given",
+        function()
+            H.eq(
+                Format.comment("Rev", { "hi" }, "2026-12-02T18:47:00.000+02:00"),
+                { author = "Rev", time = "2026-12-02T16:47:00Z", lines = { "hi" } }
+            )
+            local c = Format.comment("You", { "x" })
+            local keys = vim.tbl_keys(c)
+            table.sort(keys)
+            H.eq(keys, { "author", "lines", "time" })
+            H.ok(c.time:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$"))
+            H.ok(not pcall(Format.comment, "You", { "x" }, "yesterday"))
+        end,
+    },
+    {
+        "a new thread takes the defaults of a file, and refuses fields the marker would",
+        function()
+            local t = Format.new({
+                id = "x",
+                kind = "ai",
+                path = "a.lua",
+                side = "new",
+                first = 1,
+                last = 1,
+                base = { commit = "c", path = "a.lua" },
+            })
+            H.eq({ t.resolved, t.outdated, t.comments, t.rt }, { false, false, {}, nil })
+            H.ok(not pcall(Format.new, { id = "x", kind = "ai" }))
+            local given = Format.new(thread({ resolved = true, title = "t" }))
+            H.eq({ given.resolved, given.title, #given.comments }, { true, "t", 2 })
+        end,
+    },
+    {
+        "a thread's forge and a comment's forge id round-trip, written after severity and ready_to_resolve",
+        function()
+            local t = thread({
+                severity = "minor",
+                forge = {
+                    name = "fake",
+                    host = "h",
+                    project = "g/p",
+                    number = 7,
+                    discussion = "d",
+                    position = { new_line = 3 },
+                },
+            })
+            t.comments[2].forge_id = 42
+            t.comments[2].ready_to_resolve = true
+            local text = Format.serialise(t, { "local x = 1" })
+            H.has(text, '"severity":"minor","forge":{')
+            H.has(text, '"ready_to_resolve":true,"forge_id":42}')
+            H.eq(Format.parse(text), t)
+        end,
+    },
+    {
+        "a null forge or forge id reads as absent",
+        function()
+            local text = '<!-- thread {"id":"a","kind":"ai","path":"p","side":"new","first":1,"last":1,'
+                .. '"base":{"snapshot":"s"},"forge":null} -->\n'
+                .. '\n<!-- comment {"author":"Claude","time":"t","forge_id":null} -->\nhi\n'
+            local t = assert(Format.parse(text))
+            H.eq({ t.forge, t.comments[1].forge_id }, { nil, nil })
+            H.ok(not Format.serialise(t):find("forge", 1, true))
         end,
     },
 }

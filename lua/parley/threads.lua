@@ -458,7 +458,11 @@ function M.create(buf, kind, first, last)
     local info = assert(Pane.of(buf))
     local folder = load(info.dir)
     local snapshot, err = Store.put_snapshot(info.dir, Carry.text_of(buf))
-    local thread = {
+    if not snapshot then
+        Util.error(err)
+        return nil
+    end
+    local thread = Format.new({
         id = Store.new_id(),
         kind = kind,
         path = info.path,
@@ -466,15 +470,10 @@ function M.create(buf, kind, first, last)
         first = first,
         last = last,
         base = { snapshot = snapshot },
-        resolved = false,
-        outdated = false,
-        comments = {},
         reply = { "" },
-        rt = { dir = info.dir, collapsed = false, saved_outdated = false },
-    }
-    if snapshot then
-        err = select(2, write(thread))
-    end
+    })
+    thread.rt = { dir = info.dir, collapsed = false, saved_outdated = false }
+    err = select(2, write(thread))
     if err then
         Util.error(err)
         return nil
@@ -508,8 +507,7 @@ function M.send_reply(thread)
     if not thread or #lines == 0 then
         return false
     end
-    local time = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]]
-    table.insert(thread.comments, { author = "You", time = time, lines = lines })
+    table.insert(thread.comments, Format.comment("You", lines))
     thread.reply = nil
     save(thread)
     emit("sent", thread)

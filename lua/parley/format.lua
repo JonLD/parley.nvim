@@ -9,6 +9,15 @@ local M = {}
 ---@field lines string[]
 ---@field ready_to_resolve? boolean Claude judged, in this comment, that the thread needs no more discussion; written
 --- only when true
+---@field forge_id? integer|string the forge's id for the comment
+
+---@class parley.ForgeRef what a thread remembers of the discussion it is on a forge
+---@field name string the forge's name, "gitlab"
+---@field host string
+---@field project string "group/sub/repo"
+---@field number integer the merge request's
+---@field discussion string the forge's id for it
+---@field position table the forge's own position object, read only by its provider
 
 ---@class parley.Thread
 ---@field id string "20261202T164700Z-3fa2"; the file is <id>.md
@@ -22,6 +31,7 @@ local M = {}
 ---@field outdated string|false Carry.REMOVED, Carry.UNSURE or false, as saved; `threads.outdated` says as shown
 ---@field title string|nil
 ---@field severity string|nil
+---@field forge? parley.ForgeRef
 ---@field comments parley.Comment[]
 ---@field reply string[]|nil the unsent reply; nil when there is none
 ---@field rt parley.ThreadRuntime runtime state, never written to the file
@@ -36,8 +46,8 @@ local M = {}
 ---@field changed? boolean a GitLab draft whose unsent text Claude changed since the cursor was last in it
 
 local THREAD_ORDER =
-    { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity" }
-local COMMENT_ORDER = { "author", "time", "ready_to_resolve" }
+    { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity", "forge" }
+local COMMENT_ORDER = { "author", "time", "ready_to_resolve", "forge_id" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
@@ -81,6 +91,14 @@ local function is_outdated(v)
     return v == nil or v == false or type(v) == "string"
 end
 
+local function is_optional_table(v)
+    return v == nil or type(v) == "table"
+end
+
+local function is_optional_id(v)
+    return v == nil or type(v) == "number" or type(v) == "string"
+end
+
 -- What each field of a marker must hold, in the order they are checked.
 local THREAD_RULES = {
     { "id", "a string", is_string },
@@ -94,11 +112,13 @@ local THREAD_RULES = {
     { "outdated", "false or a string", is_outdated },
     { "title", "a string", is_optional_string },
     { "severity", "a string", is_optional_string },
+    { "forge", "an object", is_optional_table },
 }
 local COMMENT_RULES = {
     { "author", "a string", is_string },
     { "time", "a string", is_string },
     { "ready_to_resolve", "true or false", is_optional_boolean },
+    { "forge_id", "a number or a string", is_optional_id },
 }
 
 ---@return string|nil err
@@ -316,6 +336,103 @@ function M.parse(text)
     end
     close()
     thread.reply = reply_holder and reply_holder.lines or nil
+    return thread
+end
+
+--- Days from 1970-01-01 to a day of the proleptic Gregorian calendar.
+local function days_from_civil(y, m, d)
+    y = m <= 2 and y - 1 or y
+    local era = math.floor(y / 400)
+    local yoe = y - era * 400
+    local doy = math.floor((153 * ((m + 9) % 12) + 2) / 5) + d - 1
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+end
+
+--- The year, month and day `days` after 1970-01-01.
+local function civil_from_days(days)
+    days = days + 719468
+    local era = math.floor(days / 146097)
+    local doe = days - era * 146097
+    local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+    local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+    local mp = math.floor((5 * doy + 2) / 153)
+    local d = doy - math.floor((153 * mp + 2) / 5) + 1
+    local m = mp < 10 and mp + 3 or mp - 9
+    local y = yoe + era * 400
+    return m <= 2 and y + 1 or y, m, d
+end
+
+--- An ISO 8601 time with a zone (`Z` or `+hh:mm`), as UTC to the second: `"2026-12-02T16:47:00Z"`. Fractions of a
+--- second are dropped. Nil when `iso` is not such a time. Worked out by arithmetic, as `os.time` reads the local zone.
+---@param iso string
+---@return string|nil
+function M.time(iso)
+    local y, mo, d, h, mi, s, rest = iso:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)(.*)$")
+    if not y then
+        return nil
+    end
+    rest = rest:gsub("^%.%d+", "", 1)
+    local offset = 0
+    if rest ~= "Z" then
+        local sign, oh, om = rest:match("^([+-])(%d%d):(%d%d)$")
+        if not sign or tonumber(oh) > 23 or tonumber(om) > 59 then
+            return nil
+        end
+        offset = (sign == "+" and 1 or -1) * (tonumber(oh) * 3600 + tonumber(om) * 60)
+    end
+    y, mo, d, h, mi, s = tonumber(y), tonumber(mo), tonumber(d), tonumber(h), tonumber(mi), tonumber(s)
+    if mo < 1 or mo > 12 or d < 1 or h > 23 or mi > 59 or s > 59 then
+        return nil
+    end
+    local days = days_from_civil(y, mo, d)
+    local _, _, same_day = civil_from_days(days)
+    if same_day ~= d then
+        return nil
+    end
+    local seconds = days * 86400 + h * 3600 + mi * 60 + s - offset
+    local utc_days = math.floor(seconds / 86400)
+    local of_day = seconds - utc_days * 86400
+    local uy, umo, ud = civil_from_days(utc_days)
+    return ("%04d-%02d-%02dT%02d:%02d:%02dZ"):format(
+        uy,
+        umo,
+        ud,
+        math.floor(of_day / 3600),
+        math.floor(of_day % 3600 / 60),
+        of_day % 60
+    )
+end
+
+--- The time now, as `M.time` gives one.
+---@return string
+function M.now()
+    return os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]]
+end
+
+--- A comment, its time through `M.time`, or now when `time` is nil. A time `M.time` cannot read is a bug.
+---@param author string
+---@param lines string[]
+---@param time? string
+---@return parley.Comment
+function M.comment(author, lines, time)
+    local utc = M.now()
+    if time ~= nil then
+        utc = M.time(time) or error(("parley: not an ISO 8601 time with a zone: %s"):format(time))
+    end
+    return { author = author, time = utc, lines = lines }
+end
+
+--- A thread record from its file fields, with a file's defaults for those not given and no runtime state. Fields
+--- the thread marker would refuse are a bug.
+---@param fields table
+---@return parley.Thread
+function M.new(fields)
+    local thread = vim.tbl_extend("force", { resolved = false, outdated = false, comments = {} }, fields)
+    local bad = check(thread, THREAD_RULES)
+    if bad then
+        error("parley: a new thread's " .. bad)
+    end
     return thread
 end
 
