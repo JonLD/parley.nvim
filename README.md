@@ -19,8 +19,8 @@ branch, and follow their lines as the code changes.
   first opened and on `:Parley fetch`.
 - Works in diffs, including diffview.nvim panes, when diffview is installed (it is optional). Parley supports the
   maintained fork, [dlyongemallo/diffview.nvim](https://github.com/dlyongemallo/diffview.nvim). The original,
-  [sindrets/diffview.nvim](https://github.com/sindrets/diffview.nvim), should mostly work; if you hit a problem with
-  it, try the fork.
+  [sindrets/diffview.nvim](https://github.com/sindrets/diffview.nvim), should work too; if you hit a problem with it,
+  try the fork, which parley fully supports.
 - `:checkhealth parley`.
 
 ## Requirements

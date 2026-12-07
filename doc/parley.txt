@@ -38,8 +38,8 @@ into the thread and saved as you type.
 - git 2.31 or later, on PATH
 - diffview.nvim is optional; with it, threads show in its two-way diffs.
   Parley supports the maintained fork, dlyongemallo/diffview.nvim. The
-  original, sindrets/diffview.nvim, should mostly work; if you hit a problem
-  with it, try the fork
+  original, sindrets/diffview.nvim, should work too; if you hit a problem
+  with it, try the fork, which parley fully supports
 - For merge requests (optional): `curl` on PATH, and a token for the forge's
   API (|parley-forge|)
 - For Claude (optional): Claude Code, with `nvim` on its PATH, and
