@@ -591,7 +591,7 @@ end
 --- shows, is not the file's.
 function M.rebase(buf)
     buf = bufnr(buf)
-    if not valid_attached(buf) or vim.bo[buf].buftype ~= "" then
+    if not valid_attached(buf) or not Pane.is_file(buf) then
         return
     end
     local info = Pane.of(buf)

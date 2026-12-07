@@ -3,6 +3,9 @@ local Store = require("parley.store")
 
 local DIFFVIEW = vim.env.PARLEY_TEST_DIFFVIEW or (vim.fn.stdpath("data") .. "/lazy/diffview.nvim")
 local have = vim.fn.isdirectory(DIFFVIEW) == 1
+if vim.env.PARLEY_TEST_DIFFVIEW and not have then
+    error("PARLEY_TEST_DIFFVIEW is not a folder: " .. DIFFVIEW)
+end
 
 local function numbered(n)
     local out = {}
@@ -71,24 +74,24 @@ local function panes(child)
         return out
     ]])
 end
--- The diff windows of the current tab whose buffers parley knows the side of.
-local function known(child)
+-- The diff windows of the current tab whose buffers are attached to their threads.
+local function attached(child)
     return child:lua([[
         local n = 0
         for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-            if vim.wo[win].diff and require("parley.pane").of(vim.api.nvim_win_get_buf(win)) then
+            if vim.wo[win].diff and require("parley.threads").is_attached(vim.api.nvim_win_get_buf(win)) then
                 n = n + 1
             end
         end
         return n
     ]])
 end
--- Runs a diffview command and waits until `wants` (2 by default) of its panes are known: diffview fills its layout
--- in steps, and how long that takes depends on the machine.
+-- Runs a diffview command and waits until `wants` (2 by default) of its panes are attached: diffview fills its
+-- layout in steps, and how long that takes depends on the machine.
 local function diffview(child, command, wants)
     child:cmd(command)
     vim.wait(10000, function()
-        return known(child) >= (wants or 2)
+        return attached(child) >= (wants or 2)
     end, 100)
     child:settle()
 end
@@ -268,8 +271,11 @@ local tests = {
             local child = open(p)
             local buf = panes(child).old
             H.eq(
-                child:lua([[return { vim.bo[...].buftype, #require("parley.threads").for_buf(...) }]], buf),
-                { "acwrite", 1 }
+                child:lua(
+                    [[return { require("parley.pane").is_file(...), #require("parley.threads").for_buf(...) }]],
+                    buf
+                ),
+                { false, 1 }
             )
             focus(child, buf)
             child:lua(

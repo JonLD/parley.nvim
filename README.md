@@ -17,8 +17,9 @@ branch, and follow their lines as the code changes.
   while you work. Claude can also review code into new threads.
 - Fetches the review threads of a branch's GitLab merge request and shows them inline, when a file of the branch is
   first opened and on `:Parley fetch`.
-- Works in diffs, including [diffview.nvim](https://github.com/sindrets/diffview.nvim) panes, when diffview is
-  installed (it is optional).
+- Works in diffs, including diffview.nvim panes, when diffview is installed (it is optional). Use the maintained fork,
+  [dlyongemallo/diffview.nvim](https://github.com/dlyongemallo/diffview.nvim); the original,
+  [sindrets/diffview.nvim](https://github.com/sindrets/diffview.nvim), works too.
 - `:checkhealth parley`.
 
 ## Requirements
@@ -433,6 +434,19 @@ In nushell:
 
 ```nu
 with-env { PARLEY_TEST_INIT: real } { nvim --clean --headless -l tests/run.lua screen }
+```
+
+The diffview tests load the diffview in lazy.nvim's data folder. To run them against another copy, such as the
+original sindrets/diffview.nvim as well as the fork, set `PARLEY_TEST_DIFFVIEW` to its folder:
+
+```sh
+PARLEY_TEST_DIFFVIEW=<path to diffview.nvim> nvim --clean --headless -l tests/run.lua diffview_test
+```
+
+In nushell:
+
+```nu
+with-env { PARLEY_TEST_DIFFVIEW: <path to diffview.nvim> } { nvim --clean --headless -l tests/run.lua diffview_test }
 ```
 
 For a look by eye, with `setup()` done, open a file in a git repo, put the cursor on a line with a dozen lines below

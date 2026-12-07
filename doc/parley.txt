@@ -36,7 +36,9 @@ into the thread and saved as you type.
 
 - Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on PATH
-- diffview.nvim is optional; with it, threads show in its two-way diffs
+- diffview.nvim is optional; with it, threads show in its two-way diffs.
+  Use the maintained fork, dlyongemallo/diffview.nvim; the original,
+  sindrets/diffview.nvim, works too
 - For merge requests (optional): `curl` on PATH, and a token for the forge's
   API (|parley-forge|)
 - For Claude (optional): Claude Code, with `nvim` on its PATH, and
@@ -534,6 +536,17 @@ set PARLEY_TEST_INIT=real, in sh: >sh
 or in nushell: >
     with-env { PARLEY_TEST_INIT: real } {
         nvim --clean --headless -l tests/run.lua screen
+    }
+<
+The diffview tests load the diffview in lazy.nvim's data folder. To run them
+against another copy, such as the original sindrets/diffview.nvim as well as
+the fork, set PARLEY_TEST_DIFFVIEW to its folder, in sh: >sh
+    PARLEY_TEST_DIFFVIEW=<path> \
+        nvim --clean --headless -l tests/run.lua diffview_test
+<
+or in nushell: >
+    with-env { PARLEY_TEST_DIFFVIEW: <path> } {
+        nvim --clean --headless -l tests/run.lua diffview_test
     }
 <
 For a look by eye, with `setup()` done, open a file in a git repo, put the

@@ -224,7 +224,7 @@ end
 --- failed fetch is said once.
 ---@param buf integer
 local function fetch_on_open(buf)
-    if not Config.forge.auto_fetch or not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then
+    if not Config.forge.auto_fetch or not vim.api.nvim_buf_is_valid(buf) or not Pane.is_file(buf) then
         return
     end
     local info = Pane.of(buf)

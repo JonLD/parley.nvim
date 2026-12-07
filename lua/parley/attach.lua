@@ -30,11 +30,14 @@ function M.setup()
             Threads.rebase(ev.buf)
         end
     end)
-    -- A buffer given another name (:saveas, :file) shows the threads of that name.
+    -- A buffer given another name (:saveas, :file) shows the threads of that name. Diffview names a revision's buffer
+    -- before its text is in it, so a buffer that is neither a file buffer nor attached is left to BufWinEnter.
     on("BufFilePost", function(ev)
-        Pane.forget(ev.buf)
-        if not Threads.attach(ev.buf) then
-            Threads.detach(ev.buf)
+        if Pane.is_file(ev.buf) or Threads.is_attached(ev.buf) then
+            Pane.forget(ev.buf)
+            if not Threads.attach(ev.buf) then
+                Threads.detach(ev.buf)
+            end
         end
     end)
     -- An unloaded buffer has no text for its threads to be on. It is attached and tracked again when it is read.
@@ -56,7 +59,9 @@ function M.setup()
         Watch.stop_all()
     end)
     -- Diffview reuses a revision's buffer, so the next entry can show it in the other pane, where BufWinEnter finds it
-    -- attached already. A buffer is attached again only when what diffview says of it changed.
+    -- attached already. A buffer is attached again only when what diffview says of it changed. Diffview sets a pane's
+    -- window options, 'diff' among them, after BufWinEnter and before this event, so the rows that line the two sides
+    -- up are measured again here.
     api.nvim_create_autocmd("User", {
         group = group,
         desc = DESC,
@@ -65,9 +70,9 @@ function M.setup()
             for _, buf in ipairs(Pane.diffview_bufs()) do
                 if Pane.recheck(buf) and not Threads.attach(buf) and Threads.is_attached(buf) then
                     Threads.detach(buf)
-                    require("parley.view").refresh(true)
                 end
             end
+            require("parley.view").refresh(true)
         end,
     })
 end

@@ -36,14 +36,15 @@ local SIDES = { a = "old", b = "new" }
 ---@field toplevel string
 ---@field commit? string the full commit id the pane shows, nil for the index or the working tree
 
--- Whether a layout with panes `symbols` shows a two-way diff, in both panes or in "b" alone. A merge layout's panes
--- (ours, the result, theirs, the base) are not sides of one diff.
-local function two_way(symbols)
-    if type(symbols) ~= "table" or #symbols == 0 then
+-- Whether a layout whose files are `files` shows a two-way diff, in both panes or in "b" alone. A merge layout's panes
+-- (ours, the result, theirs, the base) are not sides of one diff. Each pane is its file's `symbol`, as
+-- `diffview_entry` reads its side.
+local function two_way(files)
+    if type(files) ~= "table" or #files == 0 then
         return false
     end
-    for _, symbol in ipairs(symbols) do
-        if not SIDES[symbol] then
+    for _, file in ipairs(files) do
+        if type(file) ~= "table" or not SIDES[file.symbol] then
             return false
         end
     end
@@ -92,7 +93,8 @@ local function diffview_files()
     for _, view in ipairs(lib.views) do
         local ok, files = pcall(function()
             local layout = view.cur_entry and view.cur_entry.layout
-            return layout and two_way(layout.symbols) and layout:files() or {}
+            local all = layout and layout:files()
+            return two_way(all) and all or {}
         end)
         for _, file in ipairs(ok and type(files) == "table" and files or {}) do
             local entry = diffview_entry(file)
@@ -131,9 +133,18 @@ local function resolve_diffview(file)
     return info
 end
 
+--- Whether `buf` is a file buffer: a normal buffer ('buftype' empty) that is not one diffview made for a revision.
+--- Diffview names a revision's buffer before it sets its 'buftype', and the original diffview (sindrets) leaves the
+--- index's buffer normal.
+---@param buf integer
+---@return boolean
+function M.is_file(buf)
+    return vim.bo[buf].buftype == "" and not vim.startswith(vim.api.nvim_buf_get_name(buf), "diffview://")
+end
+
 ---@return parley.Pane|nil info, string|nil key what diffview said of a buffer that is not a file buffer
 local function resolve(buf)
-    if vim.bo[buf].buftype ~= "" then
+    if not M.is_file(buf) then
         local file = diffview_file(buf)
         return resolve_diffview(file), diffview_key(file)
     end
@@ -188,7 +199,7 @@ end
 --- diffview.
 ---@return boolean changed
 function M.recheck(buf)
-    if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype == "" then
+    if not vim.api.nvim_buf_is_valid(buf) or M.is_file(buf) then
         return false
     end
     local hit = cache[buf]

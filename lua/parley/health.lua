@@ -65,7 +65,7 @@ local function code_buf()
 end
 
 local function why_no_folder(buf)
-    if vim.bo[buf].buftype ~= "" then
+    if not require("parley.pane").is_file(buf) then
         return "it is not a file buffer"
     end
     local name = api.nvim_buf_get_name(buf)
