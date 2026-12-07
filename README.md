@@ -17,9 +17,10 @@ branch, and follow their lines as the code changes.
   while you work. Claude can also review code into new threads.
 - Fetches the review threads of a branch's GitLab merge request and shows them inline, when a file of the branch is
   first opened and on `:Parley fetch`.
-- Works in diffs, including diffview.nvim panes, when diffview is installed (it is optional). Use the maintained fork,
-  [dlyongemallo/diffview.nvim](https://github.com/dlyongemallo/diffview.nvim); the original,
-  [sindrets/diffview.nvim](https://github.com/sindrets/diffview.nvim), works too.
+- Works in diffs, including diffview.nvim panes, when diffview is installed (it is optional). Parley supports the
+  maintained fork, [dlyongemallo/diffview.nvim](https://github.com/dlyongemallo/diffview.nvim). The original,
+  [sindrets/diffview.nvim](https://github.com/sindrets/diffview.nvim), should mostly work; if you hit a problem with
+  it, try the fork.
 - `:checkhealth parley`.
 
 ## Requirements
