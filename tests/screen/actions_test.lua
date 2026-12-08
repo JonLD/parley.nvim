@@ -655,29 +655,89 @@ return {
         end,
     },
     {
-        "a fetched review thread of the request last fetched cannot be resolved or deleted here, and its file is left",
+        "delete on a fetched thread without one is refused, and its file is left",
         function()
             local child, p = open({ { kind = "review", first = 5, comments = TWO, forge = FORGE_REF } })
             store_request(p)
             record(child)
             local path = saved(p)[1].rt.dir .. "/" .. saved(p)[1].id .. ".md"
             local before = text_of(path)
-            child:keys("]r<leader>id")
-            child:settle()
-            child:keys("<leader>ix")
+            child:keys("]r<leader>ix")
             child:settle()
             -- Typed rather than run over RPC, so that a question asked by a delete cannot block the test.
-            child:keys("]rj:Parley resolve<CR>:Parley delete<CR>")
+            child:keys("]rj:Parley delete<CR>")
             child:settle()
             H.eq(text_of(path), before)
             local said = vim.tbl_map(function(note)
                 return { note[1], note[2] }
             end, child:lua([[return _G.notes]]))
-            local resolve = "parley: resolving a posted review thread comes with posting, which is not built yet"
             local delete = "parley: a posted review thread cannot be deleted from here"
             local warn = vim.log.levels.WARN
-            H.eq(said, { { resolve, warn }, { delete, warn }, { resolve, warn }, { delete, warn } })
+            H.eq(said, { { delete, warn }, { delete, warn } })
             H.has(child:screen()[6], "╭─ ")
+        end,
+    },
+    {
+        "delete on a fetched thread with a reply discards only the reply",
+        function()
+            local child, p = open_posting({})
+            -- The question is kept as it is asked; the prompt itself still waits for a key.
+            child:lua([[
+                local Util = require("parley.util")
+                local ask = Util.ask
+                Util.ask = function(question)
+                    _G.question = question
+                    return ask(question)
+                end
+            ]])
+            child:keys("<leader>ixn")
+            child:settle()
+            H.eq(child:lua([[return _G.question]]), "Discard your unsent reply?")
+            H.eq(saved(p)[1].reply, { "hello" })
+            H.ok(child:row("You (draft)  hello"), "the reply is not shown")
+            child:keys("<leader>ixy")
+            child:settle()
+            local t = saved(p)
+            H.eq(#t, 1)
+            H.eq({ t[1].reply, t[1].posting, #t[1].comments, t[1].forge.thread_id }, { nil, nil, 1, "d1" })
+            H.ok(not child:row("You (draft)"), "the reply is still shown")
+            H.eq(fake_calls(child), {})
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
+        "delete clears a may-have-been-posted mark",
+        function()
+            local child, p = open_posting({ posting = { lines = { "hello" }, at = "2026-12-08T10:00:00Z" } })
+            H.ok(
+                child:row("╭─ FK change thread · may have been posted ─"),
+                "no header says may have been posted"
+            )
+            child:keys("<leader>ixy")
+            child:settle()
+            local t = saved(p)
+            H.eq(#t, 1)
+            H.eq({ t[1].reply, t[1].posting, #t[1].comments }, { nil, nil, 1 })
+            H.ok(not child:row("may have been posted"), "a header still says may have been posted")
+            H.ok(child:row("╭─ FK change thread ─"), "the review thread is not shown")
+            H.eq(fake_calls(child), {})
+        end,
+    },
+    {
+        "the resolve key on a fetched thread resolves it on the forge, then fetches",
+        function()
+            local child, p = open_posting({}, { hold = "threads" })
+            child:keys("<leader>id")
+            wait_calls(child, { "request", "resolve", "user", "request", "threads" })
+            local call = child:lua([[
+                local call = require("tests.forge_fake").calls[2]
+                return { call[4], call[5] }
+            ]])
+            H.eq(call, { "d1", true })
+            H.eq({ saved(p)[1].resolved, saved(p)[1].reply }, { true, { "hello" } })
+            H.eq(child:lua([[return _G.notes]]), {
+                { "parley: resolved the review thread on line 5 of a.lua in #7", vim.log.levels.INFO },
+            })
         end,
     },
     {

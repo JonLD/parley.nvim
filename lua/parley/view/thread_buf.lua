@@ -359,7 +359,7 @@ function M.setup()
                 M.sync(thread)
             elseif event == "sent" then
                 M.sync(thread)
-                -- Undo would bring the sent text back as a draft.
+                -- Undo would bring the sent or discarded text back as a draft.
                 local tb = bufs[key_of(thread)]
                 if tb and api.nvim_buf_is_loaded(tb.buf) then
                     require("parley.view.workarounds").clear_undo(tb.buf)

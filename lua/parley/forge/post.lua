@@ -35,12 +35,14 @@ local REFS = { "base_sha", "start_sha", "head_sha" }
 ---@field sent? true a write call was made, so it may have reached the forge
 ---@field outcome? "done"|"failed"|"unknown" how the write call's answer was read
 
+--- Lines `first..last`, as "line 6" or "lines 3-4".
 ---@param first integer
 ---@param last integer
 ---@return string
 local function span(first, last)
     return first == last and ("line %d"):format(first) or ("lines %d-%d"):format(first, last)
 end
+M.span = span
 
 --- `lines`, ascending, as "line 6" or "lines 3-4, 7".
 ---@param lines integer[]
@@ -320,6 +322,23 @@ local function general(flow, job, ref, request, thread, why)
     return write(flow, job, ref, nil, "comment", request, lines)
 end
 
+--- Connects to `target` and asks for request `number` as it is now, or fails saying it could not, to do `purpose`.
+---@async
+---@param flow parley.ForgeFlow
+---@param target parley.ForgeTarget
+---@param number integer
+---@param purpose string what the request is asked for, as "post to it"
+---@return parley.ForgeRequest, string ref
+function M.request(flow, target, number, purpose)
+    flow:connect(target)
+    local ref = target.forge.ref(number)
+    local request, err, status = flow:call("request", number)
+    if type(request) ~= "table" then
+        flow:fail(("could not fetch %s to %s: %s"):format(ref, purpose, err or "no answer"), status)
+    end
+    return request, ref
+end
+
 --- Connects to `target` and asks for request `number` as it is now; fails or refuses unless it is open.
 ---@async
 ---@param flow parley.ForgeFlow
@@ -327,12 +346,8 @@ end
 ---@param number integer
 ---@return parley.ForgeRequest, string ref
 local function open_request(flow, target, number)
-    flow:connect(target)
-    local ref = target.forge.ref(number)
-    local request, err, status = flow:call("request", number)
-    if type(request) ~= "table" then
-        flow:fail(("could not fetch %s to post to it: %s"):format(ref, err or "no answer"), status)
-    elseif request.state ~= "open" then
+    local request, ref = M.request(flow, target, number, "post to it")
+    if request.state ~= "open" then
         flow:refuse(("%s is %s, so nothing was posted"):format(ref, request.state))
     end
     return request, ref
@@ -423,15 +438,18 @@ local function finished(job)
     Fetch.dir(job.dir, { after_write = true })
 end
 
---- Why `thread`, stamped with a forge, is not for `target`'s forge, host and repo, or nil.
+--- Why `thread`, stamped with a forge, is not for `target`'s forge, host and repo, or nil. The message calls the thread
+--- `what`, "draft" when nil, and says to `verb` it, "post" when nil, from a checkout of its own repo.
 ---@param thread parley.Thread
 ---@param target parley.ForgeTarget
+---@param what? string
+---@param verb? string
 ---@return string|nil
-local function foreign(thread, target)
+function M.foreign(thread, target, what, verb)
     local stamp = thread.forge
     if stamp and (stamp.name ~= target.forge.name or stamp.host ~= target.host or stamp.repo ~= target.repo) then
-        local msg = "this draft is for %s on %s, and this checkout's is %s on %s: post it from a checkout of %s"
-        return msg:format(stamp.repo, stamp.host, target.repo, target.host, stamp.repo)
+        local msg = "this %s is for %s on %s, and this checkout's is %s on %s: %s it from a checkout of %s"
+        return msg:format(what or "draft", stamp.repo, stamp.host, target.repo, target.host, verb or "post", stamp.repo)
     end
 end
 
@@ -531,7 +549,7 @@ function M.one(thread, opts)
     if not target then
         return Util.warn(stored --[[@as string]])
     end
-    local other = foreign(thread, target)
+    local other = M.foreign(thread, target)
     if other then
         return Util.warn(other)
     elseif type(stored) ~= "table" then
@@ -609,7 +627,7 @@ local function left_out(thread, state)
     elseif thread.changed_by_claude then
         return M.CHANGED
     end
-    local other = foreign(thread, state.target)
+    local other = M.foreign(thread, state.target)
     if other then
         return other
     elseif Format.is_fetched(thread) and thread.forge.number ~= state.number then

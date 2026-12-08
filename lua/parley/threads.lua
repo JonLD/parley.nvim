@@ -550,6 +550,27 @@ function M.set_posting(thread, posting)
     return true
 end
 
+--- Discards the thread's unsent reply and its mark of a post, saving at once. False and why when the file cannot be
+--- written: the thread is then left as it was.
+---@return boolean, string|nil err
+function M.discard_reply(thread)
+    thread = live(thread)
+    if not thread then
+        return false, "the thread is gone"
+    end
+    local reply, posting = thread.reply, thread.posting
+    thread.reply, thread.posting = nil, nil
+    local text, err = write(thread)
+    if not text then
+        thread.reply, thread.posting = reply, posting
+        return false, err or ("%s.md was changed and cannot be read"):format(key(thread))
+    end
+    cancel(thread)
+    failed[key(thread)] = nil
+    emit("sent", thread)
+    return true
+end
+
 --- Marks the thread's post as running in this Neovim (`rt.posting`), or no longer running.
 ---@param running boolean
 function M.set_post_running(thread, running)
@@ -897,8 +918,8 @@ end
 ---@alias parley.ThreadEvent "placed"|"created"|"updated"|"merged"|"sent"|"deleted"|"reloaded"
 
 --- Calls `fn` after each change; "merged" is a live thread that took in a change made to its file, and "sent" one
---- whose reply became a comment. "created" and "deleted" are also heard for a thread file made or removed outside
---- Neovim.
+--- whose reply is gone, made a comment or discarded. "created" and "deleted" are also heard for a thread file made or
+--- removed outside Neovim.
 ---@param fn fun(event: parley.ThreadEvent, thread: parley.Thread|nil, buf: integer|nil)
 function M.on_change(fn)
     table.insert(listeners, fn)

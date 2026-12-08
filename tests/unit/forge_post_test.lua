@@ -402,6 +402,30 @@ local function post_all(p)
     Post.all(p.dir, { toplevel = p.root })
 end
 
+--- Resolves or unresolves `thread` from `p`'s checkout and waits for the flow and the fetch after it.
+local function resolve(p, thread)
+    require("parley.forge.resolve").toggle(thread, { toplevel = p.root })
+    wait_idle(p)
+end
+
+--- The review threads `on_forge` gives, d1 resolved as the last resolve call reaching the forge left it, or as
+--- `landed` says when it is given.
+---@param landed? boolean
+local function resolving(p, landed)
+    return function()
+        local list = on_forge(p)
+        for _, call in ipairs(Fake.calls) do
+            if call[1] == "resolve" then
+                list[1].resolved = call[5]
+            end
+        end
+        if landed ~= nil then
+            list[1].resolved = landed
+        end
+        return list
+    end
+end
+
 return {
     {
         "a reply is posted and the thread refetched",
@@ -1281,6 +1305,108 @@ return {
             H.eq(Post.outcome("HTTP 499", 499, nil), "failed")
             H.eq(Post.outcome("HTTP 502", 502, nil), "unknown")
             H.eq(Post.outcome("the connection was reset", nil, nil), "unknown")
+        end,
+    },
+    {
+        "resolve sends resolved true for an open thread and false for a resolved one",
+        function()
+            with_post({}, function(p)
+                Fake.install(serve(p, { threads = resolving(p) }))
+                local t = fetched(p)
+                resolve(p, t)
+                H.eq(call_names(), { "request", "resolve", "user", "request", "threads" })
+                H.eq({ Fake.calls[1][3], Fake.calls[2][3].number }, { 7, 7 })
+                H.eq({ Fake.calls[2][4], Fake.calls[2][5] }, { "d1", true })
+                H.eq(assert(on_disk(p, t.id)).resolved, true)
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.resolved, live.rt.collapsed }, { true, true })
+                H.eq(notes, { { "parley: resolved the review thread on line 3 of a.lua in #7", vim.log.levels.INFO } })
+                notes = {}
+                resolve(p, live)
+                local sent = vim.tbl_filter(function(call)
+                    return call[1] == "resolve"
+                end, Fake.calls)
+                H.eq({ #sent, sent[2][4], sent[2][5] }, { 2, "d1", false })
+                H.eq(assert(on_disk(p, t.id)).resolved, false)
+                live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.resolved, live.rt.collapsed }, { false, false })
+                H.eq(notes, {
+                    { "parley: unresolved the review thread on line 3 of a.lua in #7", vim.log.levels.INFO },
+                })
+            end)
+        end,
+    },
+    {
+        "resolve does not post the unsent reply",
+        function()
+            with_post({}, function(p)
+                Fake.install(serve(p, { threads = resolving(p) }))
+                local t = fetched(p, { "hello" })
+                resolve(p, t)
+                H.eq(call_names(), { "request", "resolve", "user", "request", "threads" })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.resolved, file.reply, file.posting, #file.comments }, { true, { "hello" }, nil, 1 })
+                H.eq(assert(Threads.get(p.dir, t.id)).reply, { "hello" })
+            end)
+        end,
+    },
+    {
+        "a failed resolve leaves the thread as it was",
+        function()
+            for _, fail in ipairs({
+                { call = "resolve", err = "HTTP 403", status = 403 },
+                { call = "resolve", err = "could not connect", unsent = true },
+            }) do
+                with_post({ spec = { fail = fail } }, function(p)
+                    local t = fetched(p, { "hello" })
+                    resolve(p, t)
+                    H.eq(call_names(), { "request", "resolve" })
+                    local note = note_with(fail.err)
+                    H.eq(note[2], vim.log.levels.ERROR)
+                    H.has(note[1], "could not resolve the review thread on line 3 of a.lua in #7")
+                    local file = assert(on_disk(p, t.id))
+                    H.eq({ file.resolved, file.reply }, { false, { "hello" } })
+                    local live = assert(Threads.get(p.dir, t.id))
+                    H.eq({ live.resolved, live.rt.collapsed }, { false, false })
+                end)
+            end
+        end,
+    },
+    {
+        "an unknown resolve fetches",
+        function()
+            -- The fetch after tells whether the resolve reached the forge.
+            for _, landed in ipairs({ true, false }) do
+                with_post({}, function(p)
+                    local fail = { call = "resolve", err = "HTTP 502", status = 502 }
+                    Fake.install(serve(p, { fail = fail, threads = resolving(p, landed) }))
+                    local t = fetched(p)
+                    resolve(p, t)
+                    H.eq(call_names(), { "request", "resolve", "user", "request", "threads" })
+                    local note = note_with("may have been resolved")
+                    H.has(note[1], "HTTP 502")
+                    H.eq(note[2], vim.log.levels.WARN)
+                    H.eq(assert(on_disk(p, t.id)).resolved, landed)
+                    H.eq(assert(Threads.get(p.dir, t.id)).resolved, landed)
+                end)
+            end
+        end,
+    },
+    {
+        "a local draft resolves locally, with no forge call",
+        function()
+            with_post({}, function(p)
+                local t = draft(p, { first = 6 })
+                resolve(p, t)
+                H.eq(Fake.calls, {})
+                H.eq(assert(on_disk(p, t.id)).resolved, true)
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.resolved, live.rt.collapsed }, { true, true })
+                resolve(p, live)
+                H.eq(Fake.calls, {})
+                H.eq(assert(on_disk(p, t.id)).resolved, false)
+                H.eq(notes, {})
+            end)
         end,
     },
 }

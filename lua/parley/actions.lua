@@ -232,20 +232,18 @@ function M.jump(direction)
     View.refresh(false)
 end
 
---- Resolves the thread under the cursor, or unresolves it when it is resolved. From inside it, the cursor goes to
---- its code line first.
+--- Resolves the thread under the cursor, or unresolves it when it is resolved: a fetched review thread on its forge
+--- first. From inside it, the cursor goes to its code line first.
 function M.resolve()
     local thread, _, buf, inside = under_cursor()
     if not thread then
-        return
-    elseif Format.is_fetched(thread) then
-        Util.warn("resolving a posted review thread comes with posting, which is not built yet")
         return
     end
     if inside then
         View.leave(anchor(buf, thread))
     end
-    Threads.set_resolved(thread, not thread.resolved)
+    local info = Pane.of(buf)
+    require("parley.forge.resolve").toggle(thread, { toplevel = info and info.toplevel })
 end
 
 --- Sends the thread under the cursor to Claude, waiting or not: its reply as a comment, or the thread as it is.
@@ -274,14 +272,24 @@ function M.send_all()
     Agent.send(waiting)
 end
 
---- Deletes the thread under the cursor, asking first when it has any text. Not a thread the next fetch would bring
---- back.
+--- Deletes the thread under the cursor, asking first when it has any text. A thread the next fetch would bring back is
+--- kept: only its unsent reply and any mark of its post are discarded, after asking.
 function M.delete()
     local thread, _, buf, inside = under_cursor()
     if not thread then
         return
     elseif Forge.refetched(thread) then
-        Util.warn("a posted review thread cannot be deleted from here")
+        -- A reply typed but not handed to its thread yet counts.
+        ThreadBuf.push_all()
+        thread = Threads.get(thread.rt.dir, thread.id) or thread
+        if not (Format.has_reply(thread) or thread.posting) then
+            Util.warn("a posted review thread cannot be deleted from here")
+        elseif Util.ask("Discard your unsent reply?") then
+            local ok, err = Threads.discard_reply(thread)
+            if not ok then
+                Util.error(("could not discard the reply: %s"):format(err))
+            end
+        end
         return
     end
     if has_text(thread) and not Util.ask("Delete this thread?") then
