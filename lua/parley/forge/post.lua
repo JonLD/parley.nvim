@@ -226,18 +226,21 @@ local function marked(flow, job)
     return assert(thread)
 end
 
---- Writes the job's new mark in the draft's file, or fails the flow, as nothing is sent unmarked.
+--- Writes the job's new mark in the draft's file, or fails the flow, as nothing is sent unmarked. The job holds the
+--- new mark only once it is written.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param job parley.PostJob
 ---@param posting parley.Posting
 local function mark(flow, job, posting)
     marked(flow, job)
-    job.posting = posting
     local ok, err = Threads.set_posting(job.thread, posting)
     if not ok then
-        flow:fail(("could not mark the draft before posting it, so nothing was posted: %s"):format(err))
+        -- A labelled job is one of post all's, which may have posted others before it.
+        local result = job.label and "it was not posted" or "nothing was posted"
+        flow:fail(("could not mark %s before posting it, so %s: %s"):format(job.label or "the draft", result, err))
     end
+    job.posting = posting
 end
 
 --- Calls the forge's write call `name` and reads its answer: done, the draft becomes what was posted; failed, the flow
@@ -487,8 +490,8 @@ local function begin(job)
     if not ok then
         thread.forge = stamp
         Threads.set_post_running(thread, false)
-        local msg = "could not mark the draft before posting it, so nothing was posted: %s"
-        return false, msg:format(err), vim.log.levels.ERROR
+        local msg = "could not mark %s before posting it, so nothing was posted: %s"
+        return false, msg:format(job.label or "the draft", err), vim.log.levels.ERROR
     end
     -- Writing the mark takes in a change made to the file since Neovim last read it, as Claude's text from the tool.
     local now = Threads.get(job.dir, job.id)
@@ -697,11 +700,10 @@ local function run_all(flow, state)
     if #listed == 0 then
         flow:refuse(list_text(ref, listed, left))
     end
-    Util.notify(list_text(ref, listed, left))
     local prompt = #listed == 1 and ("Post the draft listed to %s?"):format(ref)
         or ("Post the %d drafts listed to %s?"):format(#listed, ref)
-    -- No comes first, so a picker's default posts nothing.
-    if flow:select({ "No", "Yes" }, { prompt = prompt }) ~= 2 then
+    -- The list is in the question, which waits for the answer, so it stays in view until then.
+    if not Util.ask(("%s\n%s"):format(list_text(ref, listed, left), prompt)) then
         flow:stop("not posted")
     end
     state.count = #listed
@@ -743,6 +745,8 @@ local function run_all(flow, state)
             table.insert(state.left, { thread = thread or job.thread, why = why })
         else
             ---@cast thread parley.Thread
+            -- The minute a fetch gives the forge to show a post runs from its send, not from the yes.
+            mark(flow, job, vim.tbl_extend("force", job.posting, { at = Format.now() }))
             local notes ---@type parley.FlowNote[]
             if job.thread_id then
                 notes = select(2, write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines))

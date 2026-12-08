@@ -8,6 +8,7 @@ local H = require("tests.harness")
 local Post = require("parley.forge.post")
 local Store = require("parley.store")
 local Threads = require("parley.threads")
+local Util = require("parley.util")
 
 -- A token no message would hold by chance.
 local TOKEN = "s3cret-TOKEN"
@@ -231,13 +232,13 @@ local function with_post(opts, body)
     Fake.install(serve(p, opts.spec))
     notes = {}
     local leaked = false
-    local notify, select = vim.notify, vim.ui.select
+    local notify, select, ask, update, now = vim.notify, vim.ui.select, Util.ask, Store.update, Format.now
     vim.notify = function(msg, level)
         table.insert(notes, { msg, level })
         leaked = leaked or tostring(msg):find(TOKEN, 1, true) ~= nil
     end
     local ok, err = pcall(body, p)
-    vim.notify, vim.ui.select = notify, select
+    vim.notify, vim.ui.select, Util.ask, Store.update, Format.now = notify, select, ask, update, now
     Fake.uninstall()
     Config.setup()
     assert(ok, err)
@@ -329,19 +330,44 @@ local function tool_draft(p, id, text)
     return code, table.concat(errs)
 end
 
---- Answers post all's confirm with the item `choice`, or cancels it when `choice` is nil. Gives a table that holds,
---- once it was asked, its items, its prompt and the messages said before it.
----@param choice? string
----@return { items?: string[], prompt?: string, said?: string[] }
-local function confirm(choice)
+--- Answers post all's question with `yes`, after running `during`, as if it were done while the question waits.
+--- Gives a table that holds the question asked last, how many were asked, and the messages said before the first.
+---@param yes boolean
+---@param during? fun()
+---@return { question?: string, count?: integer, said?: string[] }
+local function confirm(yes, during)
     local asked = {}
-    vim.ui.select = function(items, opts, cb)
-        asked.items, asked.prompt, asked.said = items, opts.prompt, messages()
-        local index = choice and vim.fn.index(items, choice) + 1 or nil
-        assert(index ~= 0, ("the confirm has no item %q"):format(choice))
-        cb(choice, index)
+    Util.ask = function(question)
+        asked.question, asked.count = question, (asked.count or 0) + 1
+        asked.said = asked.said or messages()
+        if during then
+            during()
+        end
+        return yes
     end
     return asked
+end
+
+--- The calls' posted lines, in order.
+---@return string[][]
+local function posted_lines()
+    local out = {}
+    for _, call in ipairs(Fake.calls) do
+        if call[1] == "post" then
+            table.insert(out, call[4].lines)
+        end
+    end
+    return out
+end
+
+--- A clock that stands still but for `clock.shift` seconds, so each time is exact; `with_post` puts it back.
+---@return { base: integer, shift: integer }
+local function frozen_clock()
+    local clock = { base = assert(Format.seconds(Format.now())), shift = 0 }
+    Format.now = function()
+        return os.date("!%Y-%m-%dT%H:%M:%SZ", clock.base + clock.shift) --[[@as string]]
+    end
+    return clock
 end
 
 --- Writes `changed_by_claude` into `t`'s file, as the tool's `draft` does, and lets Neovim take it in.
@@ -841,7 +867,7 @@ return {
                 -- a.lua is open in a buffer; src/c.lua is not.
                 vim.cmd.edit(vim.fn.fnameescape(p.root .. "/a.lua"))
                 local attached = Threads.attach(vim.api.nvim_get_current_buf())
-                local asked = confirm("Yes")
+                local asked = confirm(true)
                 post_all(p)
                 wait_idle(p)
                 vim.cmd("silent! %bwipeout!")
@@ -855,16 +881,23 @@ return {
                     { "a.lua", 10, 10, { "second" } },
                     { "src/c.lua", 2, 2, { "third" } },
                 })
-                H.eq({ asked.items, asked.prompt }, { { "No", "Yes" }, "Post the 3 drafts listed to #7?" })
-                local list = "parley: 3 drafts to post to #7:\n  a.lua line 6: first\n  a.lua line 10: second\n"
-                    .. "  src/c.lua line 2: third"
-                H.eq(asked.said, { list })
+                H.eq(
+                    asked.question,
+                    table.concat({
+                        "3 drafts to post to #7:",
+                        "  a.lua line 6: first",
+                        "  a.lua line 10: second",
+                        "  src/c.lua line 2: third",
+                        "Post the 3 drafts listed to #7?",
+                    }, "\n")
+                )
+                H.eq({ asked.count, asked.said }, { 1, {} })
                 for i, t in ipairs({ first, second, third }) do
                     local file = assert(on_disk(p, t.id))
                     H.eq({ file.reply, file.posting, file.forge.thread_id }, { nil, nil, "thread-" .. i })
                     H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
                 end
-                H.eq(notes, { { list, vim.log.levels.INFO }, { "parley: posted 3 drafts to #7", vim.log.levels.INFO } })
+                H.eq(notes, { { "parley: posted 3 drafts to #7", vim.log.levels.INFO } })
             end)
         end,
     },
@@ -880,12 +913,13 @@ return {
                 local text = vim.deepcopy(p.lines)
                 text[6] = "new A, as typed here"
                 draft(p, { first = 5, last = 7, text = text })
-                local asked = confirm(nil)
+                local asked = confirm(false)
                 post_all(p)
                 wait_idle(p)
-                H.eq(asked.said, {
+                H.eq(
+                    asked.question,
                     table.concat({
-                        "parley: 1 draft to post to #7:",
+                        "1 draft to post to #7:",
                         "  a.lua line 6: hello",
                         "left out:",
                         "  a.lua lines 5-7: line 6 of a.lua differs from the head of #7: the checkout differs from Fake"
@@ -893,9 +927,9 @@ return {
                         "  a.lua line 10: " .. Post.CHANGED,
                         "  a.lua line 12: this draft may have been posted: the next fetch will tell",
                         "  src/b.lua lines 3-4: src/b.lua is not among the files #7 changes",
-                    }, "\n"),
-                })
-                H.eq(asked.prompt, "Post the draft listed to #7?")
+                        "Post the draft listed to #7?",
+                    }, "\n")
+                )
             end)
         end,
     },
@@ -904,31 +938,31 @@ return {
         function()
             with_post({}, function(p)
                 draft(p, { first = 6, kind = "ai", forge = false })
-                local asked = confirm("Yes")
+                local asked = confirm(true)
                 post_all(p)
                 wait_idle(p)
                 H.eq(Fake.calls, {})
-                H.eq(asked.prompt, nil)
+                H.eq(asked.question, nil)
                 local msg = "parley: no review draft in this thread folder has text to post"
                 H.eq(notes, { { msg, vim.log.levels.INFO } })
             end)
             with_post({}, function(p)
                 claude_changed(p, draft(p, { first = 6 }))
-                local asked = confirm("Yes")
+                local asked = confirm(true)
                 post_all(p)
                 wait_idle(p)
                 H.eq(Fake.calls, {})
-                H.eq(asked.prompt, nil)
+                H.eq(asked.question, nil)
                 local msg = "parley: nothing to post to #7; left out:\n  a.lua line 6: " .. Post.CHANGED
                 H.eq(notes, { { msg, vim.log.levels.WARN } })
             end)
             with_post({}, function(p)
                 local t = draft(p, { path = "src/b.lua", first = 3 })
-                local asked = confirm("Yes")
+                local asked = confirm(true)
                 post_all(p)
                 wait_idle(p)
                 H.eq(call_names(), { "request", "diff" })
-                H.eq(asked.prompt, nil)
+                H.eq(asked.question, nil)
                 local msg = "parley: nothing to post to #7; left out:\n  src/b.lua line 3: src/b.lua is not among the "
                     .. "files #7 changes"
                 H.eq(notes, { { msg, vim.log.levels.WARN } })
@@ -939,20 +973,18 @@ return {
     {
         "post all asks before posting, and no posts nothing",
         function()
-            for _, choice in ipairs({ "No", false }) do
-                with_post({}, function(p)
-                    local first, second, third = three(p)
-                    local asked = confirm(choice or nil)
-                    post_all(p)
-                    wait_idle(p)
-                    H.ok(asked.prompt, "post all did not ask")
-                    H.eq(call_names(), { "request", "diff" })
-                    kept(p, first, { "first" })
-                    kept(p, second, { "second" })
-                    kept(p, third, { "third" })
-                    H.eq(messages(), asked.said)
-                end)
-            end
+            with_post({}, function(p)
+                local first, second, third = three(p)
+                local asked = confirm(false)
+                post_all(p)
+                wait_idle(p)
+                H.eq(asked.count, 1)
+                H.eq(call_names(), { "request", "diff" })
+                kept(p, first, { "first" })
+                kept(p, second, { "second" })
+                kept(p, third, { "third" })
+                H.eq(notes, {})
+            end)
         end,
     },
     {
@@ -962,7 +994,7 @@ return {
                 local fail = { call = "post", err = "HTTP 422", status = 422, nth = 2 }
                 Fake.install(serve(p, { fail = fail, threads = forge_without(p, "thread-2") }))
                 local first, second, third = three(p)
-                confirm("Yes")
+                confirm(true)
                 post_all(p)
                 wait_idle(p)
                 H.eq(call_names(), { "request", "diff", "post", "post", "user", "request", "threads" })
@@ -989,7 +1021,7 @@ return {
                 local fail = { call = "post", err = "HTTP 502", status = 502, nth = 2 }
                 Fake.install(serve(p, { fail = fail, threads = forge_without(p, "thread-2") }))
                 local first, second, third = three(p)
-                confirm("Yes")
+                confirm(true)
                 post_all(p)
                 wait_idle(p)
                 H.eq(call_names(), { "request", "diff", "post", "post", "user", "request", "threads" })
@@ -1013,7 +1045,7 @@ return {
         function()
             with_post({ spec = { hold = "post" } }, function(p)
                 local _, _, third = three(p)
-                confirm("Yes")
+                confirm(true)
                 post_all(p)
                 wait_held(1)
                 H.eq(assert(on_disk(p, third.id)).posting.lines, { "third" })
@@ -1029,6 +1061,192 @@ return {
                     "parley: posted 2 of the 3 drafts to #7; left out:\n  src/c.lua line 2: " .. Post.CHANGED,
                     vim.log.levels.WARN,
                 })
+            end)
+        end,
+    },
+    {
+        "a draft whose text changed after it was listed is left out, keeping its new text",
+        function()
+            with_post({}, function(p)
+                local _, _, third = three(p)
+                confirm(true, function()
+                    Threads.set_reply(third, { "third, edited" })
+                end)
+                post_all(p)
+                wait_idle(p)
+                Threads.flush()
+                H.eq(posted_lines(), { { "first" }, { "second" } })
+                kept(p, third, { "third, edited" })
+                H.eq(note_with("posted 2 of"), {
+                    "parley: posted 2 of the 3 drafts to #7; left out:\n"
+                        .. "  src/c.lua line 2: its text changed after it was listed",
+                    vim.log.levels.WARN,
+                })
+            end)
+        end,
+    },
+    {
+        "a draft deleted after it was listed is left out",
+        function()
+            with_post({}, function(p)
+                local _, second = three(p)
+                confirm(true, function()
+                    H.ok(Threads.delete(second))
+                end)
+                post_all(p)
+                wait_idle(p)
+                H.eq(posted_lines(), { { "first" }, { "third" } })
+                H.eq(on_disk(p, second.id), nil)
+                H.eq(note_with("posted 2 of"), {
+                    "parley: posted 2 of the 3 drafts to #7; left out:\n"
+                        .. "  a.lua line 10: it was deleted after it was listed",
+                    vim.log.levels.WARN,
+                })
+            end)
+        end,
+    },
+    {
+        "a draft posted on its own while post all asks is left out of it, and posted once",
+        function()
+            with_post({}, function(p)
+                local first, second, third = three(p)
+                confirm(true, function()
+                    Post.one(second, { toplevel = p.root })
+                end)
+                post_all(p)
+                wait_idle(p)
+                H.eq(posted_lines(), { { "first" }, { "third" }, { "second" } })
+                for _, t in ipairs({ first, second, third }) do
+                    local file = assert(on_disk(p, t.id))
+                    H.eq({ file.reply, file.posting }, { nil, nil })
+                    H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
+                end
+                H.eq(note_with("posted 2 of"), {
+                    "parley: posted 2 of the 3 drafts to #7; left out:\n  a.lua line 10: this draft is being posted",
+                    vim.log.levels.WARN,
+                })
+            end)
+        end,
+    },
+    {
+        "a second post all while the first asks finds nothing left to post",
+        function()
+            with_post({}, function(p)
+                three(p)
+                local asked = confirm(true, function()
+                    post_all(p)
+                end)
+                post_all(p)
+                wait_idle(p)
+                H.eq(asked.count, 1)
+                H.eq(posted_lines(), { { "first" }, { "second" }, { "third" } })
+                H.eq(note_with("nothing to post"), { "parley: nothing to post to #7", vim.log.levels.WARN })
+            end)
+        end,
+    },
+    {
+        "a mark that cannot be written at the yes stops post all before anything is sent",
+        function()
+            with_post({}, function(p)
+                local first, second, third = three(p)
+                local update = Store.update
+                confirm(true, function()
+                    Store.update = function()
+                        return nil, "the disk is full"
+                    end
+                end)
+                post_all(p)
+                wait_idle(p)
+                Store.update = update
+                H.eq(call_names(), { "request", "diff" })
+                H.eq(note_with("the disk is full"), {
+                    "parley: could not mark the draft on line 6 of a.lua before posting it, so nothing was posted: the "
+                        .. "disk is full",
+                    vim.log.levels.ERROR,
+                })
+                H.eq(note_with("posted 0 of"), {
+                    "parley: posted 0 of the 3 drafts to #7: post all stopped, and the 3 drafts not reached stay drafts",
+                    vim.log.levels.WARN,
+                })
+                kept(p, first, { "first" })
+                kept(p, second, { "second" })
+                kept(p, third, { "third" })
+            end)
+        end,
+    },
+    {
+        "a mark that cannot be rewritten before a post stops post all, names the draft and unmarks it",
+        function()
+            with_post({ spec = { hold = "post" } }, function(p)
+                local clock = frozen_clock()
+                local _, second, third = three(p)
+                confirm(true)
+                post_all(p)
+                wait_held(1)
+                -- The rewritten mark's time differs from the one in the file.
+                clock.shift = 5
+                local update, failed = Store.update, false
+                Store.update = function(dir, id, ...)
+                    if id == second.id and not failed then
+                        failed = true
+                        return nil, "the disk is full"
+                    end
+                    return update(dir, id, ...)
+                end
+                release(p)
+                H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
+                H.eq(note_with("the disk is full"), {
+                    "parley: could not mark the draft on line 10 of a.lua before posting it, so it was not posted: the "
+                        .. "disk is full",
+                    vim.log.levels.ERROR,
+                })
+                H.eq(note_with("posted 1 of"), {
+                    "parley: posted 1 of the 3 drafts to #7: post all stopped, and the 2 drafts not reached stay drafts",
+                    vim.log.levels.WARN,
+                })
+                kept(p, second, { "second" })
+                kept(p, third, { "third" })
+            end)
+        end,
+    },
+    {
+        "each draft's mark in post all is timed from just before its post",
+        function()
+            with_post({ spec = { hold = "post" } }, function(p)
+                local clock = frozen_clock()
+                local first, second, third = three(p)
+                confirm(true)
+                post_all(p)
+                wait_held(1)
+                local function at(t)
+                    return Format.seconds(assert(on_disk(p, t.id)).posting.at) - clock.base
+                end
+                H.eq({ at(first), at(second), at(third) }, { 0, 0, 0 })
+                clock.shift = 30
+                Fake.held[1]()
+                wait_held(2)
+                H.eq({ at(second), at(third) }, { 30, 0 })
+                release(p)
+                H.eq(posted_lines(), { { "first" }, { "second" }, { "third" } })
+            end)
+        end,
+    },
+    {
+        "a reply whose review thread is on another request is left out",
+        function()
+            with_post({}, function(p)
+                local t = fetched(p, { "hello" })
+                assert(Store.update(p.dir, t.id, function(thread)
+                    thread.forge.number = 8
+                    return thread, Store.quote(p.dir, thread)
+                end))
+                Threads.sync_file(p.dir, t.id)
+                local asked = confirm(true)
+                post_all(p)
+                wait_idle(p)
+                H.eq({ Fake.calls, asked.question }, { {}, nil })
+                local msg = "parley: nothing to post to #7; left out:\n  a.lua line 3: its review thread is not on #7"
+                H.eq(notes, { { msg, vim.log.levels.WARN } })
             end)
         end,
     },

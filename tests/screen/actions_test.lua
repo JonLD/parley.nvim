@@ -806,21 +806,33 @@ return {
         ":Parley post all lists and posts",
         function()
             local child, p = open_posting({})
+            -- The question is kept as it is asked; the prompt itself still waits for a key.
             child:lua([[
-                vim.ui.select = function(items, opts, cb)
-                    _G.asked = { items = items, prompt = opts.prompt, notes = vim.deepcopy(_G.notes) }
-                    cb(items[2], 2)
+                local Util = require("parley.util")
+                local ask = Util.ask
+                Util.ask = function(question)
+                    _G.question = question
+                    return ask(question)
                 end
             ]])
             child:cmd("Parley post all")
+            H.ok(
+                vim.wait(5000, function()
+                    return child:lua([[return _G.question ~= nil]])
+                end, 20),
+                "post all did not ask"
+            )
+            -- Nothing is sent while the question waits.
+            vim.wait(100)
+            H.eq(fake_calls(child), { "request" })
+            child:keys("y")
             wait_calls(child, { "request", "reply", "user", "request", "threads" })
             child:settle()
-            H.eq(child:lua([[return _G.asked]]), {
-                items = { "No", "Yes" },
-                prompt = "Post the draft listed to #7?",
-                notes = { { "parley: 1 draft to post to #7:\n  a.lua line 5: hello", vim.log.levels.INFO } },
-            })
-            H.eq(child:lua([[return _G.notes[2] ]]), { "parley: posted 1 draft to #7", vim.log.levels.INFO })
+            H.eq(
+                child:lua([[return _G.question]]),
+                "1 draft to post to #7:\n  a.lua line 5: hello\nPost the draft listed to #7?"
+            )
+            H.eq(child:lua([[return _G.notes]]), { { "parley: posted 1 draft to #7", vim.log.levels.INFO } })
             H.eq(child:lua([[return require("tests.forge_fake").calls[2][5] ]]), { "hello" })
             H.eq(saved(p)[1].reply, nil)
         end,

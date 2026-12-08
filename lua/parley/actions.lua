@@ -71,18 +71,6 @@ local function has_text(thread)
     return false
 end
 
--- Asks a yes or no question; only yes is yes. `confirm()` answers itself with its default in Neovim without a UI,
--- so there the answer is read as a key, and anything but "y" is no.
-local function ask(question)
-    if #api.nvim_list_uis() > 0 then
-        return fn.confirm(question, "&Yes\n&No", 2) == 1
-    end
-    api.nvim_echo({ { question .. " (y/n) ", "Question" } }, false, {})
-    local ok, key = pcall(fn.getcharstr)
-    api.nvim_echo({ { "" } }, false, {})
-    return ok and key:lower() == "y"
-end
-
 local function open_and_type(thread)
     thread.rt.collapsed = false
     View.refresh(true)
@@ -296,7 +284,7 @@ function M.delete()
         Util.warn("a posted review thread cannot be deleted from here")
         return
     end
-    if has_text(thread) and not ask("Delete this thread?") then
+    if has_text(thread) and not Util.ask("Delete this thread?") then
         return
     end
     if inside then
