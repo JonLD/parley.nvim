@@ -1,5 +1,6 @@
 local Apply = require("parley.forge.apply")
 local Config = require("parley.config")
+local Remote = require("parley.forge.remote")
 
 local M = {}
 
@@ -39,6 +40,8 @@ local M = {}
 ---@field name string its key in `M.forges` and in thread files, set by `M.register`
 ---@field title string the forge's name for messages
 ---@field noun string what the forge calls a request to merge a branch
+---@field label string two letters before a review thread's header
+---@field words { thread: string, draft: string } a review thread's header words: on the forge, and not posted yet
 ---@field ref fun(number: integer): string how the forge writes a request's number
 ---@field serves fun(host: string): boolean whether a host is this forge's without being told
 ---@field env_token fun(host: string): string|nil a token for the host from the environment
@@ -133,6 +136,39 @@ function M.unknown(host)
     end
     local msg = "no forge parley knows (%s) serves %s by its name: if one of them does, name it in forge.hosts"
     return msg:format(known, host)
+end
+
+--- The forge ref a new review draft in the checkout at `toplevel` is stamped with: the forge serving its `origin`
+--- remote's host, the host and the repo. Nil and why when the remote cannot be read or no forge serves it.
+---@param toplevel string
+---@return parley.ForgeRef|nil, string|nil err
+function M.stamp(toplevel)
+    local remote, err = Remote.of(toplevel)
+    if not remote then
+        return nil, err
+    end
+    local forge = M.of(remote.host)
+    if not forge then
+        return nil, M.unknown(remote.host)
+    end
+    return { name = forge.name, host = remote.host, repo = remote.repo }
+end
+
+---@class parley.ForgeDisplay
+---@field label string
+---@field thread string
+---@field draft string
+
+--- How a review thread's header names it: the label and words of the forge it names, or neutral ones when it names
+--- no forge parley knows.
+---@param thread { forge?: parley.ForgeRef }
+---@return parley.ForgeDisplay
+function M.display(thread)
+    local forge = type(thread.forge) == "table" and type(thread.forge.name) == "string" and M.get(thread.forge.name)
+    if not forge then
+        return { label = "RV", thread = "review thread", draft = "review draft, not posted" }
+    end
+    return { label = forge.label, thread = forge.words.thread, draft = forge.words.draft }
 end
 
 --- Writes the thread files of `request`'s review threads in `dir` from `threads`, and removes those gone from the

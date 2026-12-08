@@ -1,6 +1,7 @@
 local CodeWin = require("parley.view.code_win")
 local Highlights = require("parley.view.highlights")
 local Keys = require("parley.keys")
+local Render = require("parley.view.render")
 local Threads = require("parley.threads")
 local Workarounds = require("parley.view.workarounds")
 
@@ -14,7 +15,7 @@ local function is_float(win)
     return api.nvim_win_get_config(win).relative ~= ""
 end
 
--- The kind's label beside a thread's last line, and a bracket along the lines above it when it is about several.
+-- The thread's label beside its last line, and a bracket along the lines above it when it is about several.
 local function mark_gutter(buf)
     api.nvim_buf_clear_namespace(buf, signs_ns, 0, -1)
     for _, thread in ipairs(Threads.for_buf(buf)) do
@@ -25,7 +26,7 @@ local function mark_gutter(buf)
             signs_ns,
             last - 1,
             0,
-            { sign_text = k.label, sign_hl_group = k.sign_hl, priority = 200 }
+            { sign_text = Render.label(thread), sign_hl_group = k.sign_hl, priority = 200 }
         )
         for line = first, last - 1 do
             api.nvim_buf_set_extmark(buf, signs_ns, line - 1, 0, {

@@ -7,6 +7,8 @@ local Map = require("parley.forge.gitlab.map")
 local M = {
     title = "GitLab",
     noun = "merge request",
+    label = "GL",
+    words = { thread = "MR discussion", draft = "MR draft, not posted" },
 }
 
 ---@param conn parley.Conn

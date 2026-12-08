@@ -141,7 +141,16 @@ function M.new_thread(kind, first, last)
         end
         api.nvim_win_set_cursor(win, { last, 0 })
     end
-    local thread = Threads.create(buf, kind, first, last)
+    local fields = {}
+    if kind == "review" then
+        local ref, err = Forge.stamp(assert(Pane.of(buf)).toplevel)
+        if not ref then
+            Util.warn(assert(err))
+            return
+        end
+        fields.forge = ref
+    end
+    local thread = Threads.create(buf, kind, first, last, fields)
     if thread then
         open_and_type(thread)
     end

@@ -151,7 +151,7 @@ return {
             })
             local s = child:screen()
             H.has(s[8], "╭─ AI you and Claude ─")
-            H.has(s[11], "├─ GL MR draft, not posted ─")
+            H.has(s[11], "├─ RV review draft, not posted ─")
             H.has(s[12], "│ You (draft)  Could this return early?")
             H.has(s[13], "╰──")
             H.has(s[14], "line 8")

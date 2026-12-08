@@ -465,7 +465,7 @@ return {
             end)
             child:settle(EVENT_MS)
             H.ok(child:row("You (draft)  better"), "the float does not show Claude's text")
-            H.has(line_with(child, "MR discussion"), "changed by Claude")
+            H.has(line_with(child, "review thread"), "changed by Claude")
             child:keys("]rj")
             child:keys("u")
             child:settle()
@@ -489,7 +489,7 @@ return {
             child:cmd("Parley reload")
             child:settle()
             H.ok(child:row("You (draft)  better"), "the draft is not shown after the reload")
-            H.has(line_with(child, "MR discussion"), "changed by Claude")
+            H.has(line_with(child, "review thread"), "changed by Claude")
         end,
     },
     {
@@ -501,7 +501,7 @@ return {
             tool_draft(p, t, "better\n")
             H.ok(
                 settle_until(child, function()
-                    local header = line_with(child, "MR discussion")
+                    local header = line_with(child, "review thread")
                     return header ~= nil and header:find("changed by Claude", 1, true) ~= nil
                 end),
                 "the header does not say changed by Claude"
@@ -512,7 +512,7 @@ return {
             H.ok(child:lua([[return require("parley.view").focused() ~= nil]]), "the cursor is not in the thread")
             local saved = on_disk(t)
             H.eq({ saved.changed_by_claude, saved.reply }, { nil, { "better" } })
-            local header = line_with(child, "MR discussion")
+            local header = line_with(child, "review thread")
             H.ok(
                 header and not header:find("changed by Claude", 1, true),
                 "the header still says it: " .. tostring(header)
@@ -668,14 +668,14 @@ return {
                 review_thread(head, 3, 18, { { "You", "note to self" } }),
             })
             local header = under(child, "line 5")
-            H.has(header, "MR discussion")
+            H.has(header, "change thread")
             H.has(header, "unread")
             H.ok(child:row(REVIEWER .. "  please rename"), "the reviewer's comment is not shown")
             local folded = under(child, "line 12")
-            H.has(folded, "▸ GL MR discussion")
+            H.has(folded, "▸ FK change thread")
             H.ok(not folded:find("unread", 1, true), "the resolved thread is unread: " .. folded)
             local mine = under(child, "line 18")
-            H.has(mine, "MR discussion")
+            H.has(mine, "change thread")
             H.ok(not mine:find("unread", 1, true), "the thread only you wrote in is unread: " .. mine)
             H.eq(
                 child:lua([[
@@ -750,14 +750,14 @@ return {
             local b = review_thread(head, 2, 12, { { REVIEWER, "fine now" } }, { resolved = true })
             fetch_in(child, { b })
             local folded = under(child, "line 12")
-            H.has(folded, "▸ GL MR discussion")
+            H.has(folded, "▸ FK change thread")
             H.ok(not folded:find("unread", 1, true), "the resolved thread is unread: " .. folded)
             local answered = vim.deepcopy(b)
             local more = { author = REVIEWER, time = "2026-12-02T17:00:00Z", lines = { "one more" }, forge_id = 999 }
             table.insert(answered.comments, more)
             fetch_in(child, { answered })
             folded = under(child, "line 12")
-            H.has(folded, "▸ GL MR discussion")
+            H.has(folded, "▸ FK change thread")
             H.has(folded, "unread")
         end,
     },
@@ -780,12 +780,12 @@ return {
             H.ok(
                 settle_until(child, function()
                     local row = child:row("line 12")
-                    return row ~= nil and child:screen()[row + 1]:find("MR discussion", 1, true) ~= nil
+                    return row ~= nil and child:screen()[row + 1]:find("review thread", 1, true) ~= nil
                 end),
                 "the new thread is not shown"
             )
             local folded = under(child, "line 12")
-            H.has(folded, "▸ GL MR discussion")
+            H.has(folded, "▸ RV review thread")
             H.ok(not folded:find("unread", 1, true), "the resolved thread is unread: " .. folded)
             H.eq(live(child, t), { 12, 12, true, true })
         end,
@@ -819,7 +819,7 @@ return {
             saved = assert(Store.read(dir, a.id))
             H.eq({ saved.outdated, saved.base, saved.first }, { false, a.base, 8 })
             local header = under(child, "line 8")
-            H.has(header, "MR discussion")
+            H.has(header, "change thread")
             H.ok(not header:find("outdated", 1, true), "the moved thread is still outdated: " .. header)
         end,
     },

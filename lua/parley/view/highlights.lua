@@ -2,9 +2,10 @@ local M = {}
 
 local api = vim.api
 
+-- A review thread's label is its forge's, from `Render.label`.
 local KINDS = {
     ai = { label = "AI", accent = "DiagnosticInfo" },
-    review = { label = "GL", accent = "DiagnosticWarn" },
+    review = { label = "RV", accent = "DiagnosticWarn" },
 }
 
 -- Who wrote a comment decides the colour of its name. The unsent reply has a colour of its own.

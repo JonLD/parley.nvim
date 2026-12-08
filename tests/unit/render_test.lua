@@ -1,6 +1,10 @@
+local Fake = require("tests.forge_fake")
 local H = require("tests.harness")
 local Render = require("parley.view.render")
 require("parley.view.highlights").setup()
+
+-- A fetched review thread's ref on the made-up forge.
+local FAKE_REF = { name = "fake", host = "forge.example", repo = "group/repo", number = 7, thread_id = "d1" }
 
 local function text(chunks)
     local out = {}
@@ -31,8 +35,37 @@ return {
                 "you and Claude · lines 5-7 · resolved · lines removed"
             )
             H.eq(Render.title(thread({ title = "Empty list", severity = "issue" }), 1, 1), "[issue] Empty list")
-            H.eq(Render.title(thread({ kind = "review" }), 1, 1), "MR discussion")
-            H.eq(Render.title(thread({ kind = "review", comments = {} }), 1, 1), "MR draft, not posted")
+            H.eq(Render.title(thread({ kind = "review" }), 1, 1), "review thread")
+            H.eq(Render.title(thread({ kind = "review", comments = {} }), 1, 1), "review draft, not posted")
+        end,
+    },
+    {
+        "a review thread's header takes the provider's label and words",
+        function()
+            Fake.install()
+            local ok, err = pcall(function()
+                local fetched = thread({ kind = "review", forge = FAKE_REF })
+                local draft = thread({ kind = "review", comments = {}, forge = { name = "fake" } })
+                H.ok(vim.startswith(text(Render.header(fetched, 40, false, 7, 7)), "╭─ FK change thread "))
+                H.ok(vim.startswith(text(Render.header(draft, 40, false, 7, 7)), "╭─ FK change draft, not posted "))
+                H.ok(vim.startswith(text(Render.summary(fetched, 60, 7, 7)), "▸ FK change thread · 1 comment"))
+                H.eq(Render.label(draft), "FK")
+                H.eq(Render.label(thread()), "AI")
+            end)
+            Fake.uninstall()
+            assert(ok, err)
+        end,
+    },
+    {
+        "a review thread naming no known forge takes the neutral words",
+        function()
+            local unstamped = thread({ kind = "review", comments = {} })
+            local unknown = thread({ kind = "review", comments = {}, forge = { name = "nope" } })
+            for _, draft in ipairs({ unstamped, unknown }) do
+                local header = text(Render.header(draft, 40, false, 7, 7))
+                H.ok(vim.startswith(header, "╭─ RV review draft, not posted "), header)
+            end
+            H.eq(Render.label(unknown), "RV")
         end,
     },
     {

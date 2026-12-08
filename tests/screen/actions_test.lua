@@ -60,6 +60,17 @@ local function record(child)
         end
     ]])
 end
+-- Gives `p`'s checkout an origin on the made-up forge, and installs that forge in the child.
+local function on_fake(child, p)
+    H.git(p.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
+    child:lua(
+        [[
+            package.path = ... .. "/?.lua;" .. package.path
+            require("tests.forge_fake").install()
+        ]],
+        H.root
+    )
+end
 local function text_of(path)
     local f = io.open(path, "rb")
     if not f then
@@ -341,11 +352,46 @@ return {
         ":Parley new review starts a review draft, and the kinds complete after :Parley new",
         function()
             local child, p = open()
+            on_fake(child, p)
             child:keys("jj:Parley new review<CR>x<Esc>")
             child:settle()
             local t = saved(p)[1]
             H.eq({ t.kind, t.first, t.last, t.reply }, { "review", 3, 3, { "x" } })
             H.eq(child:lua([[return vim.fn.getcompletion("Parley new ", "cmdline")]]), { "ai", "review" })
+        end,
+    },
+    {
+        "a new review draft is stamped with its forge",
+        function()
+            local child, p = open()
+            on_fake(child, p)
+            child:keys("jj:Parley new review<CR>x<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq(t.forge, { name = "fake", host = "forge.example", repo = "group/repo" })
+            H.eq(require("parley.format").is_fetched(t), false)
+            H.has(child:screen()[4], "╭─ FK change draft, not posted ─")
+            -- An AI thread is not stamped.
+            child:keys("<leader>inx<Esc>")
+            child:settle()
+            local ai = vim.iter(saved(p)):find(function(thread)
+                return thread.kind == "ai"
+            end)
+            H.eq(ai.forge, nil)
+        end,
+    },
+    {
+        "a review draft cannot be started where no forge serves the checkout",
+        function()
+            local child, p = open()
+            H.git(p.root, "remote", "add", "origin", "git@other.example:group/repo.git")
+            record(child)
+            child:keys("jj:Parley new review<CR>")
+            child:settle()
+            local unknown = child:lua([[return require("parley.forge").unknown("other.example")]])
+            H.eq(child:lua([[return _G.notes]]), { { "parley: " .. unknown, vim.log.levels.WARN } })
+            H.eq(saved(p), {})
+            H.ok(in_code(child))
         end,
     },
     {

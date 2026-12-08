@@ -1,3 +1,4 @@
+local Forge = require("parley.forge")
 local Format = require("parley.format")
 local Highlights = require("parley.view.highlights")
 
@@ -45,7 +46,8 @@ function M.title(thread, first, last, outdated)
         if thread.kind == "ai" then
             text = "you and Claude"
         else
-            text = #thread.comments > 0 and "MR discussion" or "MR draft, not posted"
+            local display = Forge.display(thread)
+            text = #thread.comments > 0 and display.thread or display.draft
         end
     end
     if thread.severity then
@@ -76,10 +78,20 @@ function M.title(thread, first, last, outdated)
     return text
 end
 
+--- The label before a thread's header and beside its last line: the kind's, or for a review thread its forge's.
+---@param thread parley.Thread
+---@return string
+function M.label(thread)
+    if thread.kind == "review" then
+        return Forge.display(thread).label
+    end
+    return Highlights.kind(thread.kind).label
+end
+
 --- `joined`: the thread sits directly under another open one, so its header is the divider between them.
 function M.header(thread, width, joined, first, last, outdated)
     local k = Highlights.kind(thread.kind)
-    local lead = (joined and "├─ " or "╭─ ") .. k.label .. " "
+    local lead = (joined and "├─ " or "╭─ ") .. M.label(thread) .. " "
     -- Room for the title, keeping a space, one "─" and the corner after it.
     local room = math.max(width - fn.strdisplaywidth(lead) - 3, 0)
     local title = M.title(thread, first, last, outdated)
@@ -109,7 +121,7 @@ function M.summary(thread, width, first, last, outdated)
         local comment = thread.comments[count]
         latest = comment.author .. ": " .. (comment.lines[1] or "")
     end
-    local lead = "▸ " .. k.label .. " "
+    local lead = "▸ " .. M.label(thread) .. " "
     local name = M.title(thread, first, last, outdated)
     local text = name .. SEP .. ("%d %s"):format(count, count == 1 and "comment" or "comments")
     if latest then

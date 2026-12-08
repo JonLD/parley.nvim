@@ -53,6 +53,8 @@ function Fake.install(spec)
     local provider = {
         title = "Fake",
         noun = "change request",
+        label = "FK",
+        words = { thread = "change thread", draft = "change draft, not posted" },
         ref = function(number)
             return "#" .. number
         end,

@@ -133,16 +133,6 @@ return {
                     { pattern = gitlab, line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },
                     { pattern = merge_request, line = "^%s*%-%- ", from = "^    forge = {$", to = "^    },$" },
                 },
-                -- The review thread header's label and words, until they come from the provider.
-                ["lua/parley/view/highlights.lua"] = {
-                    { pattern = gl, line = '^    review = { label = "GL", accent = "DiagnosticWarn" },$' },
-                },
-                ["lua/parley/view/render.lua"] = {
-                    {
-                        pattern = mr,
-                        line = '^%s*text = #thread%.comments > 0 and "MR discussion" or "MR draft, not posted"$',
-                    },
-                },
             }
             local function within(lines, i, from, to)
                 for j = i - 1, 1, -1 do

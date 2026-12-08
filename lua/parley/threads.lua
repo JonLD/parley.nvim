@@ -454,8 +454,10 @@ end
 
 --- Starts a thread and writes its file. When the file cannot be written, that is reported and there is no thread.
 ---@param kind "ai"|"review"
+---@param fields? { forge?: parley.ForgeRef } more of the thread's fields
 ---@return parley.Thread|nil
-function M.create(buf, kind, first, last)
+function M.create(buf, kind, first, last, fields)
+    fields = fields or {}
     buf = bufnr(buf)
     if not valid_attached(buf) and not M.attach(buf) then
         error("parley: this buffer is not a file in a git repository")
@@ -481,6 +483,7 @@ function M.create(buf, kind, first, last)
         first = first,
         last = last,
         base = base,
+        forge = fields.forge,
         reply = { "" },
     })
     thread.rt = { dir = info.dir, collapsed = false, saved_outdated = false }

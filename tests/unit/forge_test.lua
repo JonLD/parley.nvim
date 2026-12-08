@@ -127,6 +127,41 @@ return {
         end,
     },
     {
+        "stamp gives the forge, host and repo of the checkout",
+        function()
+            local checkout = H.project({ ["a.lua"] = { "x" } })
+            H.git(checkout.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
+            with_fake({}, function()
+                H.eq({ Forge.stamp(checkout.root) }, { { name = "fake", host = "forge.example", repo = "group/repo" } })
+            end)
+        end,
+    },
+    {
+        "stamp refuses a host no forge serves",
+        function()
+            local checkout = H.project({ ["a.lua"] = { "x" } })
+            H.eq({ Forge.stamp(checkout.root) }, { nil, "this checkout has no origin remote" })
+            H.git(checkout.root, "remote", "add", "origin", "git@other.example:group/repo.git")
+            with_fake({}, function()
+                H.eq({ Forge.stamp(checkout.root) }, { nil, Forge.unknown("other.example") })
+            end)
+        end,
+    },
+    {
+        "display gives a forge's label and words, and the neutral ones for a thread naming no known forge",
+        function()
+            with_fake({}, function()
+                local fake = { label = "FK", thread = "change thread", draft = "change draft, not posted" }
+                H.eq(Forge.display({ forge = { name = "fake" } }), fake)
+                local neutral = { label = "RV", thread = "review thread", draft = "review draft, not posted" }
+                H.eq(Forge.display({ forge = { name = "nope" } }), neutral)
+                H.eq(Forge.display({}), neutral)
+            end)
+            local gitlab = { label = "GL", thread = "MR discussion", draft = "MR draft, not posted" }
+            H.eq(Forge.display({ forge = { name = "gitlab" } }), gitlab)
+        end,
+    },
+    {
         "uninstall takes the made-up forge away",
         function()
             Fake.install()

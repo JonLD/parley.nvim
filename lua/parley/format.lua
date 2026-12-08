@@ -11,13 +11,14 @@ local M = {}
 --- only when true
 ---@field forge_id? integer|string the forge's id for the comment
 
----@class parley.ForgeRef what a thread remembers of the review thread it is on a forge
+---@class parley.ForgeRef what a thread remembers of the review thread it is on a forge; a draft not yet posted has
+--- the forge, host and repo only
 ---@field name string the forge's name, its provider's key in the registry
 ---@field host string
 ---@field repo string "group/sub/repo"
----@field number integer the request's
----@field thread_id string the forge's id for the review thread
----@field position table the forge's own position object, read only by its provider
+---@field number? integer the request's
+---@field thread_id? string the forge's id for the review thread
+---@field position? table the forge's own position object, read only by its provider
 
 ---@class parley.Posting the text of a post that was started and is not known to have ended
 ---@field lines string[] the lines posted
