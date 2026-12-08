@@ -536,6 +536,44 @@ return {
         end,
     },
     {
+        "draft marks the thread changed_by_claude",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", reply = { "old" } })
+            H.eq(on_disk(p, t.id).changed_by_claude, nil)
+            ok_run(p, "draft", t.id, { stdin = "new one" })
+            local saved = on_disk(p, t.id)
+            H.eq({ saved.reply, saved.changed_by_claude }, { { "new one" }, true })
+            H.ok(table.concat(H.read(file_of(t)), "\n"):find('"changed_by_claude":true', 1, true))
+        end,
+    },
+    {
+        "draft refuses a thread being posted",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", reply = { "sent text" } })
+            local thread = on_disk(p, t.id)
+            thread.posting = { lines = { "sent text" }, at = "2026-12-08T10:00:00Z" }
+            assert(require("parley.store").save(t.rt.dir, thread, { "l2" }))
+            local msg = t.id .. " is being posted or may have been posted; it cannot be changed"
+            refused(p, t, msg, "draft", t.id, { stdin = "other text" })
+        end,
+    },
+    {
+        "draft works on a fetched review thread",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local forge = { name = "fake", host = "forge.example", repo = "g/r", number = 7, thread_id = "d1" }
+            forge.position = { line = 2 }
+            local ask = { { "Rhea", "q" } }
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = ask, forge = forge })
+            ok_run(p, "draft", t.id, { stdin = "my answer\n" })
+            local saved = on_disk(p, t.id)
+            H.eq({ saved.reply, saved.changed_by_claude, saved.forge }, { { "my answer" }, true, forge })
+            H.eq({ #saved.comments, saved.comments[1].author }, { 1, "Rhea" })
+        end,
+    },
+    {
         "reply and draft name a thread that is there",
         function()
             local p = H.project({ ["a.lua"] = LINES })
@@ -651,6 +689,7 @@ return {
             local text = table.concat(H.read(H.root .. "/claude/skills/parley/parley.lua"), "\n")
             local major, minor = text:match("local NEEDS = { (%d+), (%d+) }")
             H.eq({ tonumber(major), tonumber(minor) }, require("parley.cli").INTERFACE)
+            H.eq(require("parley.cli").INTERFACE, { 2, 1 })
         end,
     },
     {

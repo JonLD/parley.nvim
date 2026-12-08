@@ -70,7 +70,7 @@ function M.title(thread, first, last, outdated)
     if rt.unread then
         text = text .. SEP .. "unread"
     end
-    if rt.changed then
+    if thread.changed_by_claude then
         text = text .. SEP .. "changed by Claude"
     end
     return text

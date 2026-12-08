@@ -128,10 +128,16 @@ end
 -- Defined below, with placing.
 local place_again
 
---- Whether what came in to `thread` may mark it unread: not when it is a resolved review thread.
+--- Whether a comment that came in to `thread` may mark it unread. A resolved review thread is marked only when it is
+--- fetched and parley had it already (`known`), so a new comment from the forge shows; one new to the folder, as on
+--- the first fetch of a request, and a local draft, are not.
+---@param known boolean
 ---@return boolean
-local function may_be_unread(thread)
-    return not (thread.kind == "review" and thread.resolved)
+local function may_be_unread(thread, known)
+    if thread.kind ~= "review" or not thread.resolved then
+        return true
+    end
+    return known and Format.is_fetched(thread)
 end
 
 --- Makes the live thread what merging it with its file gave, `disk` being the file's text it was merged with, and
@@ -164,12 +170,9 @@ local function take_in(thread, result, disk)
     end
     if result.answered then
         thread.rt.with_agent = nil
-        if may_be_unread(thread) then
+        if may_be_unread(thread, true) then
             thread.rt.unread = true
         end
-    end
-    if result.reply_changed and thread.kind == "review" then
-        thread.rt.changed = true
     end
     if result.kept_mine then
         Util.warn("Claude changed the draft you are typing in; your text was kept")
@@ -698,7 +701,7 @@ function M.sync_file(dir, id)
     end
     theirs.rt.saved_outdated = theirs.outdated
     for _, comment in ipairs(theirs.comments) do
-        if comment.author ~= "You" and may_be_unread(theirs) then
+        if comment.author ~= "You" and may_be_unread(theirs, false) then
             theirs.rt.unread = true
         end
     end
@@ -775,13 +778,18 @@ function M.place_unplaced(dir)
     end
 end
 
---- The cursor has been in `thread`: what Claude wrote or changed in it is no longer new.
+--- The cursor has been in `thread`: what Claude wrote or changed in it is no longer new. A cleared changed-by-Claude
+--- mark is saved at once.
 function M.seen(thread)
     thread = live(thread)
-    if not thread or not (thread.rt.unread or thread.rt.changed) then
+    if not thread or not (thread.rt.unread or thread.changed_by_claude) then
         return
     end
-    thread.rt.unread, thread.rt.changed = nil, nil
+    thread.rt.unread = nil
+    if thread.changed_by_claude then
+        thread.changed_by_claude = nil
+        save(thread)
+    end
     emit("updated", thread)
 end
 

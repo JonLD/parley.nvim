@@ -281,6 +281,67 @@ return {
         end,
     },
     {
+        "a thread with posting and changed_by_claude round-trips",
+        function()
+            local t = thread({
+                kind = "review",
+                forge = { name = "fake", host = "h", repo = "g/p", number = 7, thread_id = "d", position = {} },
+                posting = { lines = { "ok", "" }, at = "2026-12-08T10:00:00Z", paths = { "b.lua", "a.lua" } },
+                changed_by_claude = true,
+            })
+            local text = Format.serialise(t, { "local x = 1" })
+            H.has(
+                text,
+                '"thread_id":"d"},"posting":{"at":"2026-12-08T10:00:00Z","lines":["ok",""],"paths":["b.lua","a.lua"]},'
+                    .. '"changed_by_claude":true} -->'
+            )
+            H.eq(Format.parse(text), t)
+            local general = thread({ posting = { lines = { "hi" }, at = "2026-12-08T10:00:00Z", general = true } })
+            H.eq(Format.parse(Format.serialise(general)), general)
+        end,
+    },
+    {
+        "posting must hold lines and at",
+        function()
+            local function marker(json)
+                return '<!-- thread {"id":"a","kind":"review","path":"p","side":"new","first":1,"last":1,'
+                    .. '"base":{"snapshot":"s"},'
+                    .. json
+                    .. "} -->\n"
+            end
+            local cases = {
+                '"posting":{"at":"x"}',
+                '"posting":{"lines":["a"]}',
+                '"posting":{"lines":"a","at":"x"}',
+                '"posting":{"lines":[1],"at":"x"}',
+                '"posting":{"lines":["a"],"at":5}',
+                '"posting":{"lines":["a"],"at":"x","paths":"a.lua"}',
+                '"posting":{"lines":["a"],"at":"x","paths":[2]}',
+                '"posting":"yes"',
+            }
+            for _, json in ipairs(cases) do
+                local t, err = Format.parse(marker(json))
+                H.eq(t, nil, json)
+                H.ok(vim.startswith(err, "thread marker: posting must be "), err)
+            end
+            local t, err = Format.parse(marker('"changed_by_claude":false'))
+            H.eq(t, nil)
+            H.ok(vim.startswith(err, "thread marker: changed_by_claude must be "), err)
+            H.ok(Format.parse(marker('"posting":{"lines":["a"],"at":"x","paths":["a.lua","b.lua"]}')))
+            H.eq(Format.parse(marker('"posting":null,"changed_by_claude":null')).posting, nil)
+        end,
+    },
+    {
+        "changed_by_claude false is not written",
+        function()
+            local t = thread({ changed_by_claude = false })
+            local text = Format.serialise(t)
+            H.ok(not text:find("changed_by_claude", 1, true), text)
+            t.changed_by_claude = nil
+            H.eq(Format.parse(text), t)
+        end,
+    },
+    {
         "a null forge or forge id reads as absent",
         function()
             local text = '<!-- thread {"id":"a","kind":"ai","path":"p","side":"new","first":1,"last":1,'

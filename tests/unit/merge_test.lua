@@ -173,6 +173,20 @@ return {
         end,
     },
     {
+        "changed_by_claude and posting merge like fields: a mark cleared stays cleared, one set in the file comes in",
+        function()
+            local marked = thread({ kind = "review", changed_by_claude = true })
+            local cleared = vim.deepcopy(marked)
+            cleared.changed_by_claude = nil
+            H.eq(Merge.merge(marked, cleared, vim.deepcopy(marked)).thread.changed_by_claude, nil)
+            local base = thread({ kind = "review" })
+            local posting = { lines = { "ok" }, at = T2 }
+            local theirs = with(base, { changed_by_claude = true, posting = posting })
+            local merged = Merge.merge(base, vim.deepcopy(base), theirs).thread
+            H.eq({ merged.changed_by_claude, merged.posting }, { true, posting })
+        end,
+    },
+    {
         "the merged thread has no rt and shares no table with the inputs",
         function()
             local base = thread({ reply = { "a" } })

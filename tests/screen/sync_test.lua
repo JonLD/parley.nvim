@@ -173,6 +173,13 @@ end
 local function dir_of(child)
     return child:lua([[return require("parley.pane").of(vim.fn.bufnr("a.lua")).dir]])
 end
+-- Runs the tool's draft on thread `t` of `p` with `text`, as Claude would.
+local function tool_draft(p, t, text)
+    local cmd = { vim.v.progpath, "--clean", "-l", H.root .. "/claude/skills/parley/parley.lua" }
+    vim.list_extend(cmd, { "draft", t.id, "--dir", p.base })
+    local res = vim.system(cmd, { cwd = p.root, text = true, stdin = text }):wait()
+    H.eq({ res.code, res.stderr }, { 0, "" })
+end
 local function live(child, t)
     return child:lua(
         [[
@@ -262,6 +269,7 @@ return {
             change_file(t, function(thread)
                 table.insert(thread.comments, { author = "Claude", time = "2026-01-02T00:00:00Z", lines = { "yes" } })
                 thread.reply = { "better" }
+                thread.changed_by_claude = true
             end)
             -- Saves the thread as it is, so the save takes in what changed in its file.
             child:lua([[
@@ -272,20 +280,20 @@ return {
             ]])
             local saved = on_disk(t)
             H.eq(
-                { texts(saved), saved.reply, saved.resolved },
-                { { "You: is this right?", "Claude: yes" }, { "better" }, false }
+                { texts(saved), saved.reply, saved.resolved, saved.changed_by_claude },
+                { { "You: is this right?", "Claude: yes" }, { "better" }, false, true }
             )
             H.eq(
                 child:lua([[
-                    local rt = require("parley.threads").for_buf(0)[1].rt
-                    return { rt.unread or false, rt.changed or false }
+                    local thread = require("parley.threads").for_buf(0)[1]
+                    return { thread.rt.unread or false, thread.changed_by_claude or false }
                 ]]),
                 { true, true }
             )
         end,
     },
     {
-        "what a save takes in is marked changed by Claude, and not unread in a resolved review thread",
+        "a resolved local draft is not marked unread",
         function()
             local p = H.project({ ["a.lua"] = numbered(40) })
             local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
@@ -295,6 +303,7 @@ return {
             change_file(t, function(thread)
                 table.insert(thread.comments, { author = "Claude", time = "2026-01-02T00:00:00Z", lines = { "yes" } })
                 thread.reply = { "better" }
+                thread.changed_by_claude = true
             end)
             child:lua([[
                 local Threads = require("parley.threads")
@@ -302,13 +311,13 @@ return {
             ]])
             local saved = on_disk(t)
             H.eq(
-                { texts(saved), saved.reply, saved.resolved },
-                { { "You: is this right?", "Claude: yes" }, { "better" }, true }
+                { texts(saved), saved.reply, saved.resolved, saved.changed_by_claude },
+                { { "You: is this right?", "Claude: yes" }, { "better" }, true, true }
             )
             H.eq(
                 child:lua([[
-                    local rt = require("parley.threads").for_buf(0)[1].rt
-                    return { rt.unread or false, rt.changed or false }
+                    local thread = require("parley.threads").for_buf(0)[1]
+                    return { thread.rt.unread or false, thread.changed_by_claude or false }
                 ]]),
                 -- Claude's comment is an answer, but a resolved review thread is not marked unread.
                 { false, true }
@@ -452,6 +461,7 @@ return {
             H.ok(child:row("You (draft)  draft"), "the draft is not shown")
             change_file(t, function(thread)
                 thread.reply = { "better" }
+                thread.changed_by_claude = true
             end)
             child:settle(EVENT_MS)
             H.ok(child:row("You (draft)  better"), "the float does not show Claude's text")
@@ -461,6 +471,52 @@ return {
             child:settle()
             H.ok(child:row("You (draft)  draft"), "undo did not bring the draft back")
             H.eq(child:row("better"), nil)
+        end,
+    },
+    {
+        "a draft changed by the tool shows changed by Claude after a reload",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
+            local child = start(p)
+            tool_draft(p, t, "better\n")
+            H.ok(
+                settle_until(child, function()
+                    return child:row("You (draft)  better") ~= nil
+                end),
+                "the float does not show Claude's text"
+            )
+            child:cmd("Parley reload")
+            child:settle()
+            H.ok(child:row("You (draft)  better"), "the draft is not shown after the reload")
+            H.has(line_with(child, "MR discussion"), "changed by Claude")
+        end,
+    },
+    {
+        "having the cursor in a changed draft clears the mark in its file",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local t = H.seed(p, { path = "a.lua", first = 5, kind = "review", comments = ASK, reply = { "draft" } })
+            local child = start(p)
+            tool_draft(p, t, "better\n")
+            H.ok(
+                settle_until(child, function()
+                    local header = line_with(child, "MR discussion")
+                    return header ~= nil and header:find("changed by Claude", 1, true) ~= nil
+                end),
+                "the header does not say changed by Claude"
+            )
+            H.eq(on_disk(t).changed_by_claude, true)
+            child:keys("]rj")
+            child:settle()
+            H.ok(child:lua([[return require("parley.view").focused() ~= nil]]), "the cursor is not in the thread")
+            local saved = on_disk(t)
+            H.eq({ saved.changed_by_claude, saved.reply }, { nil, { "better" } })
+            local header = line_with(child, "MR discussion")
+            H.ok(
+                header and not header:find("changed by Claude", 1, true),
+                "the header still says it: " .. tostring(header)
+            )
         end,
     },
     {
@@ -683,6 +739,55 @@ return {
             fetch_in(child, { a, answered })
             H.has(under(child, "line 12"), "unread")
             H.ok(not under(child, "line 5"):find("unread", 1, true), "the unchanged thread is unread")
+        end,
+    },
+    {
+        "a new forge comment in a resolved fetched thread marks it unread",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            local head = H.git(p.root, "rev-parse", "HEAD")
+            local child = start_forge(p, { lines = 40 })
+            local b = review_thread(head, 2, 12, { { REVIEWER, "fine now" } }, { resolved = true })
+            fetch_in(child, { b })
+            local folded = under(child, "line 12")
+            H.has(folded, "▸ GL MR discussion")
+            H.ok(not folded:find("unread", 1, true), "the resolved thread is unread: " .. folded)
+            local answered = vim.deepcopy(b)
+            local more = { author = REVIEWER, time = "2026-12-02T17:00:00Z", lines = { "one more" }, forge_id = 999 }
+            table.insert(answered.comments, more)
+            fetch_in(child, { answered })
+            folded = under(child, "line 12")
+            H.has(folded, "▸ GL MR discussion")
+            H.has(folded, "unread")
+        end,
+    },
+    {
+        "a resolved review thread new to the folder is not unread",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(40) })
+            H.seed(p, { path = "a.lua", first = 5, comments = ASK })
+            local child = start(p)
+            local forge = { name = "fake", host = "forge.example", repo = "group/repo", number = 7, thread_id = "d2" }
+            forge.position = { line = 12 }
+            local t = H.seed(p, {
+                path = "a.lua",
+                first = 12,
+                kind = "review",
+                comments = { { REVIEWER, "fine now" } },
+                resolved = true,
+                forge = forge,
+            })
+            H.ok(
+                settle_until(child, function()
+                    local row = child:row("line 12")
+                    return row ~= nil and child:screen()[row + 1]:find("MR discussion", 1, true) ~= nil
+                end),
+                "the new thread is not shown"
+            )
+            local folded = under(child, "line 12")
+            H.has(folded, "▸ GL MR discussion")
+            H.ok(not folded:find("unread", 1, true), "the resolved thread is unread: " .. folded)
+            H.eq(live(child, t), { 12, 12, true, true })
         end,
     },
     {

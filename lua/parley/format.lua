@@ -19,6 +19,12 @@ local M = {}
 ---@field thread_id string the forge's id for the review thread
 ---@field position table the forge's own position object, read only by its provider
 
+---@class parley.Posting the text of a post that was started and is not known to have ended
+---@field lines string[] the lines posted
+---@field at string when the post was started, as `M.now()` writes it
+---@field paths? string[] for a new review thread, its new and old path as sent
+---@field general? true posted as a general comment
+
 ---@class parley.Thread
 ---@field id string "20261202T164700Z-3fa2"; the file is <id>.md
 ---@field kind "ai"|"review"
@@ -33,6 +39,9 @@ local M = {}
 ---@field title string|nil
 ---@field severity string|nil
 ---@field forge? parley.ForgeRef
+---@field posting? parley.Posting set from the moment a post starts until it is known to have ended
+---@field changed_by_claude? true Claude changed the unsent text since the cursor was last in the thread; written only
+--- when true
 ---@field comments parley.Comment[]
 ---@field reply string[]|nil the unsent reply; nil when there is none
 ---@field rt parley.ThreadRuntime runtime state, never written to the file
@@ -44,10 +53,23 @@ local M = {}
 ---@field disk? string the thread file's text as last read or written
 ---@field with_agent? boolean sent to Claude and not answered yet
 ---@field unread? boolean Claude wrote in it since the cursor was last in it
----@field changed? boolean a review draft whose unsent text Claude changed since the cursor was last in it
 
-local THREAD_ORDER =
-    { "id", "kind", "path", "side", "first", "last", "base", "resolved", "outdated", "title", "severity", "forge" }
+local THREAD_ORDER = {
+    "id",
+    "kind",
+    "path",
+    "side",
+    "first",
+    "last",
+    "base",
+    "resolved",
+    "outdated",
+    "title",
+    "severity",
+    "forge",
+    "posting",
+    "changed_by_claude",
+}
 local COMMENT_ORDER = { "author", "time", "ready_to_resolve", "forge_id" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
@@ -103,6 +125,30 @@ local function is_optional_id(v)
     return v == nil or type(v) == "number" or type(v) == "string"
 end
 
+local function is_strings(v)
+    if type(v) ~= "table" or not vim.islist(v) then
+        return false
+    end
+    for _, s in ipairs(v) do
+        if type(s) ~= "string" then
+            return false
+        end
+    end
+    return true
+end
+
+local function is_posting(v)
+    return v == nil
+        or type(v) == "table"
+            and is_strings(v.lines)
+            and type(v.at) == "string"
+            and (v.paths == nil or is_strings(v.paths))
+end
+
+local function is_optional_true(v)
+    return v == nil or v == true
+end
+
 -- What each field of a marker must hold, in the order they are checked.
 local THREAD_RULES = {
     { "id", "a string", is_string },
@@ -117,6 +163,8 @@ local THREAD_RULES = {
     { "title", "a string", is_optional_string },
     { "severity", "a string", is_optional_string },
     { "forge", "an object", is_optional_table },
+    { "posting", "an object with a list of strings lines, a string at, and any paths a list of strings", is_posting },
+    { "changed_by_claude", "true, or absent", is_optional_true },
 }
 local COMMENT_RULES = {
     { "author", "a string", is_string },
@@ -235,7 +283,12 @@ end
 ---@param quote string[]|nil  the code lines the thread is about, for a human reader
 ---@return string
 function M.serialise(thread, quote)
-    local out = { "<!-- thread " .. encode_object(thread, THREAD_ORDER, NOT_IN_THREAD_JSON) .. " -->" }
+    local skip = NOT_IN_THREAD_JSON
+    -- A file holds changed_by_claude as true or not at all.
+    if thread.changed_by_claude ~= true then
+        skip = vim.tbl_extend("force", { changed_by_claude = true }, NOT_IN_THREAD_JSON)
+    end
+    local out = { "<!-- thread " .. encode_object(thread, THREAD_ORDER, skip) .. " -->" }
     if quote then
         local fence = fence_for(quote)
         table.insert(out, "")

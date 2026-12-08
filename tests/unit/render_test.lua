@@ -38,7 +38,7 @@ return {
     {
         "the title shows with Claude, unread and changed by Claude",
         function()
-            local marked = thread({ rt = { with_agent = true, unread = true, changed = true } })
+            local marked = thread({ changed_by_claude = true, rt = { with_agent = true, unread = true } })
             H.eq(Render.title(marked, 7, 7), "you and Claude · with Claude · unread · changed by Claude")
             H.eq(
                 Render.title(thread({ outdated = "lines removed", rt = { unread = true } }), 7, 7),

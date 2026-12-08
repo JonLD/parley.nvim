@@ -8,7 +8,7 @@ local M = {}
 --- The tool interface this code provides, { major, minor }, which the skill's parley.lua checks before running a
 --- command. A new command or flag raises the minor; removing or changing one raises the major and resets the minor.
 --- Change `NEEDS` in claude/skills/parley/parley.lua to match.
-M.INTERFACE = { 2, 0 }
+M.INTERFACE = { 2, 1 }
 
 --- Where the tool reads and writes.
 ---@class parley.CliIO
@@ -383,13 +383,18 @@ function M.commands.reply(run, args)
     end)
 end
 
---- Replaces the unsent text of a review thread with the text on standard input.
+--- Replaces the unsent text of a review thread, a draft or a fetched one, with the text on standard input, and marks it
+--- changed by Claude. A thread being posted, or that may have been, is refused.
 function M.commands.draft(run, args)
     return change_thread(run, "draft", args, function(thread, lines)
         if thread.kind ~= "review" then
             return ("%s is an AI thread; use reply"):format(thread.id)
         end
+        if thread.posting then
+            return ("%s is being posted or may have been posted; it cannot be changed"):format(thread.id)
+        end
         thread.reply = lines
+        thread.changed_by_claude = true
     end)
 end
 
