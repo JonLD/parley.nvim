@@ -393,6 +393,22 @@ return {
         end,
     },
     {
+        "a draft saved as outdated is refused, though its text now is the request's head",
+        function()
+            for _, word in ipairs({ "lines removed", "position unsure" }) do
+                with_post({}, function(p)
+                    -- As a save leaves a draft whose lines were deleted: on the line they collapsed to, of a new base.
+                    local t = draft(p, { first = 9, outdated = word })
+                    post(p, t)
+                    H.eq(call_names(), { "request", "diff" })
+                    local note = note_with(("the draft on line 9 of a.lua is marked '%s'"):format(word))
+                    H.eq(note[2], vim.log.levels.WARN)
+                    kept(p, t)
+                end)
+            end
+        end,
+    },
+    {
         "a draft whose line differs from the request's head is refused",
         function()
             with_post({}, function(p)
@@ -566,6 +582,50 @@ return {
                 release(p)
                 H.eq(Fake.calls[2][1], "reply")
                 H.eq(Fake.calls[2][5], { "hello" })
+            end)
+        end,
+    },
+    {
+        "a draft deleted or discarded while its post waits is not sent",
+        function()
+            with_post({ spec = { hold = "request" } }, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root })
+                wait_held(1)
+                H.ok(Threads.delete(t))
+                release(p)
+                H.eq(call_names(), { "request" })
+                H.eq(note_with("nothing was posted")[2], vim.log.levels.WARN)
+            end)
+            with_post({ spec = { hold = "request" } }, function(p)
+                local t = draft(p, { first = 6 })
+                Post.one(t, { toplevel = p.root })
+                wait_held(1)
+                H.ok(Threads.set_posting(t, nil))
+                release(p)
+                H.eq(call_names(), { "request", "diff" })
+                H.eq(note_with("nothing was posted")[2], vim.log.levels.WARN)
+                kept(p, t)
+            end)
+        end,
+    },
+    {
+        "a draft Claude changed before Neovim heard of it is not posted",
+        function()
+            with_post({}, function(p)
+                local t = fetched(p, { "hello" })
+                -- The tool writes the file; Neovim's watch has not taken it in yet.
+                local code = tool_draft(p, t.id, "Claude's text\n")
+                set_forge(p)
+                H.eq(code, 0)
+                H.eq({ t.reply, t.changed_by_claude }, { { "hello" }, nil })
+                post(p, t)
+                H.eq(Fake.calls, {})
+                H.eq(notes, { { "parley: " .. Post.CHANGED, vim.log.levels.WARN } })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.changed_by_claude, file.posting }, { { "Claude's text" }, true, nil })
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.posting, live.rt.posting }, { nil, nil })
             end)
         end,
     },

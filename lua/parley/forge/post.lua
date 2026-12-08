@@ -141,8 +141,9 @@ end
 
 --- Where on the forge `thread`, a draft not posted yet, goes in `request`, whose changed files are `files`: its lines
 --- carried from its own base to the file at the request's head commit (new side) or base commit (old side), read from
---- the local repo, then paired with the diff. Refuses, nil and why, a range that is outdated, unsure or changed there,
---- naming the lines, and a commit not in the repo; with `off_diff` true when the request does not change its file.
+--- the local repo, then paired with the diff. Refuses, nil and why, a draft saved as outdated, a range that is
+--- outdated, unsure or changed there, naming the lines, and a commit not in the repo; with `off_diff` true when the
+--- request does not change its file.
 ---@param dir string
 ---@param thread parley.Thread
 ---@param request parley.ForgeRequest
@@ -168,6 +169,12 @@ function M.locate(dir, thread, request, files)
         return nil, msg:format(which, commit:sub(1, 12), ref)
     end
     local lines = span(thread.first, thread.last)
+    -- A save moves a draft whose lines went to where they were and bases it on the text saved, so carrying it from
+    -- that base finds nothing changed: only the word it was saved with tells.
+    if thread.outdated then
+        local msg = "the draft on %s of %s is marked '%s': its lines are not the ones it was written on"
+        return nil, msg:format(lines, path, thread.outdated)
+    end
     local mine = Store.base_text(dir, thread.base)
     local placed = Carry.place(thread.base, mine, theirs, thread.first, thread.last)
     if placed.outdated == Carry.NO_COMMIT then
@@ -203,12 +210,29 @@ function M.locate(dir, thread, request, files)
     }
 end
 
---- Writes the job's mark in the draft's file, or fails the flow, as nothing is sent unmarked.
+--- The live draft, still holding the job's mark; else the flow is refused, nothing sent, as the draft was deleted or
+--- its mark discarded while the flow waited for the forge.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param job parley.PostJob
-local function mark(flow, job)
-    local ok, err = Threads.set_posting(job.thread, job.posting)
+---@return parley.Thread
+local function marked(flow, job)
+    local thread = Threads.get(job.dir, job.id)
+    if not (thread and vim.deep_equal(thread.posting, job.posting)) then
+        flow:refuse("the draft was deleted or changed before it was sent, so nothing was posted")
+    end
+    return assert(thread)
+end
+
+--- Writes the job's new mark in the draft's file, or fails the flow, as nothing is sent unmarked.
+---@async
+---@param flow parley.ForgeFlow
+---@param job parley.PostJob
+---@param posting parley.Posting
+local function mark(flow, job, posting)
+    marked(flow, job)
+    job.posting = posting
+    local ok, err = Threads.set_posting(job.thread, posting)
     if not ok then
         flow:fail(("could not mark the draft before posting it, so nothing was posted: %s"):format(err))
     end
@@ -224,6 +248,7 @@ end
 ---@param name "post"|"reply"|"comment"
 ---@return parley.PostJob, parley.FlowNote[]
 local function write(flow, job, ref, where, name, ...)
+    marked(flow, job)
     job.sent = true
     local result, err, status, unsent = flow:call(name, ...)
     job.outcome = M.outcome(err, status, unsent)
@@ -270,8 +295,7 @@ local function general(flow, job, ref, request, thread, why)
     local lines = { ("On `%s` %s:"):format(thread.path, span(thread.first, thread.last)), "" }
     vim.list_extend(lines, job.lines)
     job.lines, job.general = lines, true
-    job.posting = { lines = vim.deepcopy(lines), at = job.posting.at, general = true }
-    mark(flow, job)
+    mark(flow, job, { lines = vim.deepcopy(lines), at = job.posting.at, general = true })
     return write(flow, job, ref, nil, "comment", request, lines)
 end
 
@@ -302,11 +326,7 @@ local function run(flow, job)
     if type(files) ~= "table" then
         flow:fail(("could not read the diff of %s: %s"):format(ref, err or "no answer"), status)
     end
-    local thread = Threads.get(job.dir, job.id)
-    if not thread then
-        flow:refuse("the draft was deleted before it was posted")
-    end
-    ---@cast thread parley.Thread
+    local thread = marked(flow, job)
     -- A commit fetched since one was found missing is looked for again.
     Store.forget_commits()
     local draft, why, off_diff = M.locate(job.dir, thread, request, files)
@@ -322,8 +342,7 @@ local function run(flow, job)
         table.insert(paths, draft.old_path)
     end
     if not vim.deep_equal(paths, job.posting.paths) then
-        job.posting = vim.tbl_extend("force", job.posting, { paths = paths })
-        mark(flow, job)
+        mark(flow, job, vim.tbl_extend("force", job.posting, { paths = paths }))
     end
     local where = ("%s of %s"):format(span(thread.first, thread.last), thread.path)
     return write(flow, job, ref, where, "post", request, draft)
@@ -353,7 +372,8 @@ end
 --- target is the forge of the checkout at `opts.toplevel`, else of the thread folder's request; the folder's request
 --- must have been fetched. What is typed is taken first. The draft's file is marked with the text to post before
 --- anything is sent, and stamped with the forge when it is not; a draft the mark cannot be written for is not posted.
---- A draft Claude changed is refused. Says what it did.
+--- A draft Claude changed is refused, also when writing the mark brings in Claude's change; one deleted, or whose mark
+--- is discarded, before its write call is not sent. Says what it did.
 ---@param thread parley.Thread
 ---@param opts? { toplevel?: string }
 function M.one(thread, opts)
@@ -406,6 +426,16 @@ function M.one(thread, opts)
         thread.forge = stamp
         Threads.set_post_running(thread, false)
         return Util.error(("could not mark the draft before posting it, so nothing was posted: %s"):format(err))
+    end
+    -- Writing the mark takes in a change made to the file since Neovim last read it, as Claude's text from the tool.
+    local now = Threads.get(dir, job.id)
+    if now and (now.changed_by_claude or not vim.deep_equal(text(now), lines)) then
+        local ok_unmark, unmark_err = Threads.set_posting(now, nil)
+        Threads.set_post_running(now, false)
+        if not ok_unmark then
+            Util.error(("could not remove the mark of a draft that was not posted: %s"):format(unmark_err))
+        end
+        return Util.warn(M.CHANGED)
     end
     Flow.start(dir, {
         kind = "write",
