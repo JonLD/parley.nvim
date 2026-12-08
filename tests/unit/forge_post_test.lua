@@ -547,7 +547,12 @@ return {
     {
         "a post with no answer in time may have been posted",
         function()
-            with_post({ spec = { hold = "post" } }, function(p)
+            with_post({}, function(p)
+                -- The forge's list after it does not hold the post.
+                local threads = function()
+                    return on_forge(p, false)
+                end
+                Fake.install(serve(p, { hold = "post", threads = threads }))
                 local limit = Flow._write_limit_ms
                 Flow._write_limit_ms = 50
                 local ok, err = pcall(function()
@@ -560,6 +565,25 @@ return {
                 end)
                 Flow._write_limit_ms = limit
                 assert(ok, err)
+            end)
+        end,
+    },
+    {
+        "an unknown outcome whose post reached the forge is settled by the fetch after",
+        function()
+            with_post({ spec = { fail = { call = "post", err = "HTTP 504", status = 504 } } }, function(p)
+                local t = draft(p, { first = 6 })
+                post(p, t)
+                H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
+                H.eq(messages(), {
+                    "parley: the draft may have been posted to #7: HTTP 504; the next fetch will tell",
+                    "parley: 1 post found on Fake",
+                })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting, file.forge.thread_id }, { nil, nil, "thread-1" })
+                H.eq(file.comments[1].lines, { "hello" })
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.reply, live.posting, live.rt.posting }, { nil, nil, nil })
             end)
         end,
     },

@@ -802,4 +802,20 @@ return {
             H.has(child:lua([[return _G.notes[1][1] ]]), "may have been posted")
         end,
     },
+    {
+        "a draft left posting by a restart says may have been posted",
+        function()
+            local child = open_posting({ posting = { lines = { "hello" }, at = "2026-12-08T10:00:00Z" } })
+            H.ok(
+                child:row("╭─ FK change thread · may have been posted ─"),
+                "no header says may have been posted"
+            )
+            child:cmd("Parley post")
+            child:settle()
+            H.eq(child:lua([[return _G.notes]]), {
+                { "parley: this draft may have been posted: the next fetch will tell", vim.log.levels.WARN },
+            })
+            H.eq(fake_calls(child), {})
+        end,
+    },
 }

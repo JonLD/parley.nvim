@@ -208,14 +208,15 @@ function M.display(thread)
     return { label = forge.label, thread = forge.words.thread, draft = forge.words.draft }
 end
 
---- Writes the thread files of `request`'s review threads in `dir` from `threads`, and removes those gone from the
---- forge, as `Apply.apply` does.
+--- Settles the posts whose outcome was not known, writes the thread files of `request`'s review threads in `dir` from
+--- `threads`, and removes those gone from the forge, as `Apply.apply` does.
 ---@param dir string
 ---@param request parley.RequestFile
 ---@param threads parley.ForgeThread[]
+---@param opts? parley.ApplyOpts
 ---@return parley.FetchResult
-function M.apply(dir, request, threads)
-    return Apply.apply(dir, request, threads)
+function M.apply(dir, request, threads, opts)
+    return Apply.apply(dir, request, threads, opts)
 end
 
 --- Whether the next fetch of `thread`'s folder would bring it back, as `Apply.refetched` tells.

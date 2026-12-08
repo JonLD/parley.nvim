@@ -17,7 +17,7 @@ local M = {}
 ---@class parley.FetchOpts
 ---@field number? integer the request to fetch, instead of the branch's or the folder's
 ---@field quiet? boolean say nothing when there is nothing to fetch, and choose no request
----@field after_write? boolean the fetch after a write: say only problems, not what was fetched
+---@field after_write? boolean the fetch after a write: say only problems and the posts settled, not what was fetched
 ---@field done? fun(result: parley.FetchResult|nil, err: string|nil) called once, when the fetch is over
 ---@field checkout? { toplevel: string, branch: string } the checkout whose branch's request to fetch; without one,
 --- the request the folder's `request.json` names
@@ -126,6 +126,7 @@ end
 ---@param opts parley.FetchOpts
 ---@return parley.FetchResult, parley.FlowNote[]
 local function run(flow, dir, target, opts)
+    local started = Format.now()
     local forge = target.forge
     local stored, none = Flow.stored(dir, target)
     if not stored and not opts.checkout and not opts.number then
@@ -158,7 +159,7 @@ local function run(flow, dir, target, opts)
         refs = request.refs,
         fetched = Format.now(),
     }
-    local result = Apply.apply(dir, file, list)
+    local result = Apply.apply(dir, file, list, { started = started })
     local ok, write_err = Store.write_request(dir, file)
     if not ok then
         table.insert(result.errors, write_err)
@@ -166,8 +167,11 @@ local function run(flow, dir, target, opts)
     Threads.sync_dir(dir, result.names)
     Threads.place_unplaced(dir)
     local notes = {} ---@type parley.FlowNote[]
+    local settled = Apply.settled(forge, result)
     if not opts.after_write then
         table.insert(notes, { Apply.summary(forge, request.number, result), vim.log.levels.INFO })
+    elseif settled then
+        table.insert(notes, { settled, result.not_found > 0 and vim.log.levels.WARN or vim.log.levels.INFO })
     end
     if #result.errors > 0 then
         local what = #result.errors == 1 and "a problem" or #result.errors .. " problems"
@@ -182,7 +186,8 @@ end
 --- else, without a checkout, the folder's stored one; else the stored one while it is open, else the branch's open
 --- one, chosen with `vim.ui.select` when there are several. Says what it did, or why it did nothing; with
 --- `opts.quiet`, says nothing when there is nothing to fetch, and chooses no request; with `opts.after_write`, says
---- only the problems it met. `opts.done` is called once, when the fetch is over, with the result or why there is none.
+--- only the problems it met and the posts it settled. `opts.done` is called once, when the fetch is over, with the
+--- result or why there is none.
 ---@param dir string
 ---@param opts? parley.FetchOpts
 function M.dir(dir, opts)

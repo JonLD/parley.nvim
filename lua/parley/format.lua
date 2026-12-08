@@ -433,11 +433,11 @@ local function civil_from_days(days)
     return m <= 2 and y + 1 or y, m, d
 end
 
---- An ISO 8601 time with a zone (`Z` or `+hh:mm`), as UTC to the second: `"2026-12-02T16:47:00Z"`. Fractions of a
---- second are dropped. Nil when `iso` is not such a time. Worked out by arithmetic, as `os.time` reads the local zone.
+--- An ISO 8601 time with a zone (`Z` or `+hh:mm`) as whole seconds since 1970-01-01 UTC, fractions of a second
+--- dropped. Nil when `iso` is not such a time. Worked out by arithmetic, as `os.time` reads the local zone.
 ---@param iso string
----@return string|nil
-function M.time(iso)
+---@return integer|nil
+function M.seconds(iso)
     local y, mo, d, h, mi, s, rest = iso:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)(.*)$")
     if not y then
         return nil
@@ -460,7 +460,18 @@ function M.time(iso)
     if same_day ~= d then
         return nil
     end
-    local seconds = days * 86400 + h * 3600 + mi * 60 + s - offset
+    return days * 86400 + h * 3600 + mi * 60 + s - offset
+end
+
+--- An ISO 8601 time with a zone (`Z` or `+hh:mm`), as UTC to the second: `"2026-12-02T16:47:00Z"`. Fractions of a
+--- second are dropped. Nil when `iso` is not such a time.
+---@param iso string
+---@return string|nil
+function M.time(iso)
+    local seconds = M.seconds(iso)
+    if not seconds then
+        return nil
+    end
     local utc_days = math.floor(seconds / 86400)
     local of_day = seconds - utc_days * 86400
     local uy, umo, ud = civil_from_days(utc_days)

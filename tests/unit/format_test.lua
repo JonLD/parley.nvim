@@ -223,6 +223,9 @@ return {
             H.eq(Format.time("2026-02-30T16:47:00Z"), nil, "no such day")
             H.eq(Format.time("2026-12-02T24:00:00Z"), nil, "no such hour")
             H.ok(Format.now():match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$"))
+            H.eq(Format.seconds("1970-01-02T00:01:00Z"), 86460)
+            H.eq(Format.seconds("2026-12-02T18:47:00.5+02:00") - Format.seconds("2026-12-02T16:46:00Z"), 60)
+            H.eq(Format.seconds("2026-02-30T16:47:00Z"), nil)
         end,
     },
     {

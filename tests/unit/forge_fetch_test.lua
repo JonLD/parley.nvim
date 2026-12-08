@@ -7,6 +7,7 @@ local Forge = require("parley.forge")
 local Format = require("parley.format")
 local H = require("tests.harness")
 local HttpFake = require("tests.http_fake")
+local Post = require("parley.forge.post")
 local Store = require("parley.store")
 local Threads = require("parley.threads")
 
@@ -186,6 +187,48 @@ end
 ---@return parley.FetchResult
 local function apply(p, list)
     return Forge.apply(p.dir, REQUEST, list)
+end
+
+-- A forge stamp of a draft for the made-up forge's group/repo.
+local STAMP = { name = "fake", host = "forge.example", repo = "group/repo" }
+-- When the fetches settling a post start, and two post times: more than a minute before that, and less.
+local STARTED = "2026-12-08T10:01:10Z"
+local LONG_AGO = "2026-12-08T10:00:00Z"
+local JUST_NOW = "2026-12-08T10:01:00Z"
+
+--- Applies `list` as a fetch that started at `started` does.
+---@return parley.FetchResult
+local function settle(p, list, started)
+    return Forge.apply(p.dir, REQUEST, list, { started = started })
+end
+
+--- Marks thread file `id` as posting `lines` at `at`, with `fields` over that, and gives it the reply `lines`.
+---@return parley.Posting
+local function mark_posting(p, id, lines, at, fields)
+    local posting = vim.tbl_extend("force", { lines = lines, at = at }, fields or {})
+    change(p, id, function(thread)
+        thread.reply, thread.posting = vim.deepcopy(lines), posting
+    end)
+    return posting
+end
+
+--- A review draft on `spec`'s lines of a.lua (or `spec.path`), stamped with the made-up forge, with `lines` posting
+--- at `at` to `paths` (its path when nil).
+---@return parley.Thread
+local function posting_draft(p, spec, lines, at, paths)
+    local seeded = H.seed(p, vim.tbl_extend("force", { path = "a.lua", kind = "review", forge = STAMP }, spec))
+    Config.setup({ dir = p.base, forge = { token = TOKENS, auto_fetch = false } })
+    mark_posting(p, seeded.id, lines, at, { paths = paths or { seeded.path } })
+    return on_disk(p, seeded.id)
+end
+
+--- Review thread `n` of request 7, on line 5n of `path`, whose first comment is yours, `lines`.
+---@return parley.ForgeThread
+local function yours(p, n, lines, path)
+    local thread = review_thread(p, n)
+    thread.path = path or thread.path
+    thread.comments = { { author = "You", time = "2026-12-08T10:01:05Z", lines = lines, forge_id = 100 * n } }
+    return thread
 end
 
 -- The notifications of the test running, as { msg, level }.
@@ -478,6 +521,252 @@ return {
                 apply(p, list)
                 H.eq({ on_disk(p, id).posting, on_disk(p, id).changed_by_claude }, { nil, true })
                 H.eq(on_disk(p, id).comments, list[1].comments)
+            end)
+        end,
+    },
+    {
+        "a reply that may have been posted is found",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                mark_posting(p, id, { "hello" }, JUST_NOW)
+                local mine = { author = "You", time = "2026-12-08T10:01:05Z", lines = { "hello" }, forge_id = 900 }
+                table.insert(list[1].comments, mine)
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found, result.new, result.changed }, { 1, 0, 0, 1 })
+                H.eq(result.names, { [id .. ".md"] = true })
+                local thread = on_disk(p, id)
+                H.eq({ thread.reply, thread.posting }, { nil, nil })
+                H.eq(thread.comments, list[1].comments)
+            end)
+        end,
+    },
+    {
+        "a new thread that may have been posted is found and takes its thread id",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local draft = posting_draft(p, { first = 12 }, { "hello" }, JUST_NOW)
+                local before = md_files(p)
+                -- The forge puts it on line 35, not 12: only the path and the text are compared.
+                local mine = yours(p, 7, { "hello" })
+                table.insert(list, mine)
+                local result = settle(p, list, STARTED)
+                H.eq(result.errors, {})
+                H.eq({ result.found, result.not_found, result.new, result.changed }, { 1, 0, 0, 1 })
+                H.eq(result.names, { [draft.id .. ".md"] = true })
+                H.eq(md_files(p), before)
+                local thread = on_disk(p, draft.id)
+                H.eq({ thread.forge.thread_id, thread.forge.number }, { "d7", 7 })
+                H.eq({ thread.reply, thread.posting }, { nil, nil })
+                H.eq(thread.comments, mine.comments)
+                H.eq({ thread.first, thread.last, thread.base }, { 35, 35, mine.base })
+                -- The next fetch finds the file by its thread id.
+                result = settle(p, list, STARTED)
+                H.eq({ result.found, result.new, result.changed }, { 0, 0, 0 })
+                H.eq(md_files(p), before)
+            end)
+        end,
+    },
+    {
+        "a post found under the file's other path settles",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                -- A draft on the old side of old.lua, renamed to a.lua, comes back on the new side of a.lua.
+                local spec = { path = "old.lua", side = "old", text = numbered(20, "x"), first = 4 }
+                local draft = posting_draft(p, spec, { "hello" }, LONG_AGO, { "a.lua", "old.lua" })
+                -- Your same text on a path the post did not name is another comment.
+                table.insert(list, yours(p, 8, { "hello" }, "b.lua"))
+                table.insert(list, yours(p, 7, { "hello" }, "a.lua"))
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found, result.new }, { 1, 0, 1 })
+                local thread = on_disk(p, draft.id)
+                H.eq({ thread.forge.thread_id, thread.path, thread.side }, { "d7", "a.lua", "new" })
+                H.eq(thread.posting, nil)
+                H.eq(on_disk(p, list[7].id).forge.thread_id, "d8")
+            end)
+        end,
+    },
+    {
+        "lines compare without trailing blanks and with CRLF as LF",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                mark_posting(p, id, { "hello", "world" }, LONG_AGO)
+                local mine = { author = "You", time = "2026-12-08T10:01:05Z", lines = { "hello\r\nworld", "", " " } }
+                table.insert(list[1].comments, mine)
+                local draft = posting_draft(p, { first = 12 }, { "one", "two", "" }, LONG_AGO)
+                table.insert(list, yours(p, 7, { "one\r", "two\r" }))
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 2, 0 })
+                H.eq({ on_disk(p, id).reply, on_disk(p, id).posting }, { nil, nil })
+                H.eq({ on_disk(p, draft.id).forge.thread_id, on_disk(p, draft.id).posting }, { "d7", nil })
+            end)
+        end,
+    },
+    {
+        "a miss a minute after the post clears the mark",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                mark_posting(p, id, { "hello" }, LONG_AGO)
+                local draft = posting_draft(p, { first = 12 }, { "hi" }, LONG_AGO)
+                -- Your comment with other text, and a review thread of yours on the draft's path with other text.
+                table.insert(list[1].comments, { author = "You", time = LONG_AGO, lines = { "hello there" } })
+                table.insert(list, yours(p, 7, { "hi there" }))
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found, result.new }, { 0, 2, 1 })
+                H.ok(result.names[id .. ".md"] and result.names[draft.id .. ".md"], "a file was not written")
+                H.eq({ on_disk(p, id).reply, on_disk(p, id).posting }, { { "hello" }, nil })
+                H.eq({ on_disk(p, draft.id).reply, on_disk(p, draft.id).posting }, { { "hi" }, nil })
+                H.eq(on_disk(p, draft.id).forge, STAMP)
+            end)
+        end,
+    },
+    {
+        "a miss within a minute keeps it",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                local reply = mark_posting(p, id, { "hello" }, JUST_NOW)
+                local draft = posting_draft(p, { first = 12 }, { "hi" }, JUST_NOW)
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 0, 0 })
+                H.eq(on_disk(p, id).posting, reply)
+                H.eq(on_disk(p, draft.id).posting, draft.posting)
+                -- Nor does a miss count when the fetch's start is not known.
+                draft = posting_draft(p, { first = 14 }, { "hi" }, LONG_AGO)
+                result = apply(p, list)
+                H.eq({ result.found, result.not_found }, { 0, 0 })
+                H.eq(on_disk(p, draft.id).posting, draft.posting)
+            end)
+        end,
+    },
+    {
+        "a general comment's mark is never settled",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local lines = { "On `a.lua` line 12:", "", "hello" }
+                local draft = posting_draft(p, { first = 12 }, { "hello" }, LONG_AGO)
+                change(p, draft.id, function(thread)
+                    thread.posting = { lines = lines, at = LONG_AGO, general = true }
+                end)
+                table.insert(list, yours(p, 7, lines))
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found, result.new }, { 0, 0, 1 })
+                H.eq(on_disk(p, draft.id).posting, { lines = lines, at = LONG_AGO, general = true })
+                H.eq(on_disk(p, draft.id).reply, { "hello" })
+            end)
+        end,
+    },
+    {
+        "a posting mark left by a restart is settled by a fetch",
+        function()
+            with_fetch(nil, function(p)
+                local mine = yours(p, 7, { "hello" })
+                Fake.install(serve(p, { request(7, "First") }, {
+                    threads = function()
+                        local list = six(p)
+                        table.insert(list, mine)
+                        return list
+                    end,
+                }))
+                local draft = posting_draft(p, { first = 12 }, { "hello" }, LONG_AGO)
+                -- Neovim starts again with the mark in the file and no post running.
+                Threads.reload()
+                Threads.all(p.dir)
+                local live = assert(Threads.get(p.dir, draft.id))
+                H.eq(live.rt.posting, nil)
+                H.eq({ Post.can(live) }, { false, "this draft may have been posted: the next fetch will tell" })
+                local result = assert(fetch(p))
+                H.eq({ result.found, result.not_found, result.new }, { 1, 0, 6 })
+                H.eq(messages(), { "parley: fetched #7: 7 review threads, 6 new, 1 changed, 1 post found on Fake" })
+                H.eq(on_disk(p, draft.id).posting, nil)
+                live = assert(Threads.get(p.dir, draft.id))
+                H.eq({ live.posting, live.reply, live.forge.thread_id }, { nil, nil, "d7" })
+            end)
+        end,
+    },
+    {
+        "a fetch after a write says what settling found",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }))
+                fetch(p)
+                local mine = yours(p, 7, { "hello" })
+                Fake.install(serve(p, { request(7, "First") }, {
+                    threads = function()
+                        local list = six(p)
+                        table.insert(list, mine)
+                        return list
+                    end,
+                }))
+                local found = posting_draft(p, { first = 12 }, { "hello" }, LONG_AGO)
+                local missed = posting_draft(p, { first = 14 }, { "gone" }, LONG_AGO)
+                notes = {}
+                local result = assert(fetch(p, { after_write = true }, true))
+                H.eq({ result.found, result.not_found }, { 1, 1 })
+                H.eq(notes, {
+                    {
+                        "parley: 1 post found on Fake, 1 post not found: it can be posted again",
+                        vim.log.levels.WARN,
+                    },
+                })
+                H.eq(on_disk(p, found.id).forge.thread_id, "d7")
+                H.eq({ on_disk(p, missed.id).reply, on_disk(p, missed.id).posting }, { { "gone" }, nil })
+                -- A post found, and none missed, is said as news, not as a problem.
+                local again = posting_draft(p, { first = 16 }, { "again" }, LONG_AGO)
+                Fake.install(serve(p, { request(7, "First") }, {
+                    threads = function()
+                        local list = six(p)
+                        table.insert(list, mine)
+                        table.insert(list, yours(p, 8, { "again" }))
+                        return list
+                    end,
+                }))
+                notes = {}
+                fetch(p, { after_write = true }, true)
+                H.eq(notes, { { "parley: 1 post found on Fake", vim.log.levels.INFO } })
+                H.eq(on_disk(p, again.id).forge.thread_id, "d8")
+            end)
+        end,
+    },
+    {
+        "a fetch that fails leaves every mark",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }))
+                fetch(p)
+                local id = six(p)[1].id
+                local reply = mark_posting(p, id, { "note 1" }, LONG_AGO)
+                local draft = posting_draft(p, { first = 12 }, { "hello" }, LONG_AGO)
+                Fake.install(
+                    serve(p, { request(7, "First") }, { fail = { call = "threads", err = "HTTP 500", status = 500 } })
+                )
+                local result, err = fetch(p)
+                H.eq({ result, err }, { nil, "could not fetch #7: HTTP 500" })
+                H.eq(on_disk(p, id).posting, reply)
+                H.eq(on_disk(p, draft.id).posting, draft.posting)
             end)
         end,
     },
