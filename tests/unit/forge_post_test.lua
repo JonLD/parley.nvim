@@ -587,11 +587,12 @@ return {
                     local t = draft(p, { first = 6 })
                     local pressed = Format.now()
                     Post.one(t, { toplevel = p.root })
-                    wait_held(1)
+                    -- The mark is written before `one` returns. The write call gives no answer until a minute after
+                    -- the key press, as curl's limit ends one: the clock moves on before the flow's first answer.
+                    shift = 61
                     local marked = assert(on_disk(p, t.id)).posting
                     H.eq({ marked.at, marked.number }, { pressed, 7 })
-                    -- The write call gives no answer until a minute after the key press, as curl's limit ends one.
-                    shift = 61
+                    wait_held(1)
                     wait_idle(p)
                     H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
                     local file = assert(on_disk(p, t.id))
