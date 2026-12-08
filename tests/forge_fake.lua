@@ -8,7 +8,8 @@ local Fake = {}
 ---@field user? string the username `user` gives, "fake-user" by default
 ---@field requests? parley.ForgeRequest[] `open_requests` gives the open ones; `request` finds one by number
 ---@field threads? parley.ForgeThread[]|fun(request: parley.ForgeRequest): parley.ForgeThread[]
----@field fail? { call: string, err: string, status?: integer } the call named fails with `err` and `status`
+---@field diffs? parley.ForgeFileDiff[] the files `diff` gives, none by default
+---@field fail? { call: string, err: string, status?: integer, unsent?: boolean } the call named fails with these
 ---@field env? fun(host: string): string|nil the forge's token from the environment
 ---@field hold? string the call named answers only when the test calls the function it adds to `Fake.held`
 
@@ -20,13 +21,15 @@ Fake.calls = {}
 ---@type fun()[]
 Fake.held = {}
 
---- Registers the made-up forge and returns it.
+--- Registers the made-up forge and returns it. Its write calls (`post`, `reply`, `comment`, `resolve`) each answer
+--- `{ thread_id = "thread-<n>", comment_id = <n> }`, `n` counting the write calls made since `install`.
 ---@param spec? parley.FakeForgeSpec
 ---@return parley.Forge
 function Fake.install(spec)
     spec = spec or {}
     Fake.calls = {}
     Fake.held = {}
+    local writes = 0
 
     --- Records the call, then gives `value` to `cb` on the main loop, or the failure the spec names for this call, or
     --- an `HTTP 404` when there is no value; a call the spec holds gives it when the test says.
@@ -35,7 +38,7 @@ function Fake.install(spec)
         local function give()
             local fail = spec.fail
             if fail and fail.call == name then
-                cb(nil, fail.err, fail.status)
+                cb(nil, fail.err, fail.status, fail.unsent)
             elseif value == nil then
                 cb(nil, "HTTP 404", 404)
             else
@@ -47,6 +50,11 @@ function Fake.install(spec)
         else
             vim.schedule(give)
         end
+    end
+
+    local function write(name, args, cb)
+        writes = writes + 1
+        answer(name, args, cb, { thread_id = "thread-" .. writes, comment_id = writes })
     end
 
     ---@type parley.Forge
@@ -85,6 +93,21 @@ function Fake.install(spec)
                 threads = threads(request)
             end
             answer("threads", { conn, request, me }, cb, threads)
+        end,
+        diff = function(conn, request, cb)
+            answer("diff", { conn, request }, cb, spec.diffs or {})
+        end,
+        post = function(conn, request, draft, cb)
+            write("post", { conn, request, draft }, cb)
+        end,
+        reply = function(conn, request, thread_id, lines, cb)
+            write("reply", { conn, request, thread_id, lines }, cb)
+        end,
+        comment = function(conn, request, lines, cb)
+            write("comment", { conn, request, lines }, cb)
+        end,
+        resolve = function(conn, request, thread_id, resolved, cb)
+            write("resolve", { conn, request, thread_id, resolved }, cb)
         end,
     }
 

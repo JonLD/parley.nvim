@@ -162,6 +162,53 @@ return {
         end,
     },
     {
+        "the made-up forge's write calls answer in turn, are listed as given, and fail or hold as named",
+        function()
+            local fake = Fake.install({ diffs = { { old_path = "a", new_path = "a" } } })
+            local ok, err = pcall(function()
+                local conn, request, draft = { host = "forge.example" }, { number = 7 }, { lines = { "x" } }
+                local got = {}
+                local function keep(...)
+                    table.insert(got, { n = select("#", ...), ... })
+                end
+                fake.post(conn, request, draft, keep)
+                fake.reply(conn, request, "thread-1", { "y" }, keep)
+                fake.comment(conn, request, { "z" }, keep)
+                fake.resolve(conn, request, "thread-1", true, keep)
+                fake.diff(conn, request, keep)
+                vim.wait(1000, function()
+                    return #got == 5
+                end)
+                H.eq(got, {
+                    { n = 1, { thread_id = "thread-1", comment_id = 1 } },
+                    { n = 1, { thread_id = "thread-2", comment_id = 2 } },
+                    { n = 1, { thread_id = "thread-3", comment_id = 3 } },
+                    { n = 1, { thread_id = "thread-4", comment_id = 4 } },
+                    { n = 1, { { old_path = "a", new_path = "a" } } },
+                })
+                H.eq(Fake.calls[1], { "post", conn, request, draft })
+                H.eq(Fake.calls[2], { "reply", conn, request, "thread-1", { "y" } })
+                H.eq(Fake.calls[3], { "comment", conn, request, { "z" } })
+                H.eq(Fake.calls[4], { "resolve", conn, request, "thread-1", true })
+                H.ok(Fake.calls[1][4] == draft, "the draft is listed as given")
+
+                fake =
+                    Fake.install({ fail = { call = "post", err = "curl failed (7)", unsent = true }, hold = "reply" })
+                got = {}
+                fake.post(conn, request, draft, keep)
+                fake.reply(conn, request, "thread-1", { "y" }, keep)
+                vim.wait(1000, function()
+                    return #got == 1
+                end)
+                H.eq(got, { { n = 4, nil, "curl failed (7)", nil, true } })
+                Fake.held[1]()
+                H.eq(got[2], { n = 1, { thread_id = "thread-2", comment_id = 2 } })
+            end)
+            Fake.uninstall()
+            assert(ok, err)
+        end,
+    },
+    {
         "uninstall takes the made-up forge away",
         function()
             Fake.install()

@@ -4,6 +4,7 @@ local Forge = require("parley.forge")
 local Format = require("parley.format")
 local GitLab = require("parley.forge.gitlab")
 local H = require("tests.harness")
+local LineCode = require("parley.forge.gitlab.line_code")
 local Map = require("parley.forge.gitlab.map")
 
 -- The provider is registered, as a fetch finds it, so its threads carry the name it is registered as.
@@ -14,6 +15,9 @@ local CONN = { host = "gitlab.example.com", repo = "group/sub/repo", token = "t"
 local PROJECT = "https://gitlab.example.com/api/v4/projects/group%2Fsub%2Frepo"
 local DISCUSSIONS = PROJECT .. "/merge_requests/7/discussions?per_page=100&page="
 local REQUEST = { number = 7, title = "A", url = "W", state = "open" }
+local REFS = { base_sha = "b1", start_sha = "s1", head_sha = "h1" }
+local OPEN = { number = 7, title = "A", url = "W", state = "open", refs = REFS }
+local MR = PROJECT .. "/merge_requests/7"
 
 --- The made-up discussions, decoded as `Http.request` decodes an answer.
 ---@return table[]
@@ -87,6 +91,39 @@ local function discussions(count)
         table.insert(list, d[(i - 1) % #d + 1])
     end
     return list
+end
+
+--- The arguments given, with their count, so a trailing nil is seen.
+local function pack(...)
+    return { n = select("#", ...), ... }
+end
+
+--- A draft on `src/a.lua`, renamed from `src/old.lua`, from end `first` to end `last`.
+---@param side "new"|"old"
+---@param first parley.DraftEnd
+---@param last parley.DraftEnd
+---@return parley.ForgeDraft
+local function draft(side, first, last)
+    return {
+        old_path = "src/old.lua",
+        new_path = "src/a.lua",
+        side = side,
+        first = first,
+        last = last,
+        lines = { "a", "b" },
+    }
+end
+
+--- Checks that the write `fn(conn, ...)`, sent as `method` to `url`, gives a refusal's error and status, and an unsent
+--- failure's error with no status and `unsent`.
+local function fails_as_given(method, url, fn, ...)
+    local args = { ... }
+    with_routes({ [method .. " " .. url] = { status = 403, err = "HTTP 403" } }, function()
+        H.eq({ call(fn, CONN, unpack(args)) }, { nil, "HTTP 403", 403 })
+    end)
+    with_routes({ [method .. " " .. url] = { err = "curl failed (7)", unsent = true } }, function()
+        H.eq({ call(fn, CONN, unpack(args)) }, { nil, "curl failed (7)", nil, true })
+    end)
 end
 
 --- Runs `body` with the environment variables in `env` set (false unsets one), then puts back what they were.
@@ -323,13 +360,190 @@ return {
         function()
             local url = "https://gitlab.example.com/api/v4/x"
             local requests = with_routes({ ["POST " .. url] = { status = 201 } }, function()
-                local function pack(...)
-                    return { n = select("#", ...), ... }
-                end
                 H.eq(pack(call(Api.request, CONN, "POST", "/x", { a = 1 })), { n = 1 })
             end)
             H.eq(#requests, 1)
             H.eq({ requests[1].method, requests[1].url, requests[1].body }, { "POST", url, { a = 1 } })
+        end,
+    },
+    {
+        "Api.request passes unsent on",
+        function()
+            local url = "https://gitlab.example.com/api/v4/x"
+            with_routes({ ["POST " .. url] = { err = "x", unsent = true } }, function()
+                H.eq(pack(call(Api.request, CONN, "POST", "/x", { a = 1 })), { n = 4, nil, "x", nil, true })
+            end)
+        end,
+    },
+    {
+        "sha1 of known strings",
+        function()
+            H.eq(LineCode.sha1("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d")
+            H.eq(LineCode.sha1(""), "da39a3ee5e6b4b0d3255bfef95601890afd80709")
+            -- 56 bytes: the length no longer fits in the first block, so the padding takes a second.
+            local long = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+            H.eq(LineCode.sha1(long), "84983e441c3bd26ebaae4aa1f95129e5e54670f1")
+        end,
+    },
+    {
+        "a line code",
+        function()
+            H.eq(LineCode.encode("src/a.lua", nil, 12), "e440b67293404f0cea5627f24bca4290f4ada23c_0_12")
+            H.eq(LineCode.encode("src/a.lua", 3, nil), "e440b67293404f0cea5627f24bca4290f4ada23c_3_0")
+            H.eq(LineCode.encode("src/a.lua", 3, 4), "e440b67293404f0cea5627f24bca4290f4ada23c_3_4")
+        end,
+    },
+    {
+        "diff reads each changed file",
+        function()
+            local url = MR .. "/diffs?per_page=100&page=1"
+            local files = {
+                { old_path = "src/a.lua", new_path = "src/a.lua", diff = "@@ -1 +1 @@\n-a\n+b\n" },
+                { old_path = "src/old.lua", new_path = "src/new.lua", renamed_file = true, diff = "" },
+                { old_path = "big.txt", new_path = "big.txt", new_file = true, too_large = true, diff = "@@ x" },
+                { old_path = "gone.txt", new_path = "gone.txt", deleted_file = true, collapsed = true, diff = "@@ y" },
+            }
+            for _, file in ipairs(files) do
+                file.new_file = file.new_file or false
+                file.deleted_file = file.deleted_file or false
+                file.renamed_file = file.renamed_file or false
+            end
+            local requests = with_routes({ ["GET " .. url] = { status = 200, json = files } }, function()
+                local function want(i, diff)
+                    local f = files[i]
+                    return {
+                        old_path = f.old_path,
+                        new_path = f.new_path,
+                        new_file = f.new_file,
+                        deleted_file = f.deleted_file,
+                        renamed_file = f.renamed_file,
+                        diff = diff,
+                    }
+                end
+                H.eq({ call(GitLab.diff, CONN, OPEN) }, { { want(1, files[1].diff), want(2), want(3), want(4) } })
+            end)
+            H.eq(urls(requests), { url })
+            with_routes({}, function()
+                H.eq({ call(GitLab.diff, CONN, OPEN) }, { nil, "HTTP 404", 404 })
+            end)
+        end,
+    },
+    {
+        "post on one added line",
+        function()
+            local url = MR .. "/discussions"
+            local answer = { id = "abc123", notes = { { id = 555, body = "a\nb" } } }
+            local added = { new_line = 12, kind = "added" }
+            local requests = with_routes({ ["POST " .. url] = { status = 201, json = answer } }, function()
+                local result = call(GitLab.post, CONN, OPEN, draft("new", added, added))
+                H.eq(result, { thread_id = "abc123", comment_id = 555 })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", url })
+            H.eq(requests[1].body, {
+                body = "a\nb",
+                position = {
+                    position_type = "text",
+                    base_sha = "b1",
+                    start_sha = "s1",
+                    head_sha = "h1",
+                    old_path = "src/old.lua",
+                    new_path = "src/a.lua",
+                    new_line = 12,
+                },
+            })
+            fails_as_given("POST", url, GitLab.post, OPEN, draft("new", added, added))
+        end,
+    },
+    {
+        "post on a range",
+        function()
+            local url = MR .. "/discussions"
+            local answer = { id = "abc123", notes = { { id = 555 } } }
+            local function code(old, new)
+                return LineCode.encode("src/a.lua", old, new)
+            end
+            local function position(body)
+                return body.position
+            end
+            local unmodified, added =
+                { old_line = 4, new_line = 5, kind = "unmodified" }, { new_line = 8, kind = "added" }
+            local removed, context =
+                { old_line = 7, kind = "removed" }, { old_line = 9, new_line = 10, kind = "unmodified" }
+            local requests = with_routes({ ["POST " .. url] = { status = 201, json = answer } }, function()
+                call(GitLab.post, CONN, OPEN, draft("new", unmodified, added))
+                call(GitLab.post, CONN, OPEN, draft("old", removed, context))
+            end)
+            local up = position(requests[1].body)
+            H.eq({ up.old_line, up.new_line }, { nil, 8 })
+            H.eq(up.line_range, {
+                start = { line_code = code(4, 5), type = "old", old_line = 4, new_line = 5 },
+                ["end"] = { line_code = code(nil, 8), type = "new", new_line = 8 },
+            })
+            local down = position(requests[2].body)
+            H.eq({ down.old_line, down.new_line }, { 9, 10 })
+            H.eq(down.line_range, {
+                start = { line_code = code(7, nil), type = "old", old_line = 7 },
+                ["end"] = { line_code = code(9, 10), type = "old", old_line = 9, new_line = 10 },
+            })
+            H.eq({ down.position_type, down.head_sha, down.old_path, down.new_path }, {
+                "text",
+                "h1",
+                "src/old.lua",
+                "src/a.lua",
+            })
+        end,
+    },
+    {
+        "post whose answer names no discussion",
+        function()
+            local url = MR .. "/discussions"
+            local added = { new_line = 12, kind = "added" }
+            for _, answer in ipairs({ { notes = { { id = 555 } } }, { id = "abc123", notes = {} } }) do
+                with_routes({ ["POST " .. url] = { status = 201, json = answer } }, function()
+                    local got = pack(call(GitLab.post, CONN, OPEN, draft("new", added, added)))
+                    H.eq({ got.n, got[1], type(got[2]) }, { 2, nil, "string" }, vim.inspect(answer))
+                end)
+            end
+        end,
+    },
+    {
+        "reply",
+        function()
+            local url = MR .. "/discussions/abc123/notes"
+            local routes = { ["POST " .. url] = { status = 201, json = { id = 556, body = "a\nb" } } }
+            local requests = with_routes(routes, function()
+                H.eq(pack(call(GitLab.reply, CONN, OPEN, "abc123", { "a", "b" })), { n = 1, { comment_id = 556 } })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", url })
+            H.eq(requests[1].body, { body = "a\nb" })
+            fails_as_given("POST", url, GitLab.reply, OPEN, "abc123", { "a" })
+        end,
+    },
+    {
+        "general comment",
+        function()
+            local url = MR .. "/notes"
+            local routes = { ["POST " .. url] = { status = 201, json = { id = 557, body = "c" } } }
+            local requests = with_routes(routes, function()
+                H.eq(pack(call(GitLab.comment, CONN, OPEN, { "c", "", "d" })), { n = 1, { comment_id = 557 } })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", url })
+            H.eq(requests[1].body, { body = "c\n\nd" })
+            fails_as_given("POST", url, GitLab.comment, OPEN, { "c" })
+        end,
+    },
+    {
+        "resolve",
+        function()
+            local url = MR .. "/discussions/abc123"
+            local routes = { ["PUT " .. url] = { status = 200, json = { id = "abc123", resolved = true } } }
+            local requests = with_routes(routes, function()
+                H.eq(pack(call(GitLab.resolve, CONN, OPEN, "abc123", true)), { n = 1, {} })
+                H.eq(pack(call(GitLab.resolve, CONN, OPEN, "abc123", false)), { n = 1, {} })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url }, { 2, "PUT", url })
+            H.eq({ requests[1].body, requests[2].body }, { { resolved = true }, { resolved = false } })
+            fails_as_given("PUT", url, GitLab.resolve, OPEN, "abc123", true)
         end,
     },
     {

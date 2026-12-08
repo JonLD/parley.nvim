@@ -16,13 +16,13 @@ function M.encode(s)
 end
 
 --- Sends `method` to `https://<host>/api/v4<path>` with the token in the `PRIVATE-TOKEN` header and `body`, when
---- given, as JSON. `cb` gets the decoded answer (nil for an empty one), or nil, the error and its HTTP status, on the
---- main loop. Notifies nothing.
+--- given, as JSON. `cb` gets the decoded answer (nil for an empty one), or nil, the error, its HTTP status and whether
+--- the request certainly never reached the forge (`parley.HttpResult.unsent`), on the main loop. Notifies nothing.
 ---@param conn parley.Conn
 ---@param method parley.HttpMethod
 ---@param path string
 ---@param body table|nil
----@param cb fun(json: any|nil, err: string|nil, status: integer|nil)
+---@param cb fun(json: any|nil, err: string|nil, status: integer|nil, unsent: boolean|nil)
 function M.request(conn, method, path, body, cb)
     Http.request({
         method = method,
@@ -31,7 +31,7 @@ function M.request(conn, method, path, body, cb)
         body = body,
     }, function(res)
         if res.err then
-            return cb(nil, res.err, res.status)
+            return cb(nil, res.err, res.status, res.unsent)
         end
         cb(res.json)
     end)
@@ -40,7 +40,7 @@ end
 --- `request` with GET and no body.
 ---@param conn parley.Conn
 ---@param path string
----@param cb fun(json: any|nil, err: string|nil, status: integer|nil)
+---@param cb fun(json: any|nil, err: string|nil, status: integer|nil, unsent: boolean|nil)
 function M.get(conn, path, cb)
     M.request(conn, "GET", path, nil, cb)
 end
