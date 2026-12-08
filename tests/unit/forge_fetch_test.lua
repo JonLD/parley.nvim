@@ -213,12 +213,12 @@ local function mark_posting(p, id, lines, at, fields)
 end
 
 --- A review draft on `spec`'s lines of a.lua (or `spec.path`), stamped with the made-up forge, with `lines` posting
---- at `at` to `paths` (its path when nil).
+--- at `at` to request 7 at `paths` (its path when nil).
 ---@return parley.Thread
 local function posting_draft(p, spec, lines, at, paths)
     local seeded = H.seed(p, vim.tbl_extend("force", { path = "a.lua", kind = "review", forge = STAMP }, spec))
     Config.setup({ dir = p.base, forge = { token = TOKENS, auto_fetch = false } })
-    mark_posting(p, seeded.id, lines, at, { paths = paths or { seeded.path } })
+    mark_posting(p, seeded.id, lines, at, { paths = paths or { seeded.path }, number = 7 })
     return on_disk(p, seeded.id)
 end
 
@@ -676,6 +676,84 @@ return {
                 H.eq({ result.found, result.not_found, result.new }, { 0, 0, 1 })
                 H.eq(on_disk(p, draft.id).posting, { lines = lines, at = LONG_AGO, general = true })
                 H.eq(on_disk(p, draft.id).reply, { "hello" })
+            end)
+        end,
+    },
+    {
+        "a reply is found only as a comment of yours the file does not hold yet",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                -- Review thread d4 holds your "why?" already, forge id 401.
+                local id = list[4].id
+                mark_posting(p, id, { "why?" }, LONG_AGO)
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 0, 1 })
+                H.eq({ on_disk(p, id).reply, on_disk(p, id).posting }, { { "why?" }, nil })
+                -- Posted again, it comes with a forge id the file lacks.
+                mark_posting(p, id, { "why?" }, LONG_AGO)
+                table.insert(list[4].comments, { author = "You", time = JUST_NOW, lines = { "why?" }, forge_id = 402 })
+                result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 1, 0 })
+                H.eq({ on_disk(p, id).reply, on_disk(p, id).posting }, { nil, nil })
+                -- With no forge ids, a comment more than the file holds is the one posted.
+                local d1 = list[1]
+                d1.comments[1].forge_id = nil
+                table.insert(d1.comments, { author = "You", time = LONG_AGO, lines = { "ok" } })
+                apply(p, list)
+                mark_posting(p, d1.id, { "ok" }, LONG_AGO)
+                result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 0, 1 })
+                mark_posting(p, d1.id, { "ok" }, LONG_AGO)
+                table.insert(d1.comments, { author = "You", time = JUST_NOW, lines = { "ok" } })
+                result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 1, 0 })
+                H.eq({ on_disk(p, d1.id).reply, on_disk(p, d1.id).posting }, { nil, nil })
+            end)
+        end,
+    },
+    {
+        "of two drafts with the same text, the one on the review thread's lines takes it",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local first = posting_draft(p, { first = 12 }, { "same" }, LONG_AGO)
+                local second = posting_draft(p, { first = 35 }, { "same" }, LONG_AGO)
+                -- Review thread d7 is on line 35.
+                table.insert(list, yours(p, 7, { "same" }))
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found, result.new }, { 1, 1, 0 })
+                H.eq({ on_disk(p, second.id).forge.thread_id, on_disk(p, second.id).posting }, { "d7", nil })
+                H.eq({ on_disk(p, first.id).forge, on_disk(p, first.id).reply }, { STAMP, { "same" } })
+                H.eq(on_disk(p, first.id).posting, nil)
+            end)
+        end,
+    },
+    {
+        "a mark for another request is left alone",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local draft = posting_draft(p, { first = 12 }, { "hello" }, LONG_AGO)
+                change(p, draft.id, function(thread)
+                    thread.posting.number = 9
+                end)
+                local unnumbered = posting_draft(p, { first = 14 }, { "hi" }, LONG_AGO)
+                change(p, unnumbered.id, function(thread)
+                    thread.posting.number = nil
+                end)
+                table.insert(list, yours(p, 7, { "hello" }))
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found, result.new }, { 0, 0, 1 })
+                H.eq(on_disk(p, draft.id).posting.number, 9)
+                H.eq(on_disk(p, draft.id).forge, STAMP)
+                H.eq(on_disk(p, unnumbered.id).posting.lines, { "hi" })
             end)
         end,
     },

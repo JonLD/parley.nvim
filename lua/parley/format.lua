@@ -22,9 +22,10 @@ local M = {}
 
 ---@class parley.Posting the text of a post that was started and is not known to have ended
 ---@field lines string[] the lines posted
----@field at string when the post was started, as `M.now()` writes it
+---@field at string when the post was started, or when its outcome became unknown, as `M.now()` writes it
 ---@field paths? string[] for a new review thread, its new and old path as sent
 ---@field general? true posted as a general comment
+---@field number? integer the request posted to
 
 ---@class parley.Thread
 ---@field id string "20261202T164700Z-3fa2"; the file is <id>.md
@@ -147,6 +148,7 @@ local function is_posting(v)
             and type(v.at) == "string"
             and (v.paths == nil or is_strings(v.paths))
             and (v.general == nil or v.general == true)
+            and (v.number == nil or type(v.number) == "number" and v.number == math.floor(v.number))
 end
 
 local function is_optional_true(v)
@@ -169,8 +171,8 @@ local THREAD_RULES = {
     { "forge", "an object", is_optional_table },
     {
         "posting",
-        "an object with lines a list of one or more strings, at a string, and if given, paths a list of strings and "
-            .. "general true",
+        "an object with lines a list of one or more strings, at a string, and if given, paths a list of strings, "
+            .. "general true and number a whole number",
         is_posting,
     },
     { "changed_by_claude", "true, or absent", is_optional_true },

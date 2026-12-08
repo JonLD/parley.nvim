@@ -3,6 +3,7 @@ local Diff = require("parley.forge.diff")
 local Fake = require("tests.forge_fake")
 local Flow = require("parley.forge.flow")
 local Forge = require("parley.forge")
+local Format = require("parley.format")
 local H = require("tests.harness")
 local Post = require("parley.forge.post")
 local Store = require("parley.store")
@@ -564,6 +565,58 @@ return {
                     H.eq(file.posting and file.posting.paths, { "a.lua" })
                 end)
                 Flow._write_limit_ms = limit
+                assert(ok, err)
+            end)
+        end,
+    },
+    {
+        "a mark's minute runs from when the outcome became unknown, not from the key press",
+        function()
+            with_post({}, function(p)
+                -- The forge's list after it does not hold the post.
+                local threads = function()
+                    return on_forge(p, false)
+                end
+                Fake.install(serve(p, { hold = "post", threads = threads }))
+                local now, limit, shift = Format.now, Flow._write_limit_ms, 0
+                Format.now = function()
+                    return os.date("!%Y-%m-%dT%H:%M:%SZ", Format.seconds(now()) + shift) --[[@as string]]
+                end
+                Flow._write_limit_ms = 50
+                local ok, err = pcall(function()
+                    local t = draft(p, { first = 6 })
+                    local pressed = Format.now()
+                    Post.one(t, { toplevel = p.root })
+                    wait_held(1)
+                    local marked = assert(on_disk(p, t.id)).posting
+                    H.eq({ marked.at, marked.number }, { pressed, 7 })
+                    -- The write call gives no answer until a minute after the key press, as curl's limit ends one.
+                    shift = 61
+                    wait_idle(p)
+                    H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
+                    local file = assert(on_disk(p, t.id))
+                    H.eq({ file.reply, file.posting and file.posting.lines }, { { "hello" }, { "hello" } })
+                    H.ok(Format.seconds(file.posting.at) >= Format.seconds(pressed) + 61, file.posting.at)
+                    H.eq(Post.can(assert(Threads.get(p.dir, t.id))), false)
+                    -- A fetch a minute after that counts the miss.
+                    shift = 122
+                    local done = false
+                    require("parley.forge.fetch").dir(p.dir, {
+                        done = function()
+                            done = true
+                        end,
+                    })
+                    H.ok(
+                        vim.wait(5000, function()
+                            return done
+                        end),
+                        "the fetch did not end"
+                    )
+                    file = assert(on_disk(p, t.id))
+                    H.eq({ file.reply, file.posting }, { { "hello" }, nil })
+                    H.eq(Post.can(assert(Threads.get(p.dir, t.id))), true)
+                end)
+                Format.now, Flow._write_limit_ms = now, limit
                 assert(ok, err)
             end)
         end,

@@ -257,7 +257,22 @@ local function write(flow, job, ref, where, name, ...)
     elseif job.outcome == "unknown" then
         local msg = job.general and "the draft may have been posted to %s as a general comment: %s; check its page"
             or "the draft may have been posted to %s: %s; the next fetch will tell"
-        return job, { { msg:format(ref, err), vim.log.levels.WARN } }
+        local notes = { { msg:format(ref, err), vim.log.levels.WARN } } ---@type parley.FlowNote[]
+        -- The minute a fetch gives the forge to show the post runs from now, as a write call can end a minute or more
+        -- after it was made.
+        local thread = Threads.get(job.dir, job.id)
+        if thread and vim.deep_equal(thread.posting, job.posting) then
+            local posting = vim.tbl_extend("force", job.posting, { at = Format.now() })
+            local ok, mark_err = Threads.set_posting(thread, posting)
+            if ok then
+                job.posting = posting
+            else
+                local why = "could not write the time the draft's post became unknown, so a fetch within a minute may "
+                    .. "count it as not posted: %s"
+                table.insert(notes, { why:format(mark_err), vim.log.levels.ERROR })
+            end
+        end
+        return job, notes
     end
     result = type(result) == "table" and result or {}
     local comment = Format.comment("You", job.lines)
@@ -295,7 +310,7 @@ local function general(flow, job, ref, request, thread, why)
     local lines = { ("On `%s` %s:"):format(thread.path, span(thread.first, thread.last)), "" }
     vim.list_extend(lines, job.lines)
     job.lines, job.general = lines, true
-    mark(flow, job, { lines = vim.deepcopy(lines), at = job.posting.at, general = true })
+    mark(flow, job, { lines = vim.deepcopy(lines), at = job.posting.at, general = true, number = job.number })
     return write(flow, job, ref, nil, "comment", request, lines)
 end
 
@@ -406,16 +421,22 @@ function M.one(thread, opts)
     end
     local thread_id = Format.is_fetched(thread) and thread.forge.thread_id or nil
     local lines = text(thread)
+    local number = thread_id and thread.forge.number or stored.number
     ---@type parley.PostJob
     local job = {
         thread = thread,
         dir = dir,
         id = thread.id,
         target = target,
-        number = thread_id and thread.forge.number or stored.number,
+        number = number,
         thread_id = thread_id,
         lines = lines,
-        posting = { lines = vim.deepcopy(lines), at = Format.now(), paths = not thread_id and { thread.path } or nil },
+        posting = {
+            lines = vim.deepcopy(lines),
+            at = Format.now(),
+            paths = not thread_id and { thread.path } or nil,
+            number = number,
+        },
     }
     if not stamp then
         thread.forge = { name = target.forge.name, host = target.host, repo = target.repo }

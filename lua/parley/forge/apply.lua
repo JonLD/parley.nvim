@@ -116,17 +116,31 @@ local function is_post(comment, posting)
         and vim.deep_equal(posted_text(comment.lines), posted_text(posting.lines))
 end
 
---- Whether review thread `given` holds the reply `posting` is the mark of: a comment of yours with its text.
+--- Whether review thread `given` holds the reply `file`'s mark is of: a comment of yours with its text that `file`
+--- does not hold yet, as one with a forge id `file` lacks, or one more such comment than `file` holds.
 ---@param given parley.ForgeThread
----@param posting parley.Posting
+---@param file parley.Thread
 ---@return boolean
-local function holds_reply(given, posting)
-    for _, comment in ipairs(type(given.comments) == "table" and given.comments or {}) do
-        if is_post(comment, posting) then
-            return true
+local function holds_reply(given, file)
+    local ids, held = {}, 0
+    for _, comment in ipairs(file.comments) do
+        if comment.forge_id ~= nil then
+            ids[comment.forge_id] = true
+        end
+        if is_post(comment, file.posting) then
+            held = held + 1
         end
     end
-    return false
+    local count = 0
+    for _, comment in ipairs(type(given.comments) == "table" and given.comments or {}) do
+        if is_post(comment, file.posting) then
+            if comment.forge_id ~= nil and not ids[comment.forge_id] then
+                return true
+            end
+            count = count + 1
+        end
+    end
+    return count > held
 end
 
 --- Whether review thread `given` is the new review thread `draft`'s mark is of: its first comment is yours with the
@@ -143,7 +157,8 @@ local function is_new_thread(given, draft)
 end
 
 --- Whether `thread`'s file is marked with a post to `request`'s forge, host and repo whose outcome is not known, and
---- that a fetch can settle: not a general comment, which a fetch does not see.
+--- that a fetch of `request` can settle: not a general comment, which a fetch does not see, and for a new review
+--- thread, one whose mark names `request`.
 ---@param thread parley.Thread
 ---@param request parley.RequestFile
 ---@return boolean
@@ -155,6 +170,15 @@ local function settles(thread, request)
         and ref.name == request.forge
         and ref.host == request.host
         and ref.repo == request.repo
+        and (Format.is_fetched(thread) or posting.number == request.number)
+end
+
+--- Whether review thread `given` is on `draft`'s side and lines.
+---@param given parley.ForgeThread
+---@param draft parley.Thread
+---@return boolean
+local function on_its_lines(given, draft)
+    return given.side == draft.side and given.first == draft.first and given.last == draft.last
 end
 
 --- The thread `given` makes of its file as it is, `theirs`: the file's id, its reply and the reply's marks (a post
@@ -251,8 +275,9 @@ end
 ---
 --- First, each post to the request's forge, host and repo whose outcome is not known is settled: found, a reply's
 --- text is cleared, and a new review thread's draft takes the review thread its comment is in; found or missed, the
---- mark is removed. A miss counts only when `opts.started` is at least a minute after the post started, and every
---- entry of `threads` names a review thread. The flow's claim on `dir` keeps any write to it from running meanwhile.
+--- mark is removed. A new review thread's mark for another request is left alone. A miss counts only when
+--- `opts.started` is at least a minute after the mark's time, and every entry of `threads` names a review thread. The
+--- flow's claim on `dir` keeps any write to it from running meanwhile.
 ---@param dir string
 ---@param request parley.RequestFile
 ---@param threads parley.ForgeThread[]
@@ -307,7 +332,7 @@ function M.apply(dir, request, threads, opts)
             table.insert(drafts, thread)
         elseif settles(thread, request) and files[thread.forge.thread_id] == thread then
             local fields = valid[thread.forge.thread_id]
-            if fields and holds_reply(fields, thread.posting) then
+            if fields and holds_reply(fields, thread) then
                 settled[thread.id] = { posting = thread.posting, how = "found" }
             elseif had_time(thread.posting) then
                 settled[thread.id] = { posting = thread.posting, how = "missed" }
@@ -317,18 +342,30 @@ function M.apply(dir, request, threads, opts)
     table.sort(drafts, function(a, b)
         return a.id < b.id
     end)
-    local missed = {} ---@type parley.Thread[]
-    for _, draft in ipairs(drafts) do
-        local found = vim.iter(threads):find(function(fields)
+    --- The first review thread given that no file holds and that is `draft`'s, on its side and lines when `exact`.
+    ---@param draft parley.Thread
+    ---@param exact boolean
+    ---@return parley.ForgeThread|nil
+    local function thread_of(draft, exact)
+        return vim.iter(threads):find(function(fields)
             return not not_a_review_thread(fields, request)
                 and not files[fields.forge.thread_id]
                 and is_new_thread(fields, draft)
+                and (not exact or on_its_lines(fields, draft))
         end)
-        if found then
-            files[found.forge.thread_id] = draft
-            settled[draft.id] = { posting = draft.posting, how = "found" }
-        elseif had_time(draft.posting) then
-            table.insert(missed, draft)
+    end
+    -- Drafts take review threads on their own side and lines first, so of two drafts with the same text the one on a
+    -- review thread's lines takes it; then the rest, in id order.
+    local missed = {} ---@type parley.Thread[]
+    for _, exact in ipairs({ true, false }) do
+        for _, draft in ipairs(drafts) do
+            local found = not settled[draft.id] and thread_of(draft, exact)
+            if found then
+                files[found.forge.thread_id] = draft
+                settled[draft.id] = { posting = draft.posting, how = "found" }
+            elseif not exact and not settled[draft.id] and had_time(draft.posting) then
+                table.insert(missed, draft)
+            end
         end
     end
 

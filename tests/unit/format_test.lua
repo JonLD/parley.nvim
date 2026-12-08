@@ -323,6 +323,8 @@ return {
                 '"posting":{"lines":[],"at":"x"}',
                 '"posting":{"lines":["a"],"at":"x","general":false}',
                 '"posting":{"lines":["a"],"at":"x","general":"yes"}',
+                '"posting":{"lines":["a"],"at":"x","number":"7"}',
+                '"posting":{"lines":["a"],"at":"x","number":7.5}',
                 '"posting":"yes"',
             }
             for _, json in ipairs(cases) do
@@ -334,6 +336,7 @@ return {
             H.eq(t, nil)
             H.ok(vim.startswith(err, "thread marker: changed_by_claude must be "), err)
             H.ok(Format.parse(marker('"posting":{"lines":["a"],"at":"x","paths":["a.lua","b.lua"]}')))
+            H.eq(Format.parse(marker('"posting":{"lines":["a"],"at":"x","number":7}')).posting.number, 7)
             H.ok(Format.parse(marker('"posting":{"lines":[""],"at":"x","general":true}')))
             H.eq(Format.parse(marker('"posting":null,"changed_by_claude":null')).posting, nil)
         end,
