@@ -420,7 +420,7 @@ return {
                         diff = diff,
                     }
                 end
-                H.eq({ call(GitLab.diff, CONN, OPEN) }, { { want(1, files[1].diff), want(2), want(3), want(4) } })
+                H.eq({ call(GitLab.diff, CONN, OPEN) }, { { want(1, files[1].diff), want(2, ""), want(3), want(4) } })
             end)
             H.eq(urls(requests), { url })
             with_routes({}, function()

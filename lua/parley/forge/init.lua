@@ -41,7 +41,8 @@ local M = {}
 ---@field new_file boolean
 ---@field deleted_file boolean
 ---@field renamed_file boolean
----@field diff string|nil its unified diff, nil when the forge left it out (too large, collapsed)
+---@field diff string|nil its unified diff, "" when no line changed (only renamed), nil when the forge left it out (too
+--- large, collapsed)
 
 --- One end of a draft's range in a request's diff: an added line has only its new number, a removed one only its old,
 --- and an unmodified one both.

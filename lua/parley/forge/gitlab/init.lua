@@ -40,7 +40,7 @@ local function body(lines)
 end
 
 --- A changed file of a merge request's diffs, or nil when it names no paths. Its diff text is nil when GitLab left it
---- out: too large, collapsed, or empty.
+--- out (too large, collapsed, or no text at all); an empty text, a file only renamed, stays "".
 ---@param item any
 ---@return parley.ForgeFileDiff|nil
 local function file_diff(item)
@@ -48,7 +48,7 @@ local function file_diff(item)
         return nil
     end
     local text = item.diff
-    local left_out = item.too_large == true or item.collapsed == true or type(text) ~= "string" or text == ""
+    local left_out = item.too_large == true or item.collapsed == true or type(text) ~= "string"
     return {
         old_path = item.old_path,
         new_path = item.new_path,
