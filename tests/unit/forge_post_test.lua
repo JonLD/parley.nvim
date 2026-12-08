@@ -578,9 +578,11 @@ return {
                     return on_forge(p, false)
                 end
                 Fake.install(serve(p, { hold = "post", threads = threads }))
+                -- A clock that stands still but for `shift`, so each time below is exact.
                 local now, limit, shift = Format.now, Flow._write_limit_ms, 0
+                local base = assert(Format.seconds(now()))
                 Format.now = function()
-                    return os.date("!%Y-%m-%dT%H:%M:%SZ", Format.seconds(now()) + shift) --[[@as string]]
+                    return os.date("!%Y-%m-%dT%H:%M:%SZ", base + shift) --[[@as string]]
                 end
                 Flow._write_limit_ms = 50
                 local ok, err = pcall(function()
@@ -597,7 +599,7 @@ return {
                     H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
                     local file = assert(on_disk(p, t.id))
                     H.eq({ file.reply, file.posting and file.posting.lines }, { { "hello" }, { "hello" } })
-                    H.ok(Format.seconds(file.posting.at) >= Format.seconds(pressed) + 61, file.posting.at)
+                    H.eq(Format.seconds(file.posting.at), Format.seconds(pressed) + 61)
                     H.eq(Post.can(assert(Threads.get(p.dir, t.id))), false)
                     -- A fetch a minute after that counts the miss.
                     shift = 122
