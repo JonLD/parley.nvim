@@ -453,6 +453,53 @@ return {
         end,
     },
     {
+        "an unsent reply keeps its posting and changed-by-Claude marks beside a comment the forge adds",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                local posting = { lines = { "my draft" }, at = "2026-12-02T17:59:00Z" }
+                change(p, id, function(thread)
+                    thread.reply, thread.posting = { "my draft" }, posting
+                end)
+                local more = { author = "Rhea Viewer", time = "2026-12-02T18:00:00Z", lines = { "more" } }
+                table.insert(list[1].comments, more)
+                apply(p, list)
+                H.eq({ on_disk(p, id).posting, on_disk(p, id).changed_by_claude }, { posting, nil })
+                change(p, id, function(thread)
+                    thread.posting, thread.changed_by_claude = nil, true
+                end)
+                table.insert(
+                    list[1].comments,
+                    { author = "Rhea Viewer", time = "2026-12-02T18:10:00Z", lines = { "+" } }
+                )
+                apply(p, list)
+                H.eq({ on_disk(p, id).posting, on_disk(p, id).changed_by_claude }, { nil, true })
+                H.eq(on_disk(p, id).comments, list[1].comments)
+            end)
+        end,
+    },
+    {
+        "a fetch after a write says only its problems",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }))
+                fetch(p)
+                notes = {}
+                local result = fetch(p, { after_write = true }, true)
+                H.eq(result and result.total, 6)
+                H.eq(notes, {})
+                Fake.install(
+                    serve(p, { request(7, "First") }, { fail = { call = "threads", err = "HTTP 500", status = 500 } })
+                )
+                fetch(p, { after_write = true }, true)
+                H.eq(messages(), { "parley: could not fetch #7: HTTP 500" })
+            end)
+        end,
+    },
+    {
         "a comment changed on the forge changes in the file",
         function()
             local p = project()

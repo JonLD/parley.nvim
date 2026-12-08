@@ -175,6 +175,12 @@ merged over its default. The defaults:
                         merge request, or of merge request {number}. See
                         |parley-forge|.
 
+:Parley post                                                    *:Parley-post*
+                        Post the review thread under the cursor: a fetched
+                        one's reply, or a draft as a new review thread on its
+                        lines, or as a general comment when the merge request
+                        does not change its file. See |parley-forge|.
+
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
                         reply as a comment, waiting or not. See
@@ -216,6 +222,9 @@ require("parley").delete()                                   *parley.delete()*
 
 require("parley").fetch({number})                             *parley.fetch()*
     As `:Parley fetch`; {number} is optional.
+
+require("parley").post()                                       *parley.post()*
+    As `:Parley post`.
 
 require("parley").send()                                       *parley.send()*
 require("parley").send_all()                               *parley.send_all()*

@@ -54,6 +54,7 @@ local M = {}
 ---@field disk? string the thread file's text as last read or written
 ---@field with_agent? boolean sent to Claude and not answered yet
 ---@field unread? boolean Claude wrote in it since the cursor was last in it
+---@field posting? boolean its post is running in this Neovim
 
 local THREAD_ORDER = {
     "id",

@@ -153,6 +153,7 @@ parley.nvim comes with the following defaults:
 | `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one; not a fetched review thread |
 | `:Parley delete` | Delete the thread under the cursor, asking first when it has any text; not a fetched review thread the next fetch would bring back |
 | `:Parley fetch [<number>]` | Fetch the review threads of the current branch's merge request, or of merge request `<number>` |
+| `:Parley post` | Post the review thread under the cursor: a fetched one's reply, or a draft as a new review thread on its lines, or as a general comment when the merge request does not change its file |
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
@@ -172,6 +173,7 @@ parley.reply()
 parley.resolve()
 parley.delete()
 parley.fetch(number) -- the current branch's merge request, or merge request `number`
+parley.post() -- the review thread under the cursor, to its forge
 parley.send() -- the thread under the cursor, to Claude
 parley.send_all() -- every thread of this buffer's thread folder that waits for Claude
 parley.jump(1) -- the next thread; -1 for the previous one

@@ -35,6 +35,7 @@ local listeners = {}
 local did_setup = false
 local did_subscribe = false
 local after_reload
+local find
 
 local function key_of(thread)
     return thread.rt.dir .. "/" .. thread.id
@@ -89,7 +90,18 @@ function TB.new(thread)
     vim.bo[buf].filetype = "markdown"
     vim.bo[buf].modified = false
     self.matched = self:reply_lines()
+    self:lock(thread)
     return self
+end
+
+--- Lets the buffer be typed in unless a post of its thread was started and is not known to have ended, so what is
+--- posted is the text when the post started.
+---@param thread parley.Thread
+function TB:lock(thread)
+    local modifiable = thread.posting == nil
+    if vim.bo[self.buf].modifiable ~= modifiable then
+        vim.bo[self.buf].modifiable = modifiable
+    end
 end
 
 ---@return parley.Thread|nil
@@ -295,15 +307,17 @@ local function write(tb, thread)
     vim.bo[tb.buf].modified = false
 end
 
--- Each handler acts on thread buffers whose thread still exists, and does nothing otherwise.
+-- Each handler acts on thread buffers whose thread still exists, and does nothing otherwise; one that changes the
+-- text (`edits`) does nothing while the buffer is locked for a post.
 local HANDLERS = {
     {
         desc = "parley: thread text changed",
         event = { "TextChanged", "TextChangedI", "TextChangedP" },
         fn = on_text_changed,
+        edits = true,
     },
-    { desc = "parley: thread insert", event = "InsertEnter", fn = to_reply },
-    { desc = "parley: thread insert done", event = "InsertLeave", fn = drop_empty_reply },
+    { desc = "parley: thread insert", event = "InsertEnter", fn = to_reply, edits = true },
+    { desc = "parley: thread insert done", event = "InsertLeave", fn = drop_empty_reply, edits = true },
     { desc = "parley: thread write", event = "BufWriteCmd", fn = write },
 }
 
@@ -319,7 +333,7 @@ function M.setup()
             callback = function(ev)
                 local tb = bufs[by_buf[ev.buf]]
                 local thread = tb and tb:thread()
-                if thread then
+                if thread and not (handler.edits and thread.posting) then
                     handler.fn(tb, thread)
                 end
             end,
@@ -352,6 +366,13 @@ function M.setup()
                 end
             elseif event == "deleted" then
                 M.wipe(thread)
+            elseif event == "updated" then
+                -- A post started or ended.
+                local tb = find(thread)
+                local live = tb and tb:thread()
+                if live then
+                    tb:lock(live)
+                end
             end
         end)
     end
@@ -361,7 +382,7 @@ end
 --- `:bdelete`, has lost its text and counts as gone: it is wiped, so a new one can take its name.
 ---@param thread parley.Thread
 ---@return parley.ThreadBuf|nil
-local function find(thread)
+find = function(thread)
     local tb = bufs[key_of(thread)]
     if tb and not api.nvim_buf_is_loaded(tb.buf) then
         tb:close()
@@ -437,6 +458,8 @@ function M.sync(thread)
         local modified = vim.bo[buf].modified
         -- Undo takes this change back on its own.
         require("parley.view.workarounds").break_undo(buf)
+        -- A buffer locked for a post shows its thread too; `lock` below locks it again.
+        vim.bo[buf].modifiable = true
         replace(buf, shown, wanted)
         vim.bo[buf].modified = modified
     end
@@ -447,6 +470,7 @@ function M.sync(thread)
         tb:clear_reply_mark()
     end
     tb.matched = tb:reply_lines()
+    tb:lock(thread)
     tb:decorate(thread)
     tb:redrawn(thread)
 end

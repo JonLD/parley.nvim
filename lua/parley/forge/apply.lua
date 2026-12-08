@@ -77,10 +77,10 @@ local function comment_time(time)
     return Format.time(time) or time
 end
 
---- The thread `given` makes of its file as it is, `theirs`: the file's id and reply are kept, and so are where it is
---- and how it is outdated while the forge's position is the same, unless it was marked `gone`. Each comment's time is
---- read as `comment_time` reads it. Nil and why not when `given` holds fields a thread file cannot hold, as one that
---- would not read back.
+--- The thread `given` makes of its file as it is, `theirs`: the file's id, its reply and the reply's marks (a post
+--- started, changed by Claude) are kept, and so are where it is and how it is outdated while the forge's position is
+--- the same, unless it was marked `gone`. Each comment's time is read as `comment_time` reads it. Nil and why not when
+--- `given` holds fields a thread file cannot hold, as one that would not read back.
 ---@param given parley.ForgeThread
 ---@param theirs parley.Thread|nil
 ---@param gone string
@@ -90,6 +90,7 @@ local function build(given, theirs, gone)
     fields.kind = "review"
     if theirs then
         fields.id, fields.reply = theirs.id, theirs.reply
+        fields.posting, fields.changed_by_claude = theirs.posting, theirs.changed_by_claude
         if vim.deep_equal(theirs.forge.position, given.forge.position) then
             for _, key in ipairs(Format.POSITION) do
                 fields[key] = theirs[key]

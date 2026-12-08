@@ -17,6 +17,7 @@ local M = {}
 ---@class parley.FetchOpts
 ---@field number? integer the request to fetch, instead of the branch's or the folder's
 ---@field quiet? boolean say nothing when there is nothing to fetch, and choose no request
+---@field after_write? boolean the fetch after a write: say only problems, not what was fetched
 ---@field done? fun(result: parley.FetchResult|nil, err: string|nil) called once, when the fetch is over
 ---@field checkout? { toplevel: string, branch: string } the checkout whose branch's request to fetch; without one,
 --- the request the folder's `request.json` names
@@ -164,7 +165,10 @@ local function run(flow, dir, target, opts)
     end
     Threads.sync_dir(dir, result.names)
     Threads.place_unplaced(dir)
-    local notes = { { Apply.summary(forge, request.number, result), vim.log.levels.INFO } } ---@type parley.FlowNote[]
+    local notes = {} ---@type parley.FlowNote[]
+    if not opts.after_write then
+        table.insert(notes, { Apply.summary(forge, request.number, result), vim.log.levels.INFO })
+    end
     if #result.errors > 0 then
         local what = #result.errors == 1 and "a problem" or #result.errors .. " problems"
         local msg = ("fetching %s met %s:\n%s"):format(ref, what, table.concat(result.errors, "\n"))
@@ -177,8 +181,8 @@ end
 --- is on, or without `opts.checkout`, the forge the folder's `request.json` names. The request is `opts.number`;
 --- else, without a checkout, the folder's stored one; else the stored one while it is open, else the branch's open
 --- one, chosen with `vim.ui.select` when there are several. Says what it did, or why it did nothing; with
---- `opts.quiet`, says nothing when there is nothing to fetch, and chooses no request. `opts.done` is called once, when
---- the fetch is over, with the result or why there is none.
+--- `opts.quiet`, says nothing when there is nothing to fetch, and chooses no request; with `opts.after_write`, says
+--- only the problems it met. `opts.done` is called once, when the fetch is over, with the result or why there is none.
 ---@param dir string
 ---@param opts? parley.FetchOpts
 function M.dir(dir, opts)

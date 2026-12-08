@@ -528,6 +528,58 @@ function M.send_reply(thread)
     return true
 end
 
+--- Writes `posting` as the thread's mark of a post started, or removes the mark when it is nil, saving at once. False
+--- and why when the file cannot be written: the thread is then left as it was.
+---@param posting parley.Posting|nil
+---@return boolean, string|nil err
+function M.set_posting(thread, posting)
+    thread = live(thread)
+    if not thread then
+        return false, "the thread is gone"
+    end
+    local before = thread.posting
+    thread.posting = posting
+    local text, err = write(thread)
+    if not text then
+        thread.posting = before
+        return false, err or ("%s.md was changed and cannot be read"):format(key(thread))
+    end
+    cancel(thread)
+    failed[key(thread)] = nil
+    emit("updated", thread)
+    return true
+end
+
+--- Marks the thread's post as running in this Neovim (`rt.posting`), or no longer running.
+---@param running boolean
+function M.set_post_running(thread, running)
+    thread = live(thread)
+    if not thread or (thread.rt.posting or false) == running then
+        return
+    end
+    thread.rt.posting = running or nil
+    emit("updated", thread)
+end
+
+--- The thread's post is done: `comment` holds what was posted, the reply and the mark of the post are gone, and
+--- `ref`, when given, is merged into its forge ref. Saved at once.
+---@param comment parley.Comment
+---@param ref? table
+function M.posted(thread, comment, ref)
+    thread = live(thread)
+    if not thread then
+        return
+    end
+    table.insert(thread.comments, comment)
+    thread.reply = nil
+    thread.posting = nil
+    if ref then
+        thread.forge = vim.tbl_extend("force", thread.forge or {}, ref)
+    end
+    save(thread, true)
+    emit("sent", thread)
+end
+
 --- Marks the thread as with Claude, or no longer with it.
 ---@param with_agent boolean
 function M.set_with_agent(thread, with_agent)

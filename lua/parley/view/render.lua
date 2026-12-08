@@ -75,6 +75,14 @@ function M.title(thread, first, last, outdated)
     if thread.changed_by_claude then
         text = text .. SEP .. "changed by Claude"
     end
+    local posting = thread.posting
+    if posting and rt.posting then
+        text = text .. SEP .. "posting"
+    elseif posting and posting.general then
+        text = text .. SEP .. "may have been posted as a general comment: check its page"
+    elseif posting then
+        text = text .. SEP .. "may have been posted"
+    end
     return text
 end
 

@@ -86,10 +86,13 @@ end
 local function open_and_type(thread)
     thread.rt.collapsed = false
     View.refresh(true)
-    if View.enter(thread, "bottom") then
-        vim.cmd("startinsert!")
-    else
+    if not View.enter(thread, "bottom") then
         Util.warn("the thread could not be shown here to type in")
+    elseif thread.posting then
+        local what = thread.rt.posting and "is being posted" or "may have been posted"
+        Util.warn(("this draft %s: it cannot change"):format(what))
+    else
+        vim.cmd("startinsert!")
     end
 end
 
@@ -302,6 +305,33 @@ function M.delete()
     if Threads.delete(thread) then
         ThreadBuf.wipe(thread)
     end
+end
+
+--- Posts the review thread under the cursor to its forge: its reply, or the draft as a new review thread. A draft
+--- Claude changed since the cursor was last in it is not posted: it is opened with the cursor in it, which clears
+--- the mark, so the next post sends what was read.
+function M.post()
+    local thread, _, buf, inside = under_cursor()
+    if not thread then
+        return
+    end
+    local Post = require("parley.forge.post")
+    if thread.changed_by_claude and Post.can(thread) then
+        if inside then
+            Threads.seen(thread)
+        else
+            thread.rt.collapsed = false
+            View.refresh(true)
+            if not View.enter(thread, "bottom") then
+                Util.warn("the thread could not be shown here to read")
+                return
+            end
+        end
+        Util.warn(Post.CHANGED)
+        return
+    end
+    local info = Pane.of(buf)
+    Post.one(thread, { toplevel = info and info.toplevel })
 end
 
 --- Fetches the review threads of the current buffer's branch's request, or of request `number`, from the forge of

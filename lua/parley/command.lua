@@ -38,6 +38,16 @@ M.commands = {
             Util.error(("unknown argument %q, use :Parley send or :Parley send all"):format(what))
         end
     end,
+    post = function(cmd)
+        local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
+        if what == "" then
+            require("parley.actions").post()
+        elseif what == "all" then
+            Util.warn(":Parley post all is not built yet")
+        else
+            Util.error(("unknown argument %q, use :Parley post or :Parley post all"):format(what))
+        end
+    end,
     fetch = function(cmd)
         local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
         if what == "" then
@@ -94,7 +104,7 @@ function M.complete(lead, line)
         candidates = names()
     elseif #args == 2 and args[1] == "new" then
         candidates = { "ai", "review" }
-    elseif #args == 2 and args[1] == "send" then
+    elseif #args == 2 and (args[1] == "send" or args[1] == "post") then
         candidates = { "all" }
     else
         return {}

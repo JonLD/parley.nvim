@@ -71,6 +71,83 @@ local function on_fake(child, p)
         H.root
     )
 end
+-- A child on a project whose origin is on the made-up forge, with request 7 stored and a token for the forge, and a
+-- thread on review thread d1 at line 5, a reviewer's note with your unsent reply "hello", with `fields` over that; the
+-- cursor is on line 5 and every notification is kept in _G.notes. The made-up forge answers `spec` with request 7 and
+-- review thread d1 as it was.
+local function open_posting(fields, spec)
+    local p = H.project({ ["a.lua"] = numbered(40) })
+    H.git(p.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
+    local t = H.seed(p, {
+        path = "a.lua",
+        kind = "review",
+        first = 5,
+        forge = FORGE_REF,
+        comments = { { "Rhea Viewer", "note" } },
+        reply = { "hello" },
+    })
+    local dir = Store.locate(p.root).dir
+    if next(fields) then
+        assert(Store.update(dir, t.id, function(thread)
+            for k, v in pairs(fields) do
+                thread[k] = v
+            end
+            return thread, Store.quote(dir, thread)
+        end))
+    end
+    store_request(p)
+    local child = H.child()
+    child:lua(
+        [[
+            local base, root, head, spec, ref = ...
+            package.path = root .. "/?.lua;" .. package.path
+            local forge = { token = { ["forge.example"] = "tok" }, auto_fetch = false }
+            require("parley").setup({ dir = base, save_delay_ms = 20, forge = forge })
+            _G.notes = {}
+            vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
+            local url = "https://forge.example/group/repo/7"
+            spec.requests = { { number = 7, title = "First", url = url, state = "open" } }
+            local note = { author = "Rhea Viewer", time = "2026-01-01T00:00:00Z", lines = { "note" } }
+            spec.threads = {
+                {
+                    id = "20261202T164700Z-d001",
+                    path = "a.lua",
+                    side = "new",
+                    first = 5,
+                    last = 5,
+                    base = { commit = head, path = "a.lua" },
+                    resolved = false,
+                    comments = { note },
+                    forge = ref,
+                },
+            }
+            require("tests.forge_fake").install(spec)
+        ]],
+        p.base,
+        H.root,
+        H.git(p.root, "rev-parse", "HEAD"),
+        spec or { hold = "" },
+        FORGE_REF
+    )
+    H.map_action_keys(child)
+    child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+    child:lua([[vim.api.nvim_win_set_cursor(0, { 5, 0 })]])
+    child:settle()
+    return child, p
+end
+-- The names of the made-up forge's calls in the child, in order.
+local function fake_calls(child)
+    return child:lua([[
+        return vim.tbl_map(function(call) return call[1] end, require("tests.forge_fake").calls)
+    ]])
+end
+-- Waits until the made-up forge in the child was called `names`, in order.
+local function wait_calls(child, names)
+    vim.wait(5000, function()
+        return vim.deep_equal(fake_calls(child), names)
+    end, 50)
+    H.eq(fake_calls(child), names)
+end
 local function text_of(path)
     local f = io.open(path, "rb")
     if not f then
@@ -342,7 +419,7 @@ return {
             ]])
             H.eq({ got[1], got[2], #got[3] }, { true, true, 2 })
             H.has(got[3][1][1], "parley: unknown subcommand")
-            H.has(got[3][1][1], "bars, delete, fetch, new, next, prev, reload, reply, resolve")
+            H.has(got[3][1][1], "bars, delete, fetch, new, next, post, prev, reload, reply, resolve")
             H.eq(got[3][1][2], vim.log.levels.ERROR)
             H.has(got[3][2][1], 'unknown kind "gl", use one of: ai, review')
             H.eq(got[3][2][2], vim.log.levels.ERROR)
@@ -660,6 +737,69 @@ return {
             child:keys("<leader>ixy")
             child:settle()
             H.eq(#saved(p), 0)
+        end,
+    },
+    {
+        "the post key on a draft Claude changed opens it and asks again",
+        function()
+            local child, p = open_posting({ changed_by_claude = true })
+            child:cmd("Parley post")
+            child:settle()
+            H.eq(child:lua([[return _G.notes]]), {
+                { "parley: Claude changed this draft: read it, then post again", vim.log.levels.WARN },
+            })
+            H.eq(in_code(child), false)
+            H.eq(child:lua([[return vim.fn.mode()]]), "n")
+            H.eq(fake_calls(child), {})
+            H.eq(saved(p)[1].changed_by_claude, nil)
+            child:cmd("Parley post")
+            wait_calls(child, { "request", "reply", "user", "request", "threads" })
+            H.eq(child:lua([[return require("tests.forge_fake").calls[2][5] ]]), { "hello" })
+        end,
+    },
+    {
+        "a draft being posted cannot be typed in",
+        function()
+            local child = open_posting({}, { hold = "reply" })
+            child:cmd("Parley post")
+            wait_calls(child, { "request", "reply" })
+            child:cmd("Parley reply")
+            child:settle()
+            H.eq(in_code(child), false)
+            H.eq(child:lua([[return { vim.bo.modifiable, vim.fn.mode() }]]), { false, "n" })
+            H.eq(child:lua([[return _G.notes[#_G.notes] ]]), {
+                "parley: this draft is being posted: it cannot change",
+                vim.log.levels.WARN,
+            })
+            child:keys("ix<Esc>")
+            child:settle()
+            H.has(child:lua([[return vim.v.errmsg]]), "E21")
+            H.eq(child:lua([[return vim.api.nvim_buf_get_lines(0, 0, -1, false)]]), { "note", "hello" })
+            child:lua([[require("tests.forge_fake").held[1]()]])
+            wait_calls(child, { "request", "reply", "user", "request", "threads" })
+            child:settle()
+            H.eq(child:lua([[return vim.bo.modifiable]]), true)
+        end,
+    },
+    {
+        "the header says posting, then may have been posted",
+        function()
+            local child = open_posting(
+                {},
+                { hold = "reply", fail = { call = "reply", err = "HTTP 502", status = 502 } }
+            )
+            child:cmd("Parley post")
+            wait_calls(child, { "request", "reply" })
+            child:settle()
+            H.ok(child:row("╭─ FK change thread · posting ─"), "no header says posting")
+            child:lua([[require("tests.forge_fake").held[1]()]])
+            wait_calls(child, { "request", "reply", "user", "request", "threads" })
+            child:settle(150)
+            H.ok(
+                child:row("╭─ FK change thread · may have been posted ─"),
+                "no header says may have been posted"
+            )
+            H.has(child:lua([[return _G.notes[1][1] ]]), "may have been posted")
         end,
     },
 }
