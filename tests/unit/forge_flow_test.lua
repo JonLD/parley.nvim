@@ -105,6 +105,45 @@ local function wait_done(ended, what)
     )
 end
 
+--- Waits until the made-up forge holds `n` answers.
+local function wait_held(n)
+    H.ok(
+        vim.wait(5000, function()
+            return #Fake.held >= n
+        end),
+        ("the made-up forge holds %d answers, not %d"):format(#Fake.held, n)
+    )
+end
+
+--- Runs `body` with a write's limit of `ms`, the made-up forge installed from `spec` with a token for its host, and
+--- every notification kept in `notes`, none holding the token. `body` is given the made-up forge's target.
+local function with_limit(ms, spec, body)
+    with_fake(spec, function()
+        Config.setup({ forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false } })
+        local target = { forge = Forge.get("fake"), host = "forge.example", repo = "group/repo" }
+        local limit = Flow._write_limit_ms
+        Flow._write_limit_ms = ms
+        local ok, err = pcall(noting, function()
+            body(target)
+        end)
+        Flow._write_limit_ms = limit
+        assert(ok, err)
+    end)
+end
+
+--- Runs `body` with `vim.ui.select` keeping each picker it is asked to open, as `{ items, opts, cb }`, in the list
+--- `body` is given, then puts `vim.ui.select` back.
+local function with_pickers(body)
+    local pickers = {}
+    local select = vim.ui.select
+    vim.ui.select = function(items, opts, cb)
+        table.insert(pickers, { items = items, opts = opts, cb = cb })
+    end
+    local ok, err = pcall(body, pickers)
+    vim.ui.select = select
+    assert(ok, err)
+end
+
 --- The made-up forge's `user` calls so far.
 ---@return table[]
 local function user_calls()
@@ -602,6 +641,141 @@ return {
             H.eq({ runs, after, fetched.calls }, { 1, false, 0 })
             write.cb()
             H.eq({ runs, after, fetched.calls, fetched.result }, { 2, false, 1, "fetched" })
+        end,
+    },
+    {
+        "a write call with no answer ends as unknown and the next write runs",
+        function()
+            with_limit(50, { hold = "post" }, function(target)
+                local dir = new_dir()
+                local _, first = start(dir, "write", function(flow)
+                    flow:connect(target)
+                    return pack(flow:call("post", { number = 7 }, { lines = { "hi" } }))
+                end)
+                local ran = false
+                local _, second = start(dir, "write", function()
+                    ran = true
+                    return "second"
+                end)
+                wait_held(1)
+                H.eq({ first.calls, ran, second.calls }, { 0, false, 0 })
+                wait_done(first, "the write")
+                H.eq(first.result, { n = 4, nil, "Fake gave no answer in time", nil, nil })
+                H.eq({ ran, second.calls, second.result }, { true, 1, "second" })
+                Fake.held[1]()
+                vim.wait(50)
+                H.eq({ first.calls, first.result[2], second.calls }, { 1, "Fake gave no answer in time", 1 })
+                H.eq(notes, {})
+            end)
+        end,
+    },
+    {
+        "a fetch call has no time limit",
+        function()
+            local request = { number = 7, title = "First", state = "open" }
+            with_limit(50, { hold = "request", requests = { request } }, function(target)
+                local _, ended = start(new_dir(), "fetch", function(flow)
+                    flow:connect(target)
+                    return pack(flow:call("request", 7))
+                end)
+                wait_held(1)
+                vim.wait(200)
+                H.eq(ended.calls, 0)
+                Fake.held[1]()
+                wait_done(ended, "the fetch")
+                H.eq(ended.result, { n = 1, request })
+            end)
+        end,
+    },
+    {
+        "an answer in time stops the timer",
+        function()
+            local timers = {}
+            local new_timer = vim.uv.new_timer
+            vim.uv.new_timer = function()
+                local timer = new_timer()
+                table.insert(timers, timer)
+                return timer
+            end
+            local ok, err = pcall(with_limit, 50, { hold = "post" }, function(target)
+                local after = holder()
+                local _, ended = start(new_dir(), "write", function(flow)
+                    flow:connect(target)
+                    local answer = flow:call("post", { number = 7 }, { lines = { "hi" } })
+                    flow:await(after.fn)
+                    return answer
+                end)
+                wait_held(1)
+                H.eq(#timers, 1)
+                H.eq(timers[1]:is_active(), true)
+                Fake.held[1]()
+                H.eq(timers[1]:is_closing(), true)
+                vim.wait(150)
+                H.eq(ended.calls, 0)
+                after.cb()
+                H.eq({ ended.calls, ended.result }, { 1, { thread_id = "thread-1", comment_id = 1 } })
+                H.eq(#timers, 1)
+            end)
+            vim.uv.new_timer = new_timer
+            assert(ok, err)
+        end,
+    },
+    {
+        "a choice made in a dropped run's picker is used by its re-run",
+        function()
+            with_pickers(function(pickers)
+                local items = { "#7 First", "#9 Second" }
+                for _, answer_during_write in ipairs({ false, true }) do
+                    local dir = new_dir()
+                    local runs = 0
+                    local _, fetched = start(dir, "fetch", function(flow)
+                        runs = runs + 1
+                        return flow:select(items, { prompt = "Fetch which?" })
+                    end)
+                    H.eq({ runs, #pickers }, { 1, 1 })
+                    H.eq({ pickers[1].items, pickers[1].opts }, { items, { prompt = "Fetch which?" } })
+                    local write = holder()
+                    start(dir, "write", function(flow)
+                        flow:await(write.fn)
+                    end)
+                    if answer_during_write then
+                        pickers[1].cb(items[2], 2)
+                        H.eq(fetched.calls, 0)
+                        write.cb()
+                    else
+                        write.cb()
+                        H.eq({ runs, #pickers, fetched.calls }, { 2, 1, 0 })
+                        pickers[1].cb(items[2], 2)
+                    end
+                    H.eq({ runs, #pickers, fetched.calls, fetched.result }, { 2, 1, 1, 2 })
+                    for i = #pickers, 1, -1 do
+                        pickers[i] = nil
+                    end
+                end
+            end)
+        end,
+    },
+    {
+        "a choice after the flow ended is ignored",
+        function()
+            with_pickers(function(pickers)
+                noting(function()
+                    local dir = new_dir()
+                    local items = { "#7 First", "#9 Second" }
+                    local _, first = start(dir, "fetch", function(flow)
+                        return flow:select(items, {})
+                    end)
+                    local _, second = start(dir, "fetch", function(flow)
+                        return flow:select(items, {})
+                    end)
+                    H.eq({ first.calls, first.err, #pickers }, { 1, "replaced by another fetch", 2 })
+                    pickers[1].cb(items[1], 1)
+                    H.eq({ first.calls, first.result, second.calls }, { 1, nil, 0 })
+                    pickers[2].cb(items[2], 2)
+                    H.eq({ first.calls, second.calls, second.result }, { 1, 1, 2 })
+                    H.eq(notes, {})
+                end)
+            end)
         end,
     },
     {

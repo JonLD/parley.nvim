@@ -8,6 +8,10 @@ local Util = require("parley.util")
 
 local M = {}
 
+-- How long a write waits for each answer of its forge, in milliseconds.
+---@private
+M._write_limit_ms = 120000
+
 --- A message to show when a flow ends, at a `vim.log.levels` value (INFO when nil).
 ---@alias parley.FlowNote { [1]: string, [2]: integer|nil }
 
@@ -33,8 +37,17 @@ local M = {}
 ---@field conn? parley.Conn set by `connect`
 ---@field private co? thread the coroutine of the body's current run; nil before it runs, once dropped or ended
 ---@field private since? integer the folder's count of writes started when the current run started
+---@field private timer? uv.uv_timer_t the time limit of the forge call the body waits for
+---@field private picker? parley.FlowPicker the last picker opened, whose answer outlives a dropped run
 local Flow = {}
 Flow.__index = Flow
+
+--- A picker a flow opened: its items, its answer once given, and the callback of the run waiting for it.
+---@class parley.FlowPicker
+---@field items string[]
+---@field answered? true
+---@field index? integer
+---@field cb? fun(index: integer|nil)
 
 -- Raised to unwind a body that is stopped, or that runs on after its flow ended or was dropped. Never shown.
 local STOP = {}
@@ -113,10 +126,22 @@ function Flow:run()
     self:resume(co, self)
 end
 
+--- Stops and closes the time limit of the forge call the body waits for, if it has one.
+---@private
+function Flow:stop_timer()
+    local timer = self.timer
+    self.timer = nil
+    if timer and not timer:is_closing() then
+        timer:stop()
+        timer:close()
+    end
+end
+
 --- Leaves the current run behind, without ending the flow: its late callbacks are ignored.
 ---@private
 function Flow:drop()
     self.co, self.since = nil, nil
+    self:stop_timer()
 end
 
 --- Starts what may run next in `dir`: the first write queued, if it has not started, else, with no write queued, the
@@ -147,6 +172,7 @@ function Flow:finish(result, err, notes)
     end
     self.ended = true
     self.co, self.since = nil, nil
+    self:stop_timer()
     local claim = folder(self.dir)
     if claim.fetch == self then
         claim.fetch = nil
@@ -179,21 +205,47 @@ end
 ---@param fn function
 ---@return any ...
 function Flow:await(fn, ...)
+    return self:await_within(nil, nil, fn, ...)
+end
+
+--- As `await`, but when `ms` is given and `cb` has not been called `ms` milliseconds after `fn` returned, `cb` is
+--- called with the values of `expired`. The timer is stopped and closed on the first call of `cb` or the flow's end.
+---@async
+---@private
+---@param ms integer|nil
+---@param expired { n: integer }|nil
+---@param fn function
+---@return any ...
+function Flow:await_within(ms, expired, fn, ...)
     self:check()
     local co = coroutine.running()
     local called, waiting, values = false, false, nil ---@type boolean, boolean, table|nil
     local args = { n = select("#", ...) + 1, ... }
-    args[args.n] = function(...)
+    local cb = function(...)
         if called or not self:owns(co) then
             return
         end
         called, values = true, { n = select("#", ...), ... }
+        self:stop_timer()
         if waiting then
             self:resume(co)
         end
     end
+    args[args.n] = cb
     fn(unpack(args, 1, args.n))
     if not called then
+        if ms then
+            ---@cast expired { n: integer }
+            local timer = assert(vim.uv.new_timer())
+            self.timer = timer
+            timer:start(
+                ms,
+                0,
+                vim.schedule_wrap(function()
+                    cb(unpack(expired, 1, expired.n))
+                end)
+            )
+        end
         waiting = true
         coroutine.yield()
     end
@@ -247,12 +299,51 @@ function Flow:connect(target)
     return self.conn
 end
 
---- Calls the forge's `name` with the connection, `...` and a callback, and returns what the callback is given.
+--- Calls the forge's `name` with the connection, `...` and a callback, and returns what the callback is given. A
+--- write waits at most `M._write_limit_ms` for the answer, then returns an error with no status and nothing unsent,
+--- an outcome unknown; a later answer is ignored.
 ---@async
 ---@param name string
 ---@return any ...
 function Flow:call(name, ...)
-    return self:await(self.forge[name], self.conn, ...)
+    if self.kind ~= "write" then
+        return self:await(self.forge[name], self.conn, ...)
+    end
+    local expired = { n = 4, nil, ("%s gave no answer in time"):format(self.forge.title), nil, nil }
+    return self:await_within(M._write_limit_ms, expired, self.forge[name], self.conn, ...)
+end
+
+--- Asks the user to choose one of `items` with `vim.ui.select` and returns its index, or nil when none is chosen. The
+--- answer belongs to the flow, not the run: a run dropped while the picker is open leaves it open, and a later run
+--- given the same `items` takes that answer instead of asking again. An answer given once the flow has ended is
+--- ignored.
+---@async
+---@param items string[]
+---@param opts table
+---@return integer|nil
+function Flow:select(items, opts)
+    self:check()
+    local picker = self.picker
+    if not (picker and vim.deep_equal(picker.items, items)) then
+        picker = { items = items } ---@type parley.FlowPicker
+        self.picker = picker
+        vim.ui.select(items, opts, function(_, index)
+            if self.ended or self.picker ~= picker or picker.answered then
+                return
+            end
+            picker.answered, picker.index = true, index
+            if picker.cb then
+                picker.cb(index)
+            end
+        end)
+    end
+    return self:await(function(cb)
+        if picker.answered then
+            cb(picker.index)
+        else
+            picker.cb = cb
+        end
+    end)
 end
 
 --- The user's name on the connection's host, asked of the forge once for each forge and token; fails when the forge
@@ -322,14 +413,18 @@ end
 local NO_REQUEST = "no request was fetched into this thread folder"
 
 --- The request stored in thread folder `dir`, read now, when it is for `target`'s forge, host and repo; else nil and
---- why there is none.
+--- why there is none, naming the request the folder holds when it is for another.
 ---@param dir string
 ---@param target parley.ForgeTarget
 ---@return parley.RequestFile|nil, string|nil err
 function M.stored(dir, target)
     local stored = Store.read_request(dir)
-    if not stored or stored.forge ~= target.forge.name or stored.host ~= target.host or stored.repo ~= target.repo then
+    if not stored then
         return nil, NO_REQUEST
+    elseif stored.forge ~= target.forge.name or stored.host ~= target.host or stored.repo ~= target.repo then
+        local forge = require("parley.forge").get(stored.forge)
+        local ref = forge and forge.ref(stored.number) or stored.forge .. " " .. stored.number
+        return nil, ("this thread folder's request is now for %s on %s"):format(ref, stored.host)
     end
     return stored
 end

@@ -1005,6 +1005,46 @@ return {
         end,
     },
     {
+        "a by-folder fetch whose request names another repo says so",
+        function()
+            with_fetch(nil, function(p)
+                Fake.install(serve(p, { request(7, "First") }, { hold = "threads" }))
+                assert(Store.write_request(p.dir, REQUEST))
+                local ended = { calls = 0 }
+                Fetch.dir(p.dir, {
+                    done = function(result, err)
+                        ended.calls, ended.result, ended.err = ended.calls + 1, result, err
+                    end,
+                })
+                wait_held(1)
+                local finish_write ---@type fun()
+                Flow.start(p.dir, {
+                    kind = "write",
+                    run = function(flow)
+                        assert(Store.write_request(p.dir, vim.tbl_extend("force", REQUEST, { repo = "group/other" })))
+                        flow:await(function(cb)
+                            finish_write = cb
+                        end)
+                    end,
+                })
+                Fake.held[1]()
+                local from = #Fake.calls + 1
+                finish_write()
+                local msg = "this thread folder's request is now for #7 on forge.example"
+                H.eq({ ended.calls, ended.result, ended.err }, { 1, nil, msg })
+                H.eq(notes, { { "parley: " .. msg, vim.log.levels.WARN } })
+                H.eq(call_names(from), {})
+                H.eq(md_files(p), {})
+
+                -- A forge parley does not know is named as the file names it.
+                local target = { forge = Forge.get("fake"), host = "forge.example", repo = "group/repo" }
+                assert(Store.write_request(p.dir, vim.tbl_extend("force", REQUEST, { forge = "nope" })))
+                local stored, err = Flow.stored(p.dir, target)
+                H.eq({ stored, err }, { nil, "this thread folder's request is now for nope 7 on forge.example" })
+            end)
+        end,
+    },
+    {
         "a fetch by thread folder with no checkout fetches the stored request, and refuses when there is none",
         function()
             with_fetch(nil, function(p)

@@ -86,7 +86,7 @@ local function open_request(flow, target, opts, fallback)
     local items = vim.tbl_map(function(request)
         return ("%s %s"):format(forge.ref(request.number), request.title or "")
     end, list)
-    local _, index = flow:await(vim.ui.select, items, { prompt = ("Fetch which %s?"):format(forge.noun) })
+    local index = flow:select(items, { prompt = ("Fetch which %s?"):format(forge.noun) })
     if not index then
         flow:stop("nothing chosen")
     end
