@@ -187,6 +187,24 @@ return {
         end,
     },
     {
+        "a mark cleared in Neovim does not hide a newer draft from the file, which comes in marked",
+        function()
+            local base = thread({ kind = "review", reply = { "a" }, changed_by_claude = true })
+            local mine = with(base, { reply = { "a" } })
+            mine.changed_by_claude = nil
+            local theirs = with(base, { reply = { "b" } })
+            local result = Merge.merge(base, mine, theirs)
+            H.eq(
+                { result.thread.reply, result.thread.changed_by_claude, result.reply_changed },
+                { { "b" }, true, true }
+            )
+            -- A reply typed in Neovim is kept, and so is the cleared mark.
+            local typed = with(mine, { reply = { "c" } })
+            result = Merge.merge(base, typed, theirs)
+            H.eq({ result.thread.reply, result.thread.changed_by_claude }, { { "c" }, nil })
+        end,
+    },
+    {
         "the merged thread has no rt and shares no table with the inputs",
         function()
             local base = thread({ reply = { "a" } })

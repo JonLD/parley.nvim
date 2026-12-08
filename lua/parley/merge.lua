@@ -89,12 +89,17 @@ function M.merge(base, mine, theirs)
 
     local reply, kept_mine = merge_reply(base.reply, mine.reply, theirs.reply)
     thread.reply = vim.deepcopy(reply)
+    local reply_changed = not vim.deep_equal(reply, mine.reply)
+    -- Claude's newer text comes in marked, even when mine cleared the mark it had before.
+    if reply_changed and theirs.changed_by_claude then
+        thread.changed_by_claude = true
+    end
 
     return {
         thread = thread,
         kept_mine = kept_mine,
         answered = answered,
-        reply_changed = not vim.deep_equal(reply, mine.reply),
+        reply_changed = reply_changed,
     }
 end
 

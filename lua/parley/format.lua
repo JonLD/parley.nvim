@@ -141,8 +141,10 @@ local function is_posting(v)
     return v == nil
         or type(v) == "table"
             and is_strings(v.lines)
+            and #v.lines > 0
             and type(v.at) == "string"
             and (v.paths == nil or is_strings(v.paths))
+            and (v.general == nil or v.general == true)
 end
 
 local function is_optional_true(v)
@@ -163,7 +165,12 @@ local THREAD_RULES = {
     { "title", "a string", is_optional_string },
     { "severity", "a string", is_optional_string },
     { "forge", "an object", is_optional_table },
-    { "posting", "an object with a list of strings lines, a string at, and any paths a list of strings", is_posting },
+    {
+        "posting",
+        "an object with lines a list of one or more strings, at a string, and if given, paths a list of strings and "
+            .. "general true",
+        is_posting,
+    },
     { "changed_by_claude", "true, or absent", is_optional_true },
 }
 local COMMENT_RULES = {
