@@ -803,6 +803,29 @@ return {
         end,
     },
     {
+        ":Parley post all lists and posts",
+        function()
+            local child, p = open_posting({})
+            child:lua([[
+                vim.ui.select = function(items, opts, cb)
+                    _G.asked = { items = items, prompt = opts.prompt, notes = vim.deepcopy(_G.notes) }
+                    cb(items[2], 2)
+                end
+            ]])
+            child:cmd("Parley post all")
+            wait_calls(child, { "request", "reply", "user", "request", "threads" })
+            child:settle()
+            H.eq(child:lua([[return _G.asked]]), {
+                items = { "No", "Yes" },
+                prompt = "Post the draft listed to #7?",
+                notes = { { "parley: 1 draft to post to #7:\n  a.lua line 5: hello", vim.log.levels.INFO } },
+            })
+            H.eq(child:lua([[return _G.notes[2] ]]), { "parley: posted 1 draft to #7", vim.log.levels.INFO })
+            H.eq(child:lua([[return require("tests.forge_fake").calls[2][5] ]]), { "hello" })
+            H.eq(saved(p)[1].reply, nil)
+        end,
+    },
+    {
         "a draft left posting by a restart says may have been posted",
         function()
             local child = open_posting({ posting = { lines = { "hello" }, at = "2026-12-08T10:00:00Z" } })

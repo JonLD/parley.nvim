@@ -9,7 +9,8 @@ local Fake = {}
 ---@field requests? parley.ForgeRequest[] `open_requests` gives the open ones; `request` finds one by number
 ---@field threads? parley.ForgeThread[]|fun(request: parley.ForgeRequest): parley.ForgeThread[]
 ---@field diffs? parley.ForgeFileDiff[] the files `diff` gives, none by default
----@field fail? { call: string, err: string, status?: integer, unsent?: boolean } the call named fails with these
+---@field fail? { call: string, err: string, status?: integer, unsent?: boolean, nth?: integer } the call named fails
+---with these: every call of that name, or only the `nth`
 ---@field env? fun(host: string): string|nil the forge's token from the environment
 ---@field hold? string the call named answers only when the test calls the function it adds to `Fake.held`
 
@@ -30,14 +31,17 @@ function Fake.install(spec)
     Fake.calls = {}
     Fake.held = {}
     local writes = 0
+    local counts = {} ---@type table<string, integer>
 
     --- Records the call, then gives `value` to `cb` on the main loop, or the failure the spec names for this call, or
     --- an `HTTP 404` when there is no value; a call the spec holds gives it when the test says.
     local function answer(name, args, cb, value)
         table.insert(Fake.calls, { name, unpack(args) })
+        counts[name] = (counts[name] or 0) + 1
+        local nth = counts[name]
         local function give()
             local fail = spec.fail
-            if fail and fail.call == name then
+            if fail and fail.call == name and (not fail.nth or fail.nth == nth) then
                 cb(nil, fail.err, fail.status, fail.unsent)
             elseif value == nil then
                 cb(nil, "HTTP 404", 404)

@@ -43,7 +43,7 @@ M.commands = {
         if what == "" then
             require("parley.actions").post()
         elseif what == "all" then
-            Util.warn(":Parley post all is not built yet")
+            require("parley.actions").post_all()
         else
             Util.error(("unknown argument %q, use :Parley post or :Parley post all"):format(what))
         end

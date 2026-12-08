@@ -1,6 +1,7 @@
 -- Posting a draft to its forge: as a new review thread on its checked lines, as a reply in its review thread, or as a
--- general comment on the request. The only caller of a forge's `post`, `reply` and `comment`. The draft is marked
--- before anything is sent, through a write flow on its thread folder, and its folder is fetched after.
+-- general comment on the request; or posting every draft of a thread folder, after listing them and asking. The only
+-- caller of a forge's `post`, `reply` and `comment`. A draft is marked before anything is sent, through a write flow
+-- on its thread folder, and the folder is fetched after.
 local Carry = require("parley.carry")
 local Diff = require("parley.forge.diff")
 local Fetch = require("parley.forge.fetch")
@@ -30,6 +31,7 @@ local REFS = { "base_sha", "start_sha", "head_sha" }
 ---@field lines string[] the text to post, as it was when the post started
 ---@field posting parley.Posting the mark in the draft's file
 ---@field general? true posted as a general comment
+---@field label? string what the messages call the draft, "the draft" when nil
 ---@field sent? true a write call was made, so it may have reached the forge
 ---@field outcome? "done"|"failed"|"unknown" how the write call's answer was read
 
@@ -252,12 +254,13 @@ local function write(flow, job, ref, where, name, ...)
     job.sent = true
     local result, err, status, unsent = flow:call(name, ...)
     job.outcome = M.outcome(err, status, unsent)
+    local what = job.label or "the draft"
     if job.outcome == "failed" then
-        flow:fail(("could not post to %s, so the draft is kept: %s"):format(ref, err), status)
+        flow:fail(("could not post to %s, so %s is kept: %s"):format(ref, what, err), status)
     elseif job.outcome == "unknown" then
-        local msg = job.general and "the draft may have been posted to %s as a general comment: %s; check its page"
-            or "the draft may have been posted to %s: %s; the next fetch will tell"
-        local notes = { { msg:format(ref, err), vim.log.levels.WARN } } ---@type parley.FlowNote[]
+        local msg = job.general and "%s may have been posted to %s as a general comment: %s; check its page"
+            or "%s may have been posted to %s: %s; the next fetch will tell"
+        local notes = { { msg:format(what, ref, err), vim.log.levels.WARN } } ---@type parley.FlowNote[]
         -- The minute a fetch gives the forge to show the post runs from now, as a write call can end a minute or more
         -- after it was made.
         local thread = Threads.get(job.dir, job.id)
@@ -314,43 +317,51 @@ local function general(flow, job, ref, request, thread, why)
     return write(flow, job, ref, nil, "comment", request, lines)
 end
 
---- The post's body: asks for the request as it is now, then posts the reply, or checks a new review thread's lines
---- against the request's diff and posts it there, or as a general comment when the request does not change its file.
+--- Connects to `target` and asks for request `number` as it is now; fails or refuses unless it is open.
 ---@async
 ---@param flow parley.ForgeFlow
----@param job parley.PostJob
----@return parley.PostJob, parley.FlowNote[]
-local function run(flow, job)
-    flow:connect(job.target)
-    local ref = job.target.forge.ref(job.number)
-    local request, err, status = flow:call("request", job.number)
+---@param target parley.ForgeTarget
+---@param number integer
+---@return parley.ForgeRequest, string ref
+local function open_request(flow, target, number)
+    flow:connect(target)
+    local ref = target.forge.ref(number)
+    local request, err, status = flow:call("request", number)
     if type(request) ~= "table" then
         flow:fail(("could not fetch %s to post to it: %s"):format(ref, err or "no answer"), status)
     elseif request.state ~= "open" then
         flow:refuse(("%s is %s, so nothing was posted"):format(ref, request.state))
     end
-    if job.thread_id then
-        return write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines)
-    end
-    local missing = missing_refs(request, job.target.forge, ref)
-    if missing then
-        flow:fail(missing)
-    end
-    local files
-    files, err, status = flow:call("diff", request)
+    return request, ref
+end
+
+--- The files `request` changes, as the forge gives them, or the flow fails. A commit fetched since one was found
+--- missing is looked for again after.
+---@async
+---@param flow parley.ForgeFlow
+---@param request parley.ForgeRequest
+---@param ref string
+---@return parley.ForgeFileDiff[]
+local function diff_of(flow, request, ref)
+    local files, err, status = flow:call("diff", request)
     if type(files) ~= "table" then
         flow:fail(("could not read the diff of %s: %s"):format(ref, err or "no answer"), status)
     end
-    local thread = marked(flow, job)
-    -- A commit fetched since one was found missing is looked for again.
     Store.forget_commits()
-    local draft, why, off_diff = M.locate(job.dir, thread, request, files)
-    if off_diff then
-        return general(flow, job, ref, request, thread, assert(why))
-    elseif not draft then
-        flow:refuse(assert(why))
-    end
-    ---@cast draft parley.ForgeDraft
+    return files
+end
+
+--- Posts the job's draft `thread` as a new review thread at `draft`, where `M.locate` found it, first writing in its
+--- mark the paths it is sent at.
+---@async
+---@param flow parley.ForgeFlow
+---@param job parley.PostJob
+---@param ref string
+---@param request parley.ForgeRequest
+---@param thread parley.Thread
+---@param draft parley.ForgeDraft
+---@return parley.PostJob, parley.FlowNote[]
+local function post_new(flow, job, ref, request, thread, draft)
     draft.lines = job.lines
     local paths = { draft.new_path }
     if draft.old_path ~= draft.new_path then
@@ -361,6 +372,33 @@ local function run(flow, job)
     end
     local where = ("%s of %s"):format(span(thread.first, thread.last), thread.path)
     return write(flow, job, ref, where, "post", request, draft)
+end
+
+--- The post's body: asks for the request as it is now, then posts the reply, or checks a new review thread's lines
+--- against the request's diff and posts it there, or as a general comment when the request does not change its file.
+---@async
+---@param flow parley.ForgeFlow
+---@param job parley.PostJob
+---@return parley.PostJob, parley.FlowNote[]
+local function run(flow, job)
+    local request, ref = open_request(flow, job.target, job.number)
+    if job.thread_id then
+        return write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines)
+    end
+    local missing = missing_refs(request, job.target.forge, ref)
+    if missing then
+        flow:fail(missing)
+    end
+    local files = diff_of(flow, request, ref)
+    local thread = marked(flow, job)
+    local draft, why, off_diff = M.locate(job.dir, thread, request, files)
+    if off_diff then
+        return general(flow, job, ref, request, thread, assert(why))
+    elseif not draft then
+        flow:refuse(assert(why))
+    end
+    ---@cast draft parley.ForgeDraft
+    return post_new(flow, job, ref, request, thread, draft)
 end
 
 --- After the post's flow: a draft nothing was sent for, or that failed, loses its mark; one whose post was done or
@@ -380,6 +418,89 @@ local function finished(job)
     end
     Threads.set_post_running(job.thread, false)
     Fetch.dir(job.dir, { after_write = true })
+end
+
+--- Why `thread`, stamped with a forge, is not for `target`'s forge, host and repo, or nil.
+---@param thread parley.Thread
+---@param target parley.ForgeTarget
+---@return string|nil
+local function foreign(thread, target)
+    local stamp = thread.forge
+    if stamp and (stamp.name ~= target.forge.name or stamp.host ~= target.host or stamp.repo ~= target.repo) then
+        local msg = "this draft is for %s on %s, and this checkout's is %s on %s: post it from a checkout of %s"
+        return msg:format(stamp.repo, stamp.host, target.repo, target.host, stamp.repo)
+    end
+end
+
+--- What to say when thread folder `dir` holds no request fetched from `target`.
+---@param dir string
+---@param target parley.ForgeTarget
+---@return string
+local function unfetched(dir, target)
+    local msg = "fetch the request first: :Parley fetch"
+    if Store.read_request(dir) then
+        msg = ("%s: %s"):format(select(2, Flow.stored(dir, target)), msg)
+    end
+    return msg
+end
+
+--- A post of `thread`, the live draft, to request `number` on `target`, with the mark it starts with: its text as it
+--- is now.
+---@param thread parley.Thread
+---@param target parley.ForgeTarget
+---@param number integer
+---@return parley.PostJob
+local function new_job(thread, target, number)
+    local thread_id = Format.is_fetched(thread) and thread.forge.thread_id or nil
+    local lines = text(thread)
+    ---@type parley.PostJob
+    return {
+        thread = thread,
+        dir = thread.rt.dir,
+        id = thread.id,
+        target = target,
+        number = number,
+        thread_id = thread_id,
+        lines = lines,
+        posting = {
+            lines = vim.deepcopy(lines),
+            at = Format.now(),
+            paths = not thread_id and { thread.path } or nil,
+            number = number,
+        },
+    }
+end
+
+--- Marks the job's draft as being posted, in its file and in memory, stamping it with the forge when it is not. True;
+--- or false and why, at the level to say it at, with the draft left unmarked: the mark could not be written, or
+--- writing it took in a change Claude made.
+---@param job parley.PostJob
+---@return boolean, string|nil why, integer|nil level
+local function begin(job)
+    local thread = job.thread
+    local stamp = thread.forge
+    if not stamp then
+        thread.forge = { name = job.target.forge.name, host = job.target.host, repo = job.target.repo }
+    end
+    Threads.set_post_running(thread, true)
+    local ok, err = Threads.set_posting(thread, job.posting)
+    if not ok then
+        thread.forge = stamp
+        Threads.set_post_running(thread, false)
+        local msg = "could not mark the draft before posting it, so nothing was posted: %s"
+        return false, msg:format(err), vim.log.levels.ERROR
+    end
+    -- Writing the mark takes in a change made to the file since Neovim last read it, as Claude's text from the tool.
+    local now = Threads.get(job.dir, job.id)
+    if now and (now.changed_by_claude or not vim.deep_equal(text(now), job.lines)) then
+        local ok_unmark, unmark_err = Threads.set_posting(now, nil)
+        Threads.set_post_running(now, false)
+        if not ok_unmark then
+            Util.error(("could not remove the mark of a draft that was not posted: %s"):format(unmark_err))
+        end
+        return false, M.CHANGED, vim.log.levels.WARN
+    end
+    return true
 end
 
 --- Posts `thread`, a review thread with unsent text: a fetched one's reply in its review thread, else as a new review
@@ -407,56 +528,16 @@ function M.one(thread, opts)
     if not target then
         return Util.warn(stored --[[@as string]])
     end
-    local stamp = thread.forge
-    if stamp and (stamp.name ~= target.forge.name or stamp.host ~= target.host or stamp.repo ~= target.repo) then
-        local msg = "this draft is for %s on %s, and this checkout's is %s on %s: post it from a checkout of %s"
-        return Util.warn(msg:format(stamp.repo, stamp.host, target.repo, target.host, stamp.repo))
+    local other = foreign(thread, target)
+    if other then
+        return Util.warn(other)
+    elseif type(stored) ~= "table" then
+        return Util.warn(unfetched(dir, target))
     end
-    if type(stored) ~= "table" then
-        local msg = "fetch the request first: :Parley fetch"
-        if Store.read_request(dir) then
-            msg = ("%s: %s"):format(select(2, Flow.stored(dir, target)), msg)
-        end
-        return Util.warn(msg)
-    end
-    local thread_id = Format.is_fetched(thread) and thread.forge.thread_id or nil
-    local lines = text(thread)
-    local number = thread_id and thread.forge.number or stored.number
-    ---@type parley.PostJob
-    local job = {
-        thread = thread,
-        dir = dir,
-        id = thread.id,
-        target = target,
-        number = number,
-        thread_id = thread_id,
-        lines = lines,
-        posting = {
-            lines = vim.deepcopy(lines),
-            at = Format.now(),
-            paths = not thread_id and { thread.path } or nil,
-            number = number,
-        },
-    }
-    if not stamp then
-        thread.forge = { name = target.forge.name, host = target.host, repo = target.repo }
-    end
-    Threads.set_post_running(thread, true)
-    local marked, err = Threads.set_posting(thread, job.posting)
-    if not marked then
-        thread.forge = stamp
-        Threads.set_post_running(thread, false)
-        return Util.error(("could not mark the draft before posting it, so nothing was posted: %s"):format(err))
-    end
-    -- Writing the mark takes in a change made to the file since Neovim last read it, as Claude's text from the tool.
-    local now = Threads.get(dir, job.id)
-    if now and (now.changed_by_claude or not vim.deep_equal(text(now), lines)) then
-        local ok_unmark, unmark_err = Threads.set_posting(now, nil)
-        Threads.set_post_running(now, false)
-        if not ok_unmark then
-            Util.error(("could not remove the mark of a draft that was not posted: %s"):format(unmark_err))
-        end
-        return Util.warn(M.CHANGED)
+    local job = new_job(thread, target, Format.is_fetched(thread) and thread.forge.number or stored.number)
+    local begun, why_not, level = begin(job)
+    if not begun then
+        return Util.notify(assert(why_not), level)
     end
     Flow.start(dir, {
         kind = "write",
@@ -465,6 +546,309 @@ function M.one(thread, opts)
         end,
         done = function()
             finished(job)
+        end,
+    })
+end
+
+--- One post all: the thread folder and its request, the drafts said yes to, the posts started for them in order, and
+--- those left out after the yes.
+---@class parley.PostAll
+---@field dir string
+---@field target parley.ForgeTarget
+---@field number integer the request posted to
+---@field ref string the request, as messages name it
+---@field count? integer the drafts listed, once the user said yes to them
+---@field jobs parley.PostJob[]
+---@field left { thread: parley.Thread, why: string }[]
+
+--- A line of post all's lists: where `thread` is, then `what`.
+---@param thread parley.Thread
+---@param what string
+---@return string
+local function entry(thread, what)
+    return ("  %s %s: %s"):format(thread.path, span(thread.first, thread.last), what)
+end
+
+--- Whether thread `a` comes before `b` in path then line order.
+---@param a parley.Thread
+---@param b parley.Thread
+---@return boolean
+local function before(a, b)
+    if a.path ~= b.path then
+        return a.path < b.path
+    elseif a.first ~= b.first then
+        return a.first < b.first
+    elseif a.last ~= b.last then
+        return a.last < b.last
+    end
+    return a.id < b.id
+end
+
+--- Each review thread of folder `dir` with unsent text, in path then line order.
+---@param dir string
+---@return parley.Thread[]
+local function drafts(dir)
+    local list = vim.tbl_filter(function(thread)
+        return thread.kind == "review" and Format.has_reply(thread)
+    end, Threads.all(dir))
+    table.sort(list, before)
+    return list
+end
+
+--- Why post all leaves `thread` out without asking the forge, or nil.
+---@param thread parley.Thread
+---@param state parley.PostAll
+---@return string|nil
+local function left_out(thread, state)
+    local ok, why = M.can(thread)
+    if not ok then
+        return why
+    elseif thread.changed_by_claude then
+        return M.CHANGED
+    end
+    local other = foreign(thread, state.target)
+    if other then
+        return other
+    elseif Format.is_fetched(thread) and thread.forge.number ~= state.number then
+        return ("its review thread is not on %s"):format(state.ref)
+    end
+end
+
+--- The drafts of the folder post all may post, and those it leaves out without asking the forge, with why.
+---@param state parley.PostAll
+---@return parley.Thread[] candidates, { thread: parley.Thread, why: string }[] left
+local function gather(state)
+    local candidates, left = {}, {}
+    for _, thread in ipairs(drafts(state.dir)) do
+        local why = left_out(thread, state)
+        if why then
+            table.insert(left, { thread = thread, why = why })
+        else
+            table.insert(candidates, thread)
+        end
+    end
+    return candidates, left
+end
+
+--- The list post all shows: each draft to post with its first line, then each left out with why.
+---@param ref string
+---@param listed { thread: parley.Thread, lines: string[] }[]
+---@param left { thread: parley.Thread, why: string }[]
+---@return string
+local function list_text(ref, listed, left)
+    local lines = {}
+    if #listed == 0 then
+        lines[1] = ("nothing to post to %s%s"):format(ref, #left > 0 and "; left out:" or "")
+    else
+        lines[1] = ("%d %s to post to %s:"):format(#listed, #listed == 1 and "draft" or "drafts", ref)
+        for _, item in ipairs(listed) do
+            local first = vim.iter(item.lines):find(function(line)
+                return line:find("%S") ~= nil
+            end)
+            table.insert(lines, entry(item.thread, vim.trim(first)))
+        end
+        if #left > 0 then
+            table.insert(lines, "left out:")
+        end
+    end
+    for _, item in ipairs(left) do
+        table.insert(lines, entry(item.thread, item.why))
+    end
+    return table.concat(lines, "\n")
+end
+
+--- Post all's body: asks for the request, and for its diff when a new review thread is to be posted; lists the drafts
+--- to post and those left out, and asks; on yes, marks each listed draft, then posts them in order, leaving out one
+--- Claude changed, deleted or unmarked, or failing the line check by then. A failure or an unknown outcome stops it.
+---@async
+---@param flow parley.ForgeFlow
+---@param state parley.PostAll
+---@return nil, parley.FlowNote[]|nil
+local function run_all(flow, state)
+    local request, ref = open_request(flow, state.target, state.number)
+    local candidates, left = gather(state)
+    local files, missing ---@type parley.ForgeFileDiff[]|nil, string|nil
+    local new = vim.iter(candidates):any(function(thread)
+        return not Format.is_fetched(thread)
+    end)
+    if new then
+        missing = missing_refs(request, state.target.forge, ref)
+        if not missing then
+            files = diff_of(flow, request, ref)
+            -- The drafts as they are once the diff came.
+            candidates, left = gather(state)
+        end
+    end
+    local listed = {} ---@type { thread: parley.Thread, lines: string[] }[]
+    for _, thread in ipairs(candidates) do
+        local why = nil ---@type string|nil
+        if not Format.is_fetched(thread) then
+            why = missing or select(2, M.locate(state.dir, thread, request, assert(files)))
+        end
+        if why then
+            table.insert(left, { thread = thread, why = why })
+        else
+            table.insert(listed, { thread = thread, lines = text(thread) })
+        end
+    end
+    table.sort(left, function(a, b)
+        return before(a.thread, b.thread)
+    end)
+    if #listed == 0 then
+        flow:refuse(list_text(ref, listed, left))
+    end
+    Util.notify(list_text(ref, listed, left))
+    local prompt = #listed == 1 and ("Post the draft listed to %s?"):format(ref)
+        or ("Post the %d drafts listed to %s?"):format(#listed, ref)
+    -- No comes first, so a picker's default posts nothing.
+    if flow:select({ "No", "Yes" }, { prompt = prompt }) ~= 2 then
+        flow:stop("not posted")
+    end
+    state.count = #listed
+    for _, item in ipairs(listed) do
+        local thread = Threads.get(state.dir, item.thread.id)
+        local why = not thread and "it was deleted after it was listed" or left_out(thread, state)
+        if not why and not vim.deep_equal(text(thread), item.lines) then
+            why = "its text changed after it was listed"
+        end
+        if not why then
+            ---@cast thread parley.Thread
+            local job = new_job(thread, state.target, state.number)
+            local noun = job.thread_id and "reply" or "draft"
+            job.label = ("the %s on %s of %s"):format(noun, span(thread.first, thread.last), thread.path)
+            local begun, msg, level = begin(job)
+            if begun then
+                table.insert(state.jobs, job)
+            elseif level == vim.log.levels.ERROR then
+                flow:fail(assert(msg))
+            else
+                why = msg
+            end
+        end
+        if why then
+            table.insert(state.left, { thread = thread or item.thread, why = why })
+        end
+    end
+    for _, job in ipairs(state.jobs) do
+        local thread = Threads.get(job.dir, job.id)
+        local why, draft = nil, nil ---@type string|nil, parley.ForgeDraft|nil
+        if not (thread and vim.deep_equal(thread.posting, job.posting)) then
+            why = "it was deleted or its mark removed before it was sent"
+        elseif thread.changed_by_claude then
+            why = M.CHANGED
+        elseif not job.thread_id then
+            draft, why = M.locate(state.dir, thread, request, assert(files))
+        end
+        if why then
+            table.insert(state.left, { thread = thread or job.thread, why = why })
+        else
+            ---@cast thread parley.Thread
+            local notes ---@type parley.FlowNote[]
+            if job.thread_id then
+                notes = select(2, write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines))
+            else
+                notes = select(2, post_new(flow, job, ref, request, thread, assert(draft)))
+            end
+            -- What a done post says is said once, after the run, for all of them.
+            if job.outcome == "unknown" then
+                return nil, notes
+            end
+        end
+    end
+end
+
+--- After post all's flow: what it posted and what it did not, said once; each draft nothing was sent for, or whose
+--- post failed, loses its mark; one fetch when any post was done or may have been.
+---@param state parley.PostAll
+local function finished_all(state)
+    local sent, posted, stopped = false, 0, 0
+    for _, job in ipairs(state.jobs) do
+        local thread = Threads.get(job.dir, job.id)
+        local ours = thread and (thread.posting == nil or vim.deep_equal(thread.posting, job.posting))
+        if job.sent and job.outcome ~= "failed" then
+            sent = true
+        elseif thread and thread.posting and ours then
+            local ok, err = Threads.set_posting(thread, nil)
+            if not ok then
+                Util.error(("could not remove the mark of a draft that was not posted: %s"):format(err))
+            end
+        end
+        if ours then
+            Threads.set_post_running(job.thread, false)
+        end
+        if job.outcome == "done" then
+            posted = posted + 1
+        elseif job.sent then
+            stopped = stopped + 1
+        end
+    end
+    local count = state.count
+    if count then
+        local noun = count == 1 and "draft" or "drafts"
+        local msg = posted == count and ("posted %d %s to %s"):format(posted, noun, state.ref)
+            or ("posted %d of the %d %s to %s"):format(posted, count, noun, state.ref)
+        local waiting = count - posted - stopped - #state.left
+        if waiting > 0 then
+            msg = msg
+                .. (
+                    waiting == 1 and ": post all stopped, and the 1 draft not reached stays a draft"
+                    or (": post all stopped, and the %d drafts not reached stay drafts"):format(waiting)
+                )
+        end
+        if #state.left > 0 then
+            local lines = { msg .. "; left out:" }
+            for _, item in ipairs(state.left) do
+                table.insert(lines, entry(item.thread, item.why))
+            end
+            msg = table.concat(lines, "\n")
+        end
+        Util.notify(msg, posted == count and vim.log.levels.INFO or vim.log.levels.WARN)
+    end
+    if sent then
+        Fetch.dir(state.dir, { after_write = true })
+    end
+end
+
+--- Posts every review thread of thread folder `dir` with unsent text, open in a buffer or not, in path then line
+--- order, each as `M.one` would but in one write flow, so with one request and one diff, and with no general comment.
+--- Lists the drafts to post and those left out with why (changed by Claude, being posted or may have been, on a file
+--- the request does not change, failing the line check), and asks first. A failure or an unknown outcome stops it,
+--- the drafts not reached left as they were; one fetch follows. The target is as `M.one`'s.
+---@param dir string
+---@param opts? { toplevel?: string }
+function M.all(dir, opts)
+    opts = opts or {}
+    require("parley.view.thread_buf").push_all()
+    Threads.flush()
+    if #drafts(dir) == 0 then
+        return Util.notify("no review draft in this thread folder has text to post")
+    end
+    local target, stored = Flow.target(dir, opts.toplevel)
+    if not target then
+        return Util.warn(stored --[[@as string]])
+    elseif type(stored) ~= "table" then
+        return Util.warn(unfetched(dir, target))
+    end
+    ---@type parley.PostAll
+    local state = {
+        dir = dir,
+        target = target,
+        number = stored.number,
+        ref = target.forge.ref(stored.number),
+        jobs = {},
+        left = {},
+    }
+    local candidates, left = gather(state)
+    if #candidates == 0 then
+        return Util.warn(list_text(state.ref, {}, left))
+    end
+    Flow.start(dir, {
+        kind = "write",
+        run = function(flow)
+            return run_all(flow, state)
+        end,
+        done = function()
+            finished_all(state)
         end,
     })
 end

@@ -181,6 +181,12 @@ merged over its default. The defaults:
                         lines, or as a general comment when the merge request
                         does not change its file. See |parley-forge|.
 
+:Parley post all                                            *:Parley-post-all*
+                        Post every review draft of the current buffer's
+                        thread folder, its file open or not, in path then
+                        line order, after listing them, and those left out
+                        with why, and asking. The first failure stops it.
+
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
                         reply as a comment, waiting or not. See
@@ -224,7 +230,8 @@ require("parley").fetch({number})                             *parley.fetch()*
     As `:Parley fetch`; {number} is optional.
 
 require("parley").post()                                       *parley.post()*
-    As `:Parley post`.
+require("parley").post_all()                               *parley.post_all()*
+    As `:Parley post` and `:Parley post all`.
 
 require("parley").send()                                       *parley.send()*
 require("parley").send_all()                               *parley.send_all()*

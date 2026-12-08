@@ -334,6 +334,18 @@ function M.post()
     Post.one(thread, { toplevel = info and info.toplevel })
 end
 
+--- Posts every review draft of the current buffer's thread folder with unsent text, whether its file is open or not,
+--- after listing them, and those left out with why, and asking.
+function M.post_all()
+    local _, buf = where()
+    local info = Pane.of(buf)
+    if not info then
+        Util.warn("this buffer is not a file in a git repository")
+        return
+    end
+    require("parley.forge.post").all(info.dir, { toplevel = info.toplevel })
+end
+
 --- Fetches the review threads of the current buffer's branch's request, or of request `number`, from the forge of
 --- the checkout's `origin`, and shows them as threads. From inside a thread, the buffer is its code buffer's.
 ---@param number? integer
