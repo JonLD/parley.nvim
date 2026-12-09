@@ -141,6 +141,11 @@ parley.nvim comes with the following defaults:
         -- Whether opening a file fetches the review threads of its
         -- branch's merge request, once per branch a session.
         auto_fetch = true,
+        -- Where a post goes: "pending" adds it to your pending review,
+        -- seen by no one else until you submit the review with
+        -- :Parley submit; "comment" posts it at once, for everyone.
+        -- :Parley post pending and :Parley post comment choose once.
+        post = "pending",
     },
 }
 ```

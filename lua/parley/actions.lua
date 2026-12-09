@@ -310,10 +310,12 @@ function M.delete()
     end
 end
 
---- Posts the review thread under the cursor to its forge: its reply, or the draft as a new review thread. A draft
---- Claude changed since the cursor was last in it is not posted: it is opened with the cursor in it, which clears
---- the mark, so the next post sends what was read.
-function M.post()
+--- Posts the review thread under the cursor to its forge: its reply, or the draft as a new review thread, to the
+--- pending review or as a comment as `mode` says, else as `forge.post` does. A draft Claude changed since the cursor
+--- was last in it is not posted: it is opened with the cursor in it, which clears the mark, so the next post sends
+--- what was read.
+---@param mode? "pending"|"comment"
+function M.post(mode)
     local thread, _, buf, inside = under_cursor()
     if not thread then
         return
@@ -334,19 +336,21 @@ function M.post()
         return
     end
     local info = Pane.of(buf)
-    Post.one(thread, { toplevel = info and info.toplevel })
+    Post.one(thread, { toplevel = info and info.toplevel, mode = mode })
 end
 
 --- Posts every review draft of the current buffer's thread folder with unsent text, whether its file is open or not,
---- after listing them, and those left out with why, and asking.
-function M.post_all()
+--- to the pending review or as comments as `mode` says, else as `forge.post` does. As comments, it lists them and
+--- those left out with why, and asks first.
+---@param mode? "pending"|"comment"
+function M.post_all(mode)
     local _, buf = where()
     local info = Pane.of(buf)
     if not info then
         Util.warn("this buffer is not a file in a git repository")
         return
     end
-    require("parley.forge.post").all(info.dir, { toplevel = info.toplevel })
+    require("parley.forge.post").all(info.dir, { toplevel = info.toplevel, mode = mode })
 end
 
 --- Fetches the review threads of the current buffer's branch's request, or of request `number`, from the forge of

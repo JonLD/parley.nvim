@@ -1,7 +1,8 @@
 -- The steps every write flow on a forge shares: asking for the request it writes to, reading its write call's answer,
--- the fetch after it, and refusing a thread stamped for another forge, host or repo. Each write flow's module (post,
--- resolve) makes its own write call and says what it did.
+-- the fetch after it, and refusing a thread stamped for another forge, host or repo or on a pending new review thread.
+-- Each write flow's module (post, resolve) makes its own write call and says what it did.
 local Fetch = require("parley.forge.fetch")
+local Forge = require("parley.forge")
 
 local M = {}
 
@@ -92,6 +93,20 @@ function M.foreign(thread, target, what, verb)
     if stamp and (stamp.name ~= target.forge.name or stamp.host ~= target.host or stamp.repo ~= target.repo) then
         local msg = "this %s is for %s on %s, and this checkout's is %s on %s: %s it from a checkout of %s"
         return msg:format(what or "draft", stamp.repo, stamp.host, target.repo, target.host, verb or "post", stamp.repo)
+    end
+end
+
+--- Why nothing but an edit of its comment may be written to `thread`'s review thread, or nil: it is a pending new one,
+--- whose id is a stand-in until the review is submitted.
+---@param thread parley.Thread
+---@return string|nil
+function M.still_pending(thread)
+    local ref = thread.forge
+    if type(ref) == "table" and ref.pending == true then
+        local forge = type(ref.name) == "string" and Forge.get(ref.name) or nil
+        local msg = "this review thread is still pending on %s: edit its comment with :Parley edit, or submit your "
+            .. "review first"
+        return msg:format(forge and forge.title or "the forge")
     end
 end
 

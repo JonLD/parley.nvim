@@ -19,11 +19,13 @@ local M = {}
 ---@field token? parley.TokenSource|table<string, string|parley.TokenSource>
 ---@field hosts? table<string, string>
 ---@field auto_fetch? boolean
+---@field post? "pending"|"comment"
 
 ---@class parley.ForgeConfig
 ---@field token parley.TokenSource|table<string, string|parley.TokenSource>|nil
 ---@field hosts table<string, string>
 ---@field auto_fetch boolean
+---@field post "pending"|"comment"
 
 ---@class parley.AgentOpts
 ---@field send? fun(prompt: string): boolean, string|nil
@@ -101,6 +103,11 @@ local defaults = {
         -- Whether opening a file fetches the review threads of its
         -- branch's merge request, once per branch a session.
         auto_fetch = true,
+        -- Where a post goes: "pending" adds it to your pending review,
+        -- seen by no one else until you submit the review with
+        -- :Parley submit; "comment" posts it at once, for everyone.
+        -- :Parley post pending and :Parley post comment choose once.
+        post = "pending",
     },
 }
 
@@ -226,6 +233,16 @@ local function check(opts)
         end
         if not expect("forge.auto_fetch", type(forge.auto_fetch) == "boolean", "true or false", forge.auto_fetch) then
             forge.auto_fetch = fresh.forge.auto_fetch
+        end
+        if
+            not expect(
+                "forge.post",
+                forge.post == "pending" or forge.post == "comment",
+                '"pending" or "comment"',
+                forge.post
+            )
+        then
+            forge.post = fresh.forge.post
         end
     end
 

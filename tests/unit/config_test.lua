@@ -234,6 +234,7 @@ return {
                 H.eq(Fresh.save_delay_ms, 500)
                 H.eq(Fresh.keys.down, "j")
                 H.eq(Fresh.bars, "kind")
+                H.eq(Fresh.forge.post, "pending")
             end)
             package.loaded["parley.config"] = original
             assert(ok, err)
@@ -256,7 +257,7 @@ return {
                 { { keys = { down = "" } }, "keys.down", "j" },
                 { { agent = 3 }, "agent", { focus = false } },
                 { { agent = { focus = "yes" } }, "agent.focus", false },
-                { { forge = 3 }, "forge", { hosts = {}, auto_fetch = true } },
+                { { forge = 3 }, "forge", { hosts = {}, auto_fetch = true, post = "pending" } },
                 { { forge = { token = 3 } }, "forge.token", nil },
                 { { forge = { token = "t" } }, "forge.token", nil },
                 { { forge = { token = { "cmd", "--host" } } }, "forge.token", nil },
@@ -264,6 +265,8 @@ return {
                 { { forge = { token = { ["h"] = 3 } } }, "forge.token", nil },
                 { { forge = { hosts = { h = 3 } } }, "forge.hosts", {} },
                 { { forge = { auto_fetch = "yes" } }, "forge.auto_fetch", true },
+                { { forge = { post = "live" } }, "forge.post", "pending" },
+                { { forge = { post = true } }, "forge.post", "pending" },
             }
             for _, case in ipairs(cases) do
                 local opts, key, default = case[1], case[2], case[3]
@@ -401,10 +404,13 @@ return {
                         ["d.example"] = { "cmd" },
                     },
                 }) do
-                    Config.setup({ forge = { token = token, hosts = { ["x.example"] = "fake" }, auto_fetch = false } })
+                    local forge =
+                        { token = token, hosts = { ["x.example"] = "fake" }, auto_fetch = false, post = "comment" }
+                    Config.setup({ forge = forge })
                     H.eq(notes, {})
                     H.eq(Config.forge.token, token)
                     H.eq(Config.forge.auto_fetch, false)
+                    H.eq(Config.forge.post, "comment")
                 end
             end)
             vim.notify = notify

@@ -572,6 +572,14 @@ function M.set_posting(thread, posting, stamp)
     return rewrite(thread, { "posting" }, { posting }, "updated")
 end
 
+--- Sets the pending comment the thread's reply is an edit of, or, when `editing` is nil, makes the reply an edit of
+--- none, saving at once. False and why when the file cannot be written: the thread is then left as it was.
+---@param editing parley.Editing|nil
+---@return boolean, string|nil err
+function M.set_editing(thread, editing)
+    return rewrite(thread, { "editing" }, { editing }, "updated")
+end
+
 --- Discards the thread's unsent reply, its mark of a post, and its changed-by-Claude mark, as no draft is left to read,
 --- saving at once. False and why when the file cannot be written: the thread is then left as it was.
 ---@return boolean, string|nil err
@@ -590,9 +598,11 @@ function M.set_post_running(thread, running)
     emit("updated", thread)
 end
 
---- The thread's post, started with the mark `posting`, is done: `comment` holds what was posted, and `ref`, when given,
---- is merged into its forge ref. The reply and the mark go only while the thread still holds that mark: a reply
---- discarded during the post, and any typed or marked since, are left alone. Saved at once.
+--- The thread's post, started with the mark `posting`, is done: `comment` holds what was posted, as it is, pending or
+--- not, and `ref`, when given, is merged into its forge ref. A pending `comment` takes the place of a pending comment
+--- with its forge id, as the edit of one does, else it is added. The reply, the mark and the edit the reply was go only
+--- while the thread still holds that mark: a reply discarded during the post, and any typed or marked since, are left
+--- alone. Saved at once.
 ---@param comment parley.Comment
 ---@param posting parley.Posting
 ---@param ref? table
@@ -601,10 +611,21 @@ function M.posted(thread, comment, posting, ref)
     if not thread then
         return
     end
-    table.insert(thread.comments, comment)
+    local replaced = false
+    if comment.pending and comment.forge_id ~= nil then
+        for i, held in ipairs(thread.comments) do
+            if not replaced and held.pending and held.forge_id == comment.forge_id then
+                thread.comments[i], replaced = comment, true
+            end
+        end
+    end
+    if not replaced then
+        table.insert(thread.comments, comment)
+    end
     if vim.deep_equal(thread.posting, posting) then
         thread.reply = nil
         thread.posting = nil
+        thread.editing = nil
     end
     if ref then
         thread.forge = vim.tbl_extend("force", thread.forge or {}, ref)

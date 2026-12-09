@@ -28,8 +28,13 @@ local function numbered(n, word)
     return out
 end
 
+-- The `forge.post` of the test running: "comment" unless `with_post` is told otherwise, as most tests here post as
+-- comments; nil for the default.
+local post_mode = "comment" ---@type string|nil
+
 local function set_forge(p)
-    Config.setup({ dir = p.base, forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false } })
+    local forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false, post = post_mode }
+    Config.setup({ dir = p.base, forge = forge })
 end
 
 --- A project on the made-up forge whose a.lua has a base commit, "line 1..20", and a head commit that adds "new A"
@@ -122,7 +127,8 @@ end
 local WRITES = { post = true, reply = true, comment = true, resolve = true }
 
 --- The review threads the made-up forge holds after the calls made so far: d1, with each reply posted to it, and a
---- review thread for each new one posted. With `writes` false, d1 only, as when no write reached it.
+--- review thread for each new one posted, a pending one for a pending post, whose comments are pending and have no
+--- time, as a forge may give none. With `writes` false, d1 only, as when no write reached it.
 ---@return parley.ForgeThread[]
 local function on_forge(p, writes)
     local mine, list, n = {}, {}, 0
@@ -132,9 +138,14 @@ local function on_forge(p, writes)
         end
         local time = ("2026-12-08T10:00:%02dZ"):format(n)
         if writes ~= false and call[1] == "reply" then
-            table.insert(mine, { author = "You", time = time, lines = call[5], forge_id = n })
+            local pending = call[6].pending
+            local comment = { author = "You", time = not pending and time or nil, lines = call[5], forge_id = n }
+            comment.pending = pending
+            table.insert(mine, comment)
         elseif writes ~= false and call[1] == "post" then
-            local draft = call[4]
+            local draft, pending = call[4], call[5].pending
+            local comment = { author = "You", time = not pending and time or nil, lines = draft.lines, forge_id = n }
+            comment.pending = pending
             table.insert(list, {
                 id = ("20261208T1000%02dZ-p%03d"):format(n, n),
                 path = draft.new_path,
@@ -143,11 +154,12 @@ local function on_forge(p, writes)
                 last = draft.last.new_line,
                 base = { commit = p.head, path = draft.new_path },
                 resolved = false,
-                comments = { { author = "You", time = time, lines = draft.lines, forge_id = n } },
+                comments = { comment },
                 forge = vim.tbl_extend(
                     "force",
                     STAMP,
-                    { number = 7, thread_id = "thread-" .. n, position = { n = n } }
+                    { number = 7, thread_id = (pending and "pending-" or "thread-") .. n, position = { n = n } },
+                    { pending = pending }
                 ),
             })
         end
@@ -223,9 +235,14 @@ local function call_names()
 end
 
 --- Runs `body` with a project of its own, request 7 stored in its thread folder unless `opts.stored` is false, the
---- made-up forge answering `serve(p, opts.spec)`, and every notification kept in `notes`, none holding the token;
---- then puts everything back.
+--- made-up forge answering `serve(p, opts.spec)`, `forge.post` set to `opts.mode` ("comment" when nil, the default
+--- when false), and every notification kept in `notes`, none holding the token; then puts everything back.
 local function with_post(opts, body)
+    if opts.mode == false then
+        post_mode = nil
+    else
+        post_mode = opts.mode or "comment"
+    end
     local p = project()
     if opts.stored ~= false then
         store_request(p)
@@ -241,6 +258,7 @@ local function with_post(opts, body)
     local ok, err = pcall(body, p)
     vim.notify, vim.ui.select, Util.ask, Store.update, Format.now = notify, select, ask, update, now
     Fake.uninstall()
+    post_mode = "comment"
     Config.setup()
     assert(ok, err)
     H.eq(leaked, false, "a message held the token")
@@ -415,6 +433,69 @@ local function resolving(p, landed)
         end
         return list
     end
+end
+
+--- `given` written into `p`'s thread folder as a fetch would, then changed by `change`, and loaded.
+---@param given parley.ForgeThread
+---@param change fun(thread: parley.Thread)
+---@return parley.Thread
+local function written(p, given, change)
+    H.eq(Forge.apply(p.dir, assert(Store.read_request(p.dir)), { given }).errors, {})
+    assert(Store.update(p.dir, given.id, function(thread)
+        change(thread)
+        return thread, Store.quote(p.dir, thread)
+    end))
+    Threads.all(p.dir)
+    return assert(Threads.get(p.dir, given.id))
+end
+
+--- Takes your pending comment `id` out of `thread`'s comments into its reply as `:Parley edit` does, the reply then
+--- changed to `lines`.
+---@param thread parley.Thread
+---@param id integer
+---@param lines string[]
+local function edit(thread, id, lines)
+    thread.comments = vim.tbl_filter(function(comment)
+        return comment.forge_id ~= id
+    end, thread.comments)
+    thread.reply, thread.editing = lines, { comment_id = id }
+end
+
+-- Your pending comment 50 in review thread d1, as the forge gives it.
+local MINE = { author = "You", lines = { "old" }, forge_id = 50, pending = true }
+
+--- Thread d1 holding your pending comment 50, written as a fetch would, then taken back into its reply as `:Parley
+--- edit` takes it and changed to "new text"; loaded.
+---@return parley.Thread
+local function editing(p)
+    return written(p, d1(p, { vim.deepcopy(MINE) }), function(thread)
+        edit(thread, 50, { "new text" })
+    end)
+end
+
+--- The review threads the made-up forge holds: d1 with your pending comment 50, holding the text of the last call to
+--- edit it, "old" before any.
+local function edited(p)
+    return function()
+        local lines = MINE.lines
+        for _, call in ipairs(Fake.calls) do
+            if call[1] == "edit_pending" then
+                lines = call[5]
+            end
+        end
+        return { d1(p, { vim.tbl_extend("force", MINE, { lines = lines }) }) }
+    end
+end
+
+--- A pending new review thread on line 3 of a.lua as the forge gives it: stand-in id "pending-9", your pending
+--- comment 9.
+---@return parley.ForgeThread
+local function pending_new(p)
+    local thread = d1(p)
+    thread.id = "20261208T090000Z-p009"
+    thread.comments = { { author = "You", lines = { "mine" }, forge_id = 9, pending = true } }
+    thread.forge = vim.tbl_extend("force", thread.forge, { thread_id = "pending-9", pending = true })
+    return thread
 end
 
 return {
@@ -1756,6 +1837,380 @@ return {
                 H.eq(Fake.calls, {})
                 H.eq(assert(on_disk(p, t.id)).resolved, false)
                 H.eq(notes, {})
+            end)
+        end,
+    },
+    {
+        "pending mode is the default: a new review thread goes to the pending review, its mark saying so",
+        function()
+            with_post({ mode = false, spec = { hold = "post" } }, function(p)
+                H.eq(Config.forge.post, "pending")
+                local t = draft(p, { first = 6 })
+                Post.one(t, { toplevel = p.root })
+                Fake.wait_held(1)
+                local marked = assert(on_disk(p, t.id)).posting
+                H.eq({ marked.pending, marked.lines }, { true, { "hello" } })
+                release(p)
+                H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
+                H.eq(Fake.calls[3][5], { pending = true })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.forge.thread_id, file.forge.pending, file.forge.number }, { "pending-1", true, 7 })
+                H.eq(#file.comments, 1)
+                local comment = file.comments[1]
+                H.eq(
+                    { comment.author, comment.lines, comment.forge_id, comment.pending },
+                    { "You", { "hello" }, 1, true }
+                )
+                H.eq({ file.reply, file.posting }, { nil, nil })
+                -- The fetch after found the file by its pending review thread, so no second file was written.
+                H.eq(#Store.load(p.dir), 2)
+                H.eq(notes, {
+                    {
+                        "parley: added a pending review thread on line 6 of a.lua to #7: submit with :Parley submit",
+                        vim.log.levels.INFO,
+                    },
+                })
+            end)
+        end,
+    },
+    {
+        "a pending reply leaves your pending comment with its forge id",
+        function()
+            with_post({ mode = "pending" }, function(p)
+                local t = fetched(p, { "hello" })
+                post(p, t)
+                H.eq(call_names(), { "request", "reply", "user", "request", "threads" })
+                H.eq(Fake.calls[2][6], { pending = true })
+                local file = assert(on_disk(p, t.id))
+                local last = file.comments[#file.comments]
+                H.eq({ last.author, last.lines, last.forge_id, last.pending }, { "You", { "hello" }, 1, true })
+                H.eq({ file.reply, file.posting, file.editing }, { nil, nil, nil })
+                H.eq(notes, { { "parley: added your pending reply to #7", vim.log.levels.INFO } })
+            end)
+        end,
+    },
+    {
+        "the mode given posts once whatever forge.post says",
+        function()
+            with_post({ mode = false }, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root, mode = "comment" })
+                wait_idle(p)
+                H.eq(Fake.calls[2][6], {})
+                local last = assert(on_disk(p, t.id)).comments
+                last = last[#last]
+                H.eq({ last.lines, last.pending }, { { "hello" }, nil })
+                H.eq(notes, { { "parley: posted your reply to #7", vim.log.levels.INFO } })
+            end)
+            with_post({ mode = "comment" }, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root, mode = "pending" })
+                wait_idle(p)
+                H.eq(Fake.calls[2][6], { pending = true })
+                H.eq(notes, { { "parley: added your pending reply to #7", vim.log.levels.INFO } })
+            end)
+            -- post all as comments asks, whatever forge.post says.
+            with_post({ mode = false }, function(p)
+                three(p)
+                local asked = confirm(false)
+                Post.all(p.dir, { toplevel = p.root, mode = "comment" })
+                wait_idle(p)
+                H.eq({ asked.count, call_names() }, { 1, { "request", "diff" } })
+            end)
+        end,
+    },
+    {
+        "a mode that is neither pending nor comment posts nothing",
+        function()
+            with_post({}, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root, mode = "pendng" })
+                Post.all(p.dir, { toplevel = p.root, mode = "pendng" })
+                wait_idle(p)
+                H.eq(Fake.calls, {})
+                local msg = 'parley: a post goes "pending" or as a "comment", not "pendng"'
+                H.eq(notes, { { msg, vim.log.levels.ERROR }, { msg, vim.log.levels.ERROR } })
+                kept(p, t)
+            end)
+        end,
+    },
+    {
+        "post all to the pending review asks nothing, and says what it added and what it left out",
+        function()
+            with_post({ mode = false }, function(p)
+                local first, second, third = three(p)
+                draft(p, { path = "src/b.lua", first = 3 })
+                local asked = confirm(true)
+                post_all(p)
+                wait_idle(p)
+                H.eq(asked.question, nil)
+                H.eq(call_names(), { "request", "diff", "post", "post", "post", "user", "request", "threads" })
+                for i = 3, 5 do
+                    H.eq(Fake.calls[i][5], { pending = true })
+                end
+                for i, t in ipairs({ first, second, third }) do
+                    local file = assert(on_disk(p, t.id))
+                    H.eq({ file.reply, file.posting, file.forge.thread_id }, { nil, nil, "pending-" .. i })
+                    H.eq(file.comments[1].pending, true)
+                end
+                local msg = "parley: added 3 pending comments to #7; left out:\n  src/b.lua line 3: src/b.lua is not "
+                    .. "among the files #7 changes"
+                H.eq(notes, { { msg, vim.log.levels.WARN } })
+            end)
+            with_post({ mode = false }, function(p)
+                local fail = { call = "post", err = "HTTP 422", status = 422, nth = 2 }
+                Fake.install(serve(p, { fail = fail, threads = forge_without(p, "pending-2") }))
+                three(p)
+                post_all(p)
+                wait_idle(p)
+                H.eq(note_with("added 1 of"), {
+                    "parley: added 1 of the 3 drafts as pending comments to #7: post all stopped, and the 1 draft not "
+                        .. "reached stays a draft",
+                    vim.log.levels.WARN,
+                })
+            end)
+        end,
+    },
+    {
+        "a draft outside the diff is offered as a pending general comment where the forge can hold one",
+        function()
+            with_post({ mode = false }, function(p)
+                local t = draft(p, { path = "src/b.lua", first = 3, last = 4 })
+                local asked
+                vim.ui.select = function(items, opts, cb)
+                    asked = { items = items, prompt = opts.prompt }
+                    cb(items[1], 1)
+                end
+                post(p, t)
+                H.eq(asked.items, { "Add it as a pending general comment", "Keep it as a draft" })
+                H.eq(
+                    asked.prompt,
+                    "src/b.lua is not among the files #7 changes: add the draft to your pending review as a general "
+                        .. "comment instead?"
+                )
+                H.eq(call_names(), { "request", "diff", "comment", "user", "request", "threads" })
+                H.eq(Fake.calls[3][4], { "On `src/b.lua` lines 3-4:", "", "hello" })
+                H.eq(Fake.calls[3][5], { pending = true })
+                H.eq({ on_disk(p, t.id), Threads.get(p.dir, t.id) }, { nil, nil })
+                H.eq(notes, {
+                    {
+                        "parley: added the draft as a pending general comment on #7: submit with :Parley submit; its "
+                            .. "file is removed",
+                        vim.log.levels.INFO,
+                    },
+                })
+            end)
+        end,
+    },
+    {
+        "a draft outside the diff is offered as a comment for everyone where the forge cannot hold one pending",
+        function()
+            with_post({ mode = false, spec = { pending_general = false } }, function(p)
+                local t = draft(p, { path = "src/b.lua", first = 3 })
+                local asked
+                vim.ui.select = function(items, opts, cb)
+                    asked = { items = items, prompt = opts.prompt }
+                    cb(items[1], 1)
+                end
+                post(p, t)
+                H.eq(asked.items, { "Post it as a general comment", "Keep it as a draft" })
+                H.eq(
+                    asked.prompt,
+                    "src/b.lua is not among the files #7 changes: post the draft as a general comment instead? Fake "
+                        .. "cannot hold one pending, so it is posted at once, for everyone"
+                )
+                H.eq(Fake.calls[3][1], "comment")
+                H.eq(Fake.calls[3][5], {})
+                H.has(messages()[1], "posted the draft as a general comment on #7: it is on its page")
+            end)
+        end,
+    },
+    {
+        "an edit of a pending comment is saved to it, whatever the mode, and done replaces its text",
+        function()
+            for _, mode in ipairs({ "pending", "comment" }) do
+                with_post({ mode = mode }, function(p)
+                    Fake.install(serve(p, { hold = "edit_pending", threads = edited(p) }))
+                    local t = editing(p)
+                    Post.one(t, { toplevel = p.root })
+                    Fake.wait_held(1)
+                    local marked = assert(on_disk(p, t.id)).posting
+                    H.eq({ marked.lines, marked.pending, marked.comment_id }, { { "new text" }, true, 50 })
+                    release(p)
+                    H.eq(call_names(), { "request", "edit_pending", "user", "request", "threads" })
+                    H.eq({ Fake.calls[2][4], Fake.calls[2][5] }, { 50, { "new text" } })
+                    local file = assert(on_disk(p, t.id))
+                    local mine = vim.tbl_filter(function(comment)
+                        return comment.forge_id == 50
+                    end, file.comments)
+                    H.eq(#mine, 1)
+                    H.eq({ mine[1].author, mine[1].lines, mine[1].pending }, { "You", { "new text" }, true })
+                    H.eq({ file.reply, file.posting, file.editing }, { nil, nil, nil })
+                    local live = assert(Threads.get(p.dir, t.id))
+                    H.eq({ live.reply, live.posting, live.editing, live.rt.post_running }, { nil, nil, nil, nil })
+                    H.eq(notes, { { "parley: updated your pending comment on #7", vim.log.levels.INFO } })
+                end)
+            end
+        end,
+    },
+    {
+        "an edit done before any fetch shows the pending comment's new text",
+        function()
+            with_post({}, function(p)
+                -- The fetch after fails, so the file is as the post left it.
+                Fake.install(serve(p, { threads = edited(p), fail = { call = "threads", err = "HTTP 500" } }))
+                local t = editing(p)
+                post(p, t)
+                local file = assert(on_disk(p, t.id))
+                local last = file.comments[#file.comments]
+                H.eq({ last.lines, last.forge_id, last.pending }, { { "new text" }, 50, true })
+                H.eq({ file.reply, file.editing }, { nil, nil })
+            end)
+        end,
+    },
+    {
+        "a pending comment posted takes the place of the pending comment with its forge id, not of a posted one",
+        function()
+            with_post({}, function(p)
+                local posted = { author = "Rhea Viewer", lines = { "theirs" }, forge_id = 51 }
+                local t = written(p, d1(p, { vim.deepcopy(MINE), posted }), function(thread)
+                    thread.reply = { "new" }
+                end)
+                local mark = { lines = { "new" }, at = Format.now(), number = 7, pending = true, comment_id = 50 }
+                H.ok(Threads.set_posting(t, mark))
+                local comment = Format.comment("You", { "new" })
+                comment.forge_id, comment.pending = 50, true
+                Threads.posted(t, comment, mark)
+                comment = Format.comment("You", { "another" })
+                comment.forge_id, comment.pending = 51, true
+                Threads.posted(t, comment, mark)
+                local file = assert(on_disk(p, t.id))
+                local held = vim.tbl_map(function(c)
+                    return { c.author, c.lines, c.forge_id, c.pending or false }
+                end, file.comments)
+                H.eq(held, {
+                    { "Rhea Viewer", { "note" }, 100, false },
+                    { "You", { "new" }, 50, true },
+                    { "Rhea Viewer", { "theirs" }, 51, false },
+                    { "You", { "another" }, 51, true },
+                })
+                H.eq({ file.reply, file.posting }, { nil, nil })
+            end)
+        end,
+    },
+    {
+        "an edit of a gone pending comment keeps the reply",
+        function()
+            local fail = { call = "edit_pending", err = "HTTP 404", status = 404 }
+            with_post({ mode = false, spec = { fail = fail } }, function(p)
+                local t = editing(p)
+                post(p, t)
+                H.eq(call_names(), { "request", "edit_pending" })
+                H.eq(notes, {
+                    {
+                        "parley: your pending comment is no longer on Fake (submitted or deleted): post again to add it "
+                            .. "as a new pending comment",
+                        vim.log.levels.ERROR,
+                    },
+                })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting, file.editing }, { { "new text" }, nil, nil })
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq(
+                    { live.reply, live.posting, live.editing, live.rt.post_running },
+                    { { "new text" }, nil, nil, nil }
+                )
+                -- Posted again, it is a new pending comment.
+                post(p, live)
+                H.eq(Fake.calls[3][1], "request")
+                H.eq(
+                    { Fake.calls[4][1], Fake.calls[4][5], Fake.calls[4][6] },
+                    { "reply", { "new text" }, { pending = true } }
+                )
+            end)
+            -- Any other refusal keeps the edit.
+            with_post({ spec = { fail = { call = "edit_pending", err = "HTTP 403", status = 403 } } }, function(p)
+                local t = editing(p)
+                post(p, t)
+                H.has(note_with("HTTP 403")[1], "could not post to #7, so the draft is kept")
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting, file.editing }, { { "new text" }, nil, { comment_id = 50 } })
+            end)
+        end,
+    },
+    {
+        "an edit whose outcome is unknown keeps the mark, and the fetch after settles it against the comment",
+        function()
+            local fail = { call = "edit_pending", err = "HTTP 502", status = 502 }
+            with_post({ mode = false }, function(p)
+                Fake.install(serve(p, { fail = fail, threads = edited(p) }))
+                local t = editing(p)
+                post(p, t)
+                H.eq(call_names(), { "request", "edit_pending", "user", "request", "threads" })
+                H.eq(
+                    note_with("HTTP 502")[1],
+                    "parley: the draft may have been saved to your pending comment on #7: HTTP 502; the next fetch will "
+                        .. "tell"
+                )
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting, file.editing }, { nil, nil, nil })
+                local last = file.comments[#file.comments]
+                H.eq({ last.lines, last.forge_id, last.pending }, { { "new text" }, 50, true })
+            end)
+        end,
+    },
+    {
+        "a pending post whose outcome is unknown says it may have been added to your pending review",
+        function()
+            with_post({ mode = false }, function(p)
+                -- The forge's list after it does not hold the reply.
+                local threads = function()
+                    return on_forge(p, false)
+                end
+                Fake.install(serve(p, { fail = { call = "reply", err = "HTTP 502", status = 502 }, threads = threads }))
+                local t = fetched(p, { "hello" })
+                post(p, t)
+                H.eq(
+                    note_with("HTTP 502")[1],
+                    "parley: the draft may have been added to your pending review on #7: HTTP 502; the next fetch will "
+                        .. "tell"
+                )
+                H.eq(assert(on_disk(p, t.id)).posting.pending, true)
+            end)
+        end,
+    },
+    {
+        "a reply or a resolve on a pending new review thread is refused before anything is sent",
+        function()
+            with_post({ mode = false }, function(p)
+                local t = written(p, pending_new(p), function(thread)
+                    thread.reply = { "more" }
+                end)
+                local why = "this review thread is still pending on Fake: edit its comment with :Parley edit, or "
+                    .. "submit your review first"
+                H.eq({ Post.can(t) }, { false, why })
+                post(p, t)
+                resolve(p, t)
+                post_all(p)
+                wait_idle(p)
+                H.eq(Fake.calls, {})
+                local warn = vim.log.levels.WARN
+                H.eq(notes, {
+                    { "parley: " .. why, warn },
+                    { "parley: " .. why, warn },
+                    { "parley: nothing to post to #7; left out:\n  a.lua line 3: " .. why, warn },
+                })
+                kept(p, t, { "more" })
+                H.eq(assert(on_disk(p, t.id)).resolved, false)
+            end)
+            -- An edit of its comment is saved to that comment.
+            with_post({ mode = false }, function(p)
+                local t = written(p, pending_new(p), function(thread)
+                    edit(thread, 9, { "edited" })
+                end)
+                H.eq({ Post.can(t) }, { true })
+                post(p, t)
+                H.eq({ Fake.calls[2][1], Fake.calls[2][4], Fake.calls[2][5] }, { "edit_pending", 9, { "edited" } })
             end)
         end,
     },

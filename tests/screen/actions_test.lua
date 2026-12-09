@@ -74,8 +74,9 @@ end
 -- A child on a project whose origin is on the made-up forge, with request 7 stored and a token for the forge, and a
 -- thread on review thread d1 at line 5, a reviewer's note with your unsent reply "hello", with `fields` over that; the
 -- cursor is on line 5 and every notification is kept in _G.notes. The made-up forge answers `spec` with request 7 and
--- review thread d1 as it was.
-local function open_posting(fields, spec)
+-- review thread d1 as it was. `forge.post` is `post`, "comment" when nil, as most tests here post as comments, and
+-- the default when false.
+local function open_posting(fields, spec, post)
     local p = H.project({ ["a.lua"] = numbered(40) })
     H.git(p.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
     local t = H.seed(p, {
@@ -99,9 +100,9 @@ local function open_posting(fields, spec)
     local child = H.child()
     child:lua(
         [[
-            local base, root, head, spec, ref = ...
+            local base, root, head, spec, ref, post = ...
             package.path = root .. "/?.lua;" .. package.path
-            local forge = { token = { ["forge.example"] = "tok" }, auto_fetch = false }
+            local forge = { token = { ["forge.example"] = "tok" }, auto_fetch = false, post = post or nil }
             require("parley").setup({ dir = base, save_delay_ms = 20, forge = forge })
             _G.notes = {}
             vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
@@ -127,7 +128,8 @@ local function open_posting(fields, spec)
         H.root,
         H.git(p.root, "rev-parse", "HEAD"),
         spec or { hold = "" },
-        FORGE_REF
+        FORGE_REF,
+        post == nil and "comment" or post
     )
     H.map_action_keys(child)
     child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
@@ -759,6 +761,16 @@ return {
             H.eq(saved(p)[1].reply, { "again" })
             child:lua([[require("tests.forge_fake").held[1]()]])
             wait_calls(child, { "request", "reply", "user", "request", "threads" })
+            child:settle()
+            -- The discarded post's answer and the fetch after leave the new reply as it was: unsent, unmarked.
+            H.eq({ saved(p)[1].reply, saved(p)[1].posting }, { { "again" }, nil })
+            local live = child:lua([[
+                local t = require("parley.threads").for_buf(0)[1]
+                return { t.reply, t.posting or vim.NIL, t.rt.post_running or vim.NIL }
+            ]])
+            H.eq(live, { { "again" }, vim.NIL, vim.NIL })
+            H.ok(child:row("You (draft)  again"), "the new reply is not shown")
+            H.ok(not child:row("posting"), "a header still says posting")
         end,
     },
     {
@@ -951,6 +963,75 @@ return {
             H.eq(child:lua([[return _G.notes]]), { { "parley: posted 1 draft to #7", vim.log.levels.INFO } })
             H.eq(child:lua([[return require("tests.forge_fake").calls[2][5] ]]), { "hello" })
             H.eq(saved(p)[1].reply, nil)
+        end,
+    },
+    {
+        ":Parley post adds to the pending review by default, and :Parley post comment posts as a comment once",
+        function()
+            local child, p = open_posting({}, nil, false)
+            child:cmd("Parley post")
+            wait_calls(child, { "request", "reply", "user", "request", "threads" })
+            child:settle()
+            H.eq(child:lua([[return require("tests.forge_fake").calls[2][6] ]]), { pending = true })
+            H.eq(child:lua([[return _G.notes]]), { { "parley: added your pending reply to #7", vim.log.levels.INFO } })
+            H.eq(saved(p)[1].reply, nil)
+            child:lua([[
+                _G.notes = {}
+                require("parley.threads").set_reply(require("parley.threads").for_buf(0)[1], { "live" })
+            ]])
+            child:cmd("Parley post comment")
+            -- Who the user is was found by the first fetch.
+            local calls = { "request", "reply", "user", "request", "threads" }
+            wait_calls(child, vim.list_extend(calls, { "request", "reply", "request", "threads" }))
+            child:settle()
+            H.eq(child:lua([[return require("tests.forge_fake").calls[7][6] ]]), {})
+            H.eq(child:lua([[return _G.notes]]), { { "parley: posted your reply to #7", vim.log.levels.INFO } })
+        end,
+    },
+    {
+        ":Parley post all pending adds every draft without asking",
+        function()
+            local child, p = open_posting({})
+            child:lua([[
+                _G.asked = false
+                require("parley.util").ask = function()
+                    _G.asked = true
+                    return false
+                end
+            ]])
+            child:cmd("Parley post all pending")
+            wait_calls(child, { "request", "reply", "user", "request", "threads" })
+            child:settle()
+            H.eq(child:lua([[return _G.asked]]), false)
+            H.eq(child:lua([[return require("tests.forge_fake").calls[2][6] ]]), { pending = true })
+            H.eq(child:lua([[return _G.notes]]), { { "parley: added 1 pending comment to #7", vim.log.levels.INFO } })
+            H.eq(saved(p)[1].reply, nil)
+        end,
+    },
+    {
+        ":Parley post takes all, then pending or comment, completes them, and refuses anything else",
+        function()
+            local child = open_posting({})
+            local complete = child:lua([[
+                return {
+                    vim.fn.getcompletion("Parley post ", "cmdline"),
+                    vim.fn.getcompletion("Parley post all ", "cmdline"),
+                    vim.fn.getcompletion("Parley post p", "cmdline"),
+                    vim.fn.getcompletion("Parley send ", "cmdline"),
+                }
+            ]])
+            H.eq(complete, { { "all", "comment", "pending" }, { "comment", "pending" }, { "pending" }, { "all" } })
+            child:cmd("Parley post live")
+            child:cmd("Parley post all comment now")
+            child:cmd("Parley post pending all")
+            child:settle()
+            H.eq(fake_calls(child), {})
+            local use = "use :Parley post [all] [pending|comment]"
+            H.eq(child:lua([[return _G.notes]]), {
+                { ('parley: unknown argument "live", %s'):format(use), vim.log.levels.ERROR },
+                { ('parley: unknown argument "all comment now", %s'):format(use), vim.log.levels.ERROR },
+                { ('parley: unknown argument "pending all", %s'):format(use), vim.log.levels.ERROR },
+            })
         end,
     },
     {

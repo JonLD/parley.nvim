@@ -51,9 +51,9 @@ local function finished(job)
 end
 
 --- Resolves `thread`, or unresolves it when it is resolved. A fetched review thread is set so on its forge first, then
---- in its file, and its folder fetched after; its unsent reply is not posted. The target is the forge of the checkout
---- at `opts.toplevel`, else of the thread folder's request. Any other thread is resolved in its file only. Says what
---- it did on the forge.
+--- in its file, and its folder fetched after; its unsent reply is not posted. A pending new review thread is refused,
+--- nothing sent. The target is the forge of the checkout at `opts.toplevel`, else of the thread folder's request. Any
+--- other thread is resolved in its file only. Says what it did on the forge.
 ---@param thread parley.Thread
 ---@param opts? { toplevel?: string }
 function M.toggle(thread, opts)
@@ -61,6 +61,10 @@ function M.toggle(thread, opts)
     thread = Threads.get(thread.rt.dir, thread.id) or thread
     if not Format.is_fetched(thread) then
         return Threads.set_resolved(thread, not thread.resolved)
+    end
+    local pending = Write.still_pending(thread)
+    if pending then
+        return Util.warn(pending)
     end
     local dir = thread.rt.dir
     local target, _, err = Flow.target(dir, opts.toplevel)

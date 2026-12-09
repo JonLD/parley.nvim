@@ -3,6 +3,9 @@ local Util = require("parley.util")
 
 local M = {}
 
+-- Where `:Parley post` may send a post once, whatever `forge.post` says.
+local MODES = { pending = true, comment = true }
+
 ---@type table<string, fun(cmd: vim.api.keyset.create_user_command.command_args)>
 M.commands = {
     new = function(cmd)
@@ -39,13 +42,20 @@ M.commands = {
         end
     end,
     post = function(cmd)
-        local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
-        if what == "" then
-            require("parley.actions").post()
-        elseif what == "all" then
-            require("parley.actions").post_all()
+        local args = vim.list_slice(cmd.fargs, 2)
+        local all = args[1] == "all"
+        if all then
+            table.remove(args, 1)
+        end
+        local mode = args[1]
+        if #args > 1 or (mode and not MODES[mode]) then
+            local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
+            return Util.error(("unknown argument %q, use :Parley post [all] [pending|comment]"):format(what))
+        end
+        if all then
+            require("parley.actions").post_all(mode)
         else
-            Util.error(("unknown argument %q, use :Parley post or :Parley post all"):format(what))
+            require("parley.actions").post(mode)
         end
     end,
     fetch = function(cmd)
@@ -104,8 +114,12 @@ function M.complete(lead, line)
         candidates = names()
     elseif #args == 2 and args[1] == "new" then
         candidates = { "ai", "review" }
-    elseif #args == 2 and (args[1] == "send" or args[1] == "post") then
+    elseif #args == 2 and args[1] == "send" then
         candidates = { "all" }
+    elseif #args == 2 and args[1] == "post" then
+        candidates = { "all", "comment", "pending" }
+    elseif #args == 3 and args[1] == "post" and args[2] == "all" then
+        candidates = { "comment", "pending" }
     else
         return {}
     end

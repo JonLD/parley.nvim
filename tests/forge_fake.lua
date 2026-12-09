@@ -30,7 +30,8 @@ Fake.held = {}
 
 --- Registers the made-up forge and returns it. Its write calls `post`, `reply`, `comment` and `resolve` each answer
 --- `{ thread_id = "thread-<n>", comment_id = <n> }`, `n` counting those calls made since `install`, but a pending `post`
---- `{ thread_id = "pending-<n>", comment_id = <n> }`; `edit_pending`, `delete_pending` and `submit` answer `{}`.
+--- `{ thread_id = "pending-<n>", comment_id = <n> }` and a pending `reply` or `comment` `{ comment_id = <n> }`;
+--- `edit_pending`, `delete_pending` and `submit` answer `{}`.
 ---@param spec? parley.FakeForgeSpec
 ---@return parley.Forge
 function Fake.install(spec)
@@ -63,9 +64,22 @@ function Fake.install(spec)
         end
     end
 
+    --- A write call's answer: the review thread and the comment written, `thread_prefix` before the thread's number,
+    --- or the comment alone when `thread_prefix` is false.
+    ---@param thread_prefix? string|false
     local function write(name, args, cb, thread_prefix)
         writes = writes + 1
-        answer(name, args, cb, { thread_id = (thread_prefix or "thread-") .. writes, comment_id = writes })
+        local thread_id = thread_prefix ~= false and (thread_prefix or "thread-") .. writes or nil
+        answer(name, args, cb, { thread_id = thread_id, comment_id = writes })
+    end
+
+    --- False for a pending reply or general comment, whose answer names the comment alone, as GitLab's does.
+    ---@param opts parley.ForgeWriteOpts
+    ---@return false|nil
+    local function comment_only(opts)
+        if opts.pending then
+            return false
+        end
     end
 
     ---@type parley.Forge
@@ -121,10 +135,10 @@ function Fake.install(spec)
             write("post", { conn, request, draft, opts }, cb, opts.pending and "pending-" or nil)
         end,
         reply = function(conn, request, thread_id, lines, opts, cb)
-            write("reply", { conn, request, thread_id, lines, opts }, cb)
+            write("reply", { conn, request, thread_id, lines, opts }, cb, comment_only(opts))
         end,
         comment = function(conn, request, lines, opts, cb)
-            write("comment", { conn, request, lines, opts }, cb)
+            write("comment", { conn, request, lines, opts }, cb, comment_only(opts))
         end,
         resolve = function(conn, request, thread_id, resolved, cb)
             write("resolve", { conn, request, thread_id, resolved }, cb)

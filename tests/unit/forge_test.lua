@@ -221,13 +221,13 @@ return {
                     { thread_id = "pending-1", comment_id = 1 },
                 })
                 H.eq({ H.await(fake.reply, conn, request, "t", { "y" }, { pending = true }) }, {
-                    { thread_id = "thread-2", comment_id = 2 },
+                    { comment_id = 2 },
                 })
                 H.eq({ H.await(fake.edit_pending, conn, request, 2, { "z" }) }, { {} })
                 H.eq({ H.await(fake.delete_pending, conn, request, 2) }, { {} })
                 H.eq({ H.await(fake.submit, conn, request, review) }, { {} })
                 H.eq({ H.await(fake.comment, conn, request, { "c" }, { pending = true }) }, {
-                    { thread_id = "thread-3", comment_id = 3 },
+                    { comment_id = 3 },
                 })
                 H.eq(Fake.calls, {
                     { "post", conn, request, draft, { pending = true } },
