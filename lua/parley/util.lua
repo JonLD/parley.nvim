@@ -32,6 +32,34 @@ function M.ask(question)
     return ok and key:lower() == "y"
 end
 
+--- Asks `question` with `buttons`, each with "&" before its key, blocking until it is answered, and gives the index of
+--- the button chosen, or nil when none was (<Esc>). The last button is the default. Without a UI, as in `ask`, the
+--- answer is read as a key: a button's key chooses it, any other key none.
+---@param question string
+---@param buttons string[]
+---@return integer|nil
+function M.choose(question, buttons)
+    if #vim.api.nvim_list_uis() > 0 then
+        local index = vim.fn.confirm(question, table.concat(buttons, "\n"), #buttons)
+        return index > 0 and index or nil
+    end
+    local labels = vim.tbl_map(function(button)
+        return (button:gsub("&", ""))
+    end, buttons)
+    vim.api.nvim_echo({ { ("%s (%s) "):format(question, table.concat(labels, "/")), "Question" } }, false, {})
+    local ok, key = pcall(vim.fn.getcharstr)
+    vim.api.nvim_echo({ { "" } }, false, {})
+    if not ok then
+        return nil
+    end
+    for index, button in ipairs(buttons) do
+        local letter = button:match("&(.)")
+        if letter and letter:lower() == key:lower() then
+            return index
+        end
+    end
+end
+
 local said = {}
 
 --- As `error`, the first time `msg` comes up in this Neovim only.

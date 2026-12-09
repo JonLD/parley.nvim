@@ -714,12 +714,13 @@ return {
                 end)
                 H.eq(#requests, 1)
             end
-            -- Added, but the answer names no draft note: the summary may be pending.
+            -- Added, but the answer names no draft note: the summary may be pending, and the publish was never sent.
             local requests = with_routes({ ["POST " .. DRAFT_NOTES] = { status = 201, json = {} } }, function()
                 local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
                 local msg = "the answer named no pending comment for the summary, so nothing was published; your "
                     .. "summary may have been added as a pending comment"
-                H.eq(got, { n = 2, nil, msg })
+                H.eq(got, { n = 4, nil, msg, nil, true })
+                H.eq(Write.outcome(got[2], got[3], got[4]), "failed")
             end)
             H.eq(#requests, 1)
         end,

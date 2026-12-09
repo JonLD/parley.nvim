@@ -1049,9 +1049,9 @@ return {
             }
             local child = open_posting({ reply = vim.NIL, comments = with_pending() }, { pending = pending })
             child:lua([[
-                vim.ui.select = function(items, opts, cb)
-                    _G.picked = { items, opts.prompt }
-                    cb(items[1], 1)
+                require("parley.util").choose = function(question, buttons)
+                    _G.picked = { question, buttons }
+                    return 1
                 end
                 vim.ui.input = function(opts, cb)
                     _G.typed_at = opts.prompt
@@ -1065,8 +1065,8 @@ return {
             wait_calls(child, vim.list_extend(calls, fetch))
             child:settle()
             H.eq(child:lua([[return _G.picked]]), {
-                { "Comment", "Approve", "Request changes", "Cancel" },
                 "2 pending comments on #7:\n  a.lua line 5: first\n  a.lua line 5: second\nSubmit your review of #7 as:",
+                { "C&omment", "&Approve", "&Request changes", "&Cancel" },
             })
             H.eq(child:lua([[return _G.typed_at]]), "Summary (empty for none): ")
             H.eq(
@@ -1077,6 +1077,21 @@ return {
                 child:lua([[return _G.notes]]),
                 { { "parley: submitted your review of #7: 2 comments, commented", vim.log.levels.INFO } }
             )
+        end,
+    },
+    {
+        "a question with several buttons gives the one chosen by its key, and none for <Esc>",
+        function()
+            local child = open()
+            local buttons = "{ 'C&omment', '&Approve', '&Cancel' }"
+            local ask = (":lua _G.chosen = require('parley.util').choose('Submit?', %s)"):format(buttons)
+            for _, case in ipairs({ { "o", 1 }, { "a", 2 }, { "c", 3 }, { "<Esc>", "none" } }) do
+                child:lua([[_G.chosen = "unanswered"]])
+                child:keys(ask .. "<CR>")
+                child:keys(case[1])
+                child:settle()
+                H.eq(child:lua([[return _G.chosen == nil and "none" or _G.chosen]]), case[2], case[1])
+            end
         end,
     },
     {

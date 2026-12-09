@@ -40,13 +40,13 @@ M._write_limit_ms = 120000
 ---@field private co? thread the coroutine of the body's current run; nil before it runs, once dropped or ended
 ---@field private since? integer the folder's count of writes started when the current run started
 ---@field private timer? uv.uv_timer_t the time limit of the forge call the body waits for
----@field private picker? parley.FlowPicker the last question asked, whose answer outlives a dropped run
+---@field private question? parley.FlowQuestion the last question asked, whose answer outlives a dropped run
 local Flow = {}
 Flow.__index = Flow
 
 --- A question a flow asked, with a picker or an input: what was asked, its answer once given, and the callback of the
 --- run waiting for it.
----@class parley.FlowPicker
+---@class parley.FlowQuestion
 ---@field asked table the picker's items, or the input's options, each under its kind
 ---@field answered? true
 ---@field answer? any
@@ -329,25 +329,25 @@ end
 ---@return any
 function Flow:ask(asked, open)
     self:check()
-    local picker = self.picker
-    if not (picker and vim.deep_equal(picker.asked, asked)) then
-        picker = { asked = asked } ---@type parley.FlowPicker
-        self.picker = picker
+    local question = self.question
+    if not (question and vim.deep_equal(question.asked, asked)) then
+        question = { asked = asked } ---@type parley.FlowQuestion
+        self.question = question
         open(function(value)
-            if self.ended or self.picker ~= picker or picker.answered then
+            if self.ended or self.question ~= question or question.answered then
                 return
             end
-            picker.answered, picker.answer = true, value
-            if picker.cb then
-                picker.cb(value)
+            question.answered, question.answer = true, value
+            if question.cb then
+                question.cb(value)
             end
         end)
     end
     return self:await(function(cb)
-        if picker.answered then
-            cb(picker.answer)
+        if question.answered then
+            cb(question.answer)
         else
-            picker.cb = cb
+            question.cb = cb
         end
     end)
 end

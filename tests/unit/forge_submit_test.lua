@@ -7,6 +7,7 @@ local H = require("tests.harness")
 local Store = require("parley.store")
 local Submit = require("parley.forge.submit")
 local Threads = require("parley.threads")
+local Util = require("parley.util")
 
 -- A token no message would hold by chance.
 local TOKEN = "s3cret-TOKEN"
@@ -64,8 +65,8 @@ local PENDING_50 = { comment_id = 50, lines = { "first" }, thread_id = "d1" }
 -- The notifications of the test running, as { msg, level }.
 local notes = {}
 
--- What the test's pickers and inputs were asked, each as { items, opts } or { opts }.
-local asked = { select = {}, input = {} }
+-- What the test's questions and inputs were asked, each as { question, buttons } or { opts }.
+local asked = { choose = {}, input = {} }
 
 ---@return string[]
 local function call_names()
@@ -83,25 +84,36 @@ local function submitted()
     end
 end
 
---- Answers each picker with the item `choice` names, none when nil, and each input with `text`, keeping what they were
---- asked in `asked`.
+--- Answers each question with the button `choice` names less its "&", none when nil, and each input with `text`,
+--- keeping what they were asked in `asked`; runs `meanwhile` while the question is open.
 ---@param choice string|nil
 ---@param text string|nil
-local function answering(choice, text)
-    vim.ui.select = function(items, opts, cb)
-        table.insert(asked.select, { items, opts })
-        local index = nil ---@type integer|nil
-        for i, item in ipairs(items) do
-            if item == choice then
-                index = i
+---@param meanwhile? fun()
+local function answering(choice, text, meanwhile)
+    Util.choose = function(question, buttons)
+        table.insert(asked.choose, { question, buttons })
+        if meanwhile then
+            meanwhile()
+        end
+        for i, button in ipairs(buttons) do
+            if button:gsub("&", "") == choice then
+                return i
             end
         end
-        cb(index and items[index] or nil, index)
     end
     vim.ui.input = function(opts, cb)
         table.insert(asked.input, { opts })
         cb(text)
     end
+end
+
+--- Writes review thread d1 in `p`'s thread folder as a fetch would, and gives its live thread.
+---@return parley.Thread
+local function fetched(p)
+    H.eq(Forge.apply(p.dir, assert(Store.read_request(p.dir)), { d1(p) }).errors, {})
+    Threads.all(p.dir)
+    Threads.sync_dir(p.dir)
+    return assert(Threads.get(p.dir, d1(p).id))
 end
 
 --- Runs `body` with a project of its own on the made-up forge answering `spec` (request 7 and review thread d1 unless
@@ -113,15 +125,15 @@ local function with_forge(spec, body)
     spec.threads = spec.threads or { d1(p) }
     Fake.install(spec)
     notes = {}
-    asked = { select = {}, input = {} }
+    asked = { choose = {}, input = {} }
     local leaked = false
-    local notify, select, input = vim.notify, vim.ui.select, vim.ui.input
+    local notify, choose, input = vim.notify, Util.choose, vim.ui.input
     vim.notify = function(msg, level)
         table.insert(notes, { msg, level })
         leaked = leaked or tostring(msg):find(TOKEN, 1, true) ~= nil
     end
     local ok, err = pcall(body, p)
-    vim.notify, vim.ui.select, vim.ui.input = notify, select, input
+    vim.notify, Util.choose, vim.ui.input = notify, choose, input
     Fake.uninstall()
     Config.setup()
     assert(ok, err)
@@ -164,19 +176,18 @@ return {
                 submit(p)
                 H.eq(call_names(), DONE_CALLS)
                 H.eq(submitted(), { event = "approve", summary = { "Looks good" }, ids = { 70, 50, 60, 80 } })
-                H.eq(asked.select, {
+                -- The whole list is in the question.
+                H.eq(asked.choose, {
                     {
-                        { "Comment", "Approve", "Request changes", "Cancel" },
-                        {
-                            prompt = table.concat({
-                                "4 pending comments on #7:",
-                                "  a.lua line 3: first",
-                                "  a.lua lines 5-6: a new one",
-                                "  reply: an orphan reply",
-                                "  general: about the whole",
-                                "Submit your review of #7 as:",
-                            }, "\n"),
-                        },
+                        table.concat({
+                            "4 pending comments on #7:",
+                            "  a.lua line 3: first",
+                            "  a.lua lines 5-6: a new one",
+                            "  reply: an orphan reply",
+                            "  general: about the whole",
+                            "Submit your review of #7 as:",
+                        }, "\n"),
+                        { "C&omment", "&Approve", "&Request changes", "&Cancel" },
                     },
                 })
                 H.eq(asked.input, { { { prompt = "Summary (empty for none): " } } })
@@ -191,7 +202,7 @@ return {
                 answering("Comment", "")
                 submit(p)
                 H.eq(call_names(), DONE_CALLS)
-                H.eq(asked.select[1][1], { "Comment", "Approve", "Cancel" })
+                H.eq(asked.choose[1][2], { "C&omment", "&Approve", "&Cancel" })
                 H.eq(submitted(), { event = "comment", ids = { 50 } })
                 H.eq(notes, { { "parley: submitted your review of #7: 1 comment, commented", INFO } })
             end)
@@ -223,7 +234,7 @@ return {
                 answering("Comment", "")
                 submit(p)
                 H.eq(call_names(), { "user", "request", "threads", "request", "pending" })
-                H.eq({ asked.select, asked.input }, { {}, {} })
+                H.eq({ asked.choose, asked.input }, { {}, {} })
                 H.eq(notes, { { "parley: nothing pending to submit on #7", WARN } })
             end)
         end,
@@ -265,39 +276,121 @@ return {
     {
         "submit refuses while a pending comment of the folder is being edited",
         function()
+            local msg = "parley: you are editing a pending comment: post or discard the edit first (:Parley post / "
+                .. ":Parley delete)"
             with_forge({ pending = { PENDING_50 } }, function(p)
-                H.eq(Forge.apply(p.dir, assert(Store.read_request(p.dir)), { d1(p) }).errors, {})
-                Threads.all(p.dir)
-                Threads.sync_dir(p.dir)
-                local t = assert(Threads.get(p.dir, d1(p).id))
+                local t = fetched(p)
                 H.ok(Threads.take_back(t, t.comments[2]))
                 answering("Comment", "")
                 submit(p)
                 H.eq(call_names(), { "user", "request", "threads", "request" })
-                H.eq({ asked.select, asked.input }, { {}, {} })
-                local msg = "parley: you are editing a pending comment: post or discard the edit first (:Parley post / "
-                    .. ":Parley delete)"
+                H.eq({ asked.choose, asked.input }, { {}, {} })
+                H.eq(notes, { { msg, WARN } })
+            end)
+            -- An edit started while the question was open.
+            with_forge({ pending = { PENDING_50 } }, function(p)
+                answering("Comment", "Looks good", function()
+                    local t = assert(Threads.get(p.dir, d1(p).id))
+                    H.ok(Threads.take_back(t, t.comments[2]))
+                end)
+                submit(p)
+                H.eq(call_names(), { "user", "request", "threads", "request", "pending" })
+                H.eq({ #asked.choose, #asked.input }, { 1, 1 })
                 H.eq(notes, { { msg, WARN } })
             end)
         end,
     },
     {
-        "the list warns of a draft of the folder whose post is of unknown outcome",
+        "the list warns of each draft of the folder whose post is of unknown outcome",
         function()
             with_forge({ pending = { PENDING_50 } }, function(p)
-                H.eq(Forge.apply(p.dir, assert(Store.read_request(p.dir)), { d1(p) }).errors, {})
-                Threads.all(p.dir)
-                Threads.sync_dir(p.dir)
-                local t = assert(Threads.get(p.dir, d1(p).id))
+                local t = fetched(p)
                 Threads.set_reply(t, { "hello" })
                 H.ok(Threads.set_posting(t, { lines = { "hello" }, at = Format.now(), number = 7, pending = true }))
+                -- A draft that may have been posted as a general comment.
+                local draft = H.seed(p, { path = "a.lua", kind = "review", first = 6, last = 7, reply = { "off" } })
+                Config.setup({ dir = p.base, forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false } })
+                Threads.reload()
+                Threads.all(p.dir)
+                draft = assert(Threads.get(p.dir, draft.id))
+                local mark = { lines = { "off" }, at = Format.now(), number = 7, general = true, pending = true }
+                H.ok(Threads.set_posting(draft, mark))
                 answering("Cancel", "")
                 submit(p)
-                local warning = "warning: the reply on line 3 of a.lua may have been posted; if it went to your "
-                    .. "pending review, it is listed above"
-                local list = { "1 pending comment on #7:", "  a.lua line 3: first", warning }
-                table.insert(list, "Submit your review of #7 as:")
-                H.eq(asked.select[1][2].prompt, table.concat(list, "\n"))
+                local tail = "; if it went to your pending review, it is listed above"
+                H.eq(
+                    asked.choose[1][1],
+                    table.concat({
+                        "1 pending comment on #7:",
+                        "  a.lua line 3: first",
+                        "warning: the reply on line 3 of a.lua may have been posted" .. tail,
+                        "warning: the draft on lines 6-7 of a.lua may have been posted as a general comment" .. tail,
+                        "Submit your review of #7 as:",
+                    }, "\n")
+                )
+            end)
+        end,
+    },
+    {
+        "a failed read of the pending comments fails the submit, sending nothing",
+        function()
+            local fail = { call = "pending", err = "HTTP 500", status = 500 }
+            with_forge({ pending = { PENDING_50 }, fail = fail }, function(p)
+                answering("Comment", "")
+                submit(p)
+                H.eq(call_names(), { "user", "request", "threads", "request", "pending" })
+                H.eq(asked.choose, {})
+                H.eq(notes, { { "parley: could not read your pending comments on #7: HTTP 500", ERROR } })
+            end)
+            fail.nth = 2
+            with_forge({ pending = { PENDING_50 }, fail = fail }, function(p)
+                answering("Comment", "")
+                submit(p)
+                H.eq(call_names(), { "user", "request", "threads", "request", "pending", "pending" })
+                H.eq(notes, { { "parley: could not read your pending comments on #7: HTTP 500", ERROR } })
+            end)
+        end,
+    },
+    {
+        "a fetch first that fails says so, and the submit goes ahead",
+        function()
+            local fail = { call = "threads", err = "HTTP 500", status = 500, nth = 1 }
+            with_forge({ pending = { PENDING_50 }, fail = fail }, function(p)
+                answering("Comment", "")
+                submit(p)
+                H.eq(call_names(), DONE_CALLS)
+                H.eq(submitted(), { event = "comment", ids = { 50 } })
+                H.eq(notes, {
+                    { "parley: could not fetch #7: HTTP 500", ERROR },
+                    { "parley: submitted your review of #7: 1 comment, commented", INFO },
+                })
+            end)
+        end,
+    },
+    {
+        "a request that is not open is refused, nothing read or sent",
+        function()
+            local merged = { { number = 7, title = "First", url = "u", state = "merged" } }
+            with_forge({ pending = { PENDING_50 }, requests = merged }, function(p)
+                answering("Comment", "")
+                submit(p)
+                H.eq(call_names(), { "user", "request", "threads", "request" })
+                H.eq(asked.choose, {})
+                H.eq(notes, { { "parley: #7 is merged, so nothing was submitted", WARN } })
+            end)
+        end,
+    },
+    {
+        "a failed submit that sent a summary fetches after, as the summary may be pending",
+        function()
+            local fail = { call = "submit", err = "the summary was not published", unsent = true }
+            with_forge({ pending = { PENDING_50 }, fail = fail }, function(p)
+                answering("Comment", "Looks good")
+                submit(p)
+                H.eq(call_names(), DONE_CALLS)
+                H.eq(notes, {
+                    { "parley: could not submit your review of #7: the summary was not published", ERROR },
+                })
             end)
         end,
     },

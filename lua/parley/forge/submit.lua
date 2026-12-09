@@ -11,11 +11,12 @@ local Write = require("parley.forge.write")
 
 local M = {}
 
--- Each event a submit can set, in the order offered: the picker's item for it, and what the message says it did.
+-- Each event a submit can set, in the order offered: the question's button for it, and what the message says it did.
+-- Comment's key is "o", so that "c" is Cancel's.
 local EVENTS = {
-    { event = "comment", item = "Comment", done = "commented" },
-    { event = "approve", item = "Approve", done = "approved" },
-    { event = "request_changes", item = "Request changes", done = "changes requested" },
+    { event = "comment", button = "C&omment", done = "commented" },
+    { event = "approve", button = "&Approve", done = "approved" },
+    { event = "request_changes", button = "&Request changes", done = "changes requested" },
 }
 
 -- Why nothing is submitted while a pending comment is being edited: the forge would publish its old text.
@@ -25,6 +26,7 @@ local EDITING = "you are editing a pending comment: post or discard the edit fir
 ---@class parley.SubmitJob: parley.WriteJob
 ---@field target parley.ForgeTarget
 ---@field number integer the request whose pending review is submitted
+---@field summary? true a summary was sent, which the forge may have added as a pending comment whatever the outcome
 
 --- The first line of `lines` with text, trimmed, or "".
 ---@param lines string[]
@@ -116,12 +118,13 @@ local function unsettled(dir)
     end, drafts)
 end
 
---- The picker's prompt: the pending comments on `ref`, the warnings of folder `dir`'s drafts, then the question.
+--- The question that asks what the review sets: every pending comment on `ref`, the warnings of folder `dir`'s drafts,
+--- then what it asks. It is all in the question, which waits for the answer, so the whole list stays in view until then.
 ---@param dir string
 ---@param ref string
 ---@param pending parley.ForgePending[]
 ---@return string
-local function prompt(dir, ref, pending)
+local function question(dir, ref, pending)
     local noun = #pending == 1 and "pending comment" or "pending comments"
     local lines = { ("%d %s on %s:"):format(#pending, noun, ref) }
     vim.list_extend(lines, entries(dir, pending))
@@ -169,23 +172,31 @@ local function same_ids(a, b)
     return #a == #b and vim.deep_equal(set(a), set(b))
 end
 
+--- Refuses while a thread of folder `dir` holds an edit of a pending comment, as the forge would publish its old text.
+---@async
+---@param flow parley.ForgeFlow
+---@param dir string
+local function refuse_editing(flow, dir)
+    local editing = vim.iter(Threads.all(dir)):any(function(thread)
+        return thread.editing ~= nil
+    end)
+    if editing then
+        flow:refuse(EDITING)
+    end
+end
+
 --- The submit's body: asks for the request as it is now; refuses while a pending comment of the folder is being edited
---- or nothing is pending; lists the pending comments and asks what the review sets, then for a summary; reads the
---- pending comments again and refuses when they are not those listed; then submits those listed. Done, it says what
---- it submitted, as a warning when the approval failed; failed, the flow fails; unknown, the flow ends saying so, and
---- the fetch after tells.
+--- or nothing is pending; lists the pending comments in a question that asks what the review sets, then asks for a
+--- summary; refuses when a pending comment is being edited by then, or the pending comments are not those listed; then
+--- submits those listed. Done, it says what it submitted, as a warning when the approval failed; failed, the flow
+--- fails; unknown, the flow ends saying so, and the fetch after tells.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param job parley.SubmitJob
 ---@return nil, parley.FlowNote[]
 local function run(flow, job)
     local request, ref = Write.open_request(flow, job.target, job.number, "submitted")
-    local editing = vim.iter(Threads.all(job.dir)):any(function(thread)
-        return thread.editing ~= nil
-    end)
-    if editing then
-        flow:refuse(EDITING)
-    end
+    refuse_editing(flow, job.dir)
     local me = flow:user()
     local listed = pending_of(flow, request, me, ref)
     if #listed == 0 then
@@ -194,11 +205,11 @@ local function run(flow, job)
     local offered = vim.tbl_filter(function(event)
         return vim.list_contains(job.target.forge.events, event.event)
     end, EVENTS)
-    local items = vim.tbl_map(function(event)
-        return event.item
+    local buttons = vim.tbl_map(function(event)
+        return event.button
     end, offered)
-    table.insert(items, "Cancel")
-    local index = flow:select(items, { prompt = prompt(job.dir, ref, listed) })
+    table.insert(buttons, "&Cancel")
+    local index = Util.choose(question(job.dir, ref, listed), buttons)
     local chosen = index and offered[index]
     if not chosen then
         flow:stop("not submitted")
@@ -207,6 +218,8 @@ local function run(flow, job)
     if summary == nil then
         flow:stop("not submitted")
     end
+    -- An edit started while the questions were open.
+    refuse_editing(flow, job.dir)
     if not same_ids(listed, pending_of(flow, request, me, ref)) then
         flow:refuse("your pending comments changed since they were listed: submit again")
     end
@@ -214,6 +227,7 @@ local function run(flow, job)
     local review = { event = chosen.event, ids = ids_of(listed) }
     if summary:find("%S") then
         review.summary = vim.split(summary, "\n", { plain = true })
+        job.summary = true
     end
     job.sent = true
     local result, err, status, unsent = flow:call("submit", request, review)
@@ -234,10 +248,12 @@ local function run(flow, job)
 end
 
 --- Submits the user's pending review of thread folder `dir`'s request: fetches the folder first, so a post of unknown
---- outcome settles, then, whatever the fetch's result, lists the user's pending comments, asks Comment, Approve or
---- Request changes, those the forge can set, or Cancel, and for a summary, and publishes the pending comments listed,
---- refusing when they changed since; the folder is fetched after. The target is the forge of the checkout at
---- `opts.toplevel`, else of the folder's request; the folder's request must have been fetched. Says what it did.
+--- outcome settles, then, whatever the fetch's result, lists the user's pending comments in a question that asks
+--- Comment, Approve or Request changes, those the forge can set, or Cancel, then asks for a summary, and publishes the
+--- pending comments listed, refusing when they changed since. The folder is fetched after a submit that was done or
+--- may have been, or that sent a summary, which the forge may have added as a pending comment however it ended. The
+--- target is the forge of the checkout at `opts.toplevel`, else of the folder's request; the folder's request must
+--- have been fetched. Says what it did.
 ---@param dir string
 ---@param opts? { toplevel?: string }
 function M.run(dir, opts)
@@ -246,8 +262,9 @@ function M.run(dir, opts)
     if not target then
         return Util.warn(assert(why))
     end
+    ---@cast number integer
     ---@type parley.SubmitJob
-    local job = { dir = dir, target = target, number = assert(number) }
+    local job = { dir = dir, target = target, number = number }
     Fetch.dir(dir, {
         after_write = true,
         done = function()
@@ -257,7 +274,11 @@ function M.run(dir, opts)
                     return run(flow, job)
                 end,
                 done = function()
-                    Write.fetch_after(dir, { job })
+                    if job.sent and job.summary then
+                        Fetch.dir(dir, { after_write = true })
+                    else
+                        Write.fetch_after(dir, { job })
+                    end
                 end,
             })
         end,

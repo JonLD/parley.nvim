@@ -438,9 +438,10 @@ function M.submit(conn, request, review, cb)
         end
         local id = note_id(note)
         if not id then
+            -- The publish was never sent, so the submit is given as one that never reached the forge: failed.
             local msg = "the answer named no pending comment for the summary, so nothing was published; your summary "
                 .. "may have been added as a pending comment"
-            return cb(nil, msg)
+            return cb(nil, msg, nil, true)
         end
         table.insert(ids, id)
         publish(true)
