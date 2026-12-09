@@ -266,59 +266,33 @@ local function unmark(dir, id, posting, result)
     end
 end
 
---- Writes the thread files of `request`'s review threads in `dir` from `threads`, each the fields of one, and removes
---- those of review threads no longer given, unless an unsent reply keeps one; none when an entry of `threads` names
---- no review thread. A review thread its file cannot hold is in `errors`, and its file is left. Each file is found by
---- its review thread's id, so its id is kept, and is written when what would be written differs, quote included.
---- Files of anything else are left alone. Every file is changed through `Store.update`, and nothing of Neovim's is
---- touched.
----
---- First, each post to the request's forge, host and repo whose outcome is not known is settled: found, a reply's
---- text is cleared, and a new review thread's draft takes the review thread its comment is in; found or missed, the
---- mark is removed. A new review thread's mark for another request is left alone. A miss counts only when
---- `opts.started` is at least a minute after the mark's time, and every entry of `threads` names a review thread. The
---- flow's claim on `dir` keeps any write to it from running meanwhile.
----@param dir string
----@param request parley.RequestFile
+---@class parley.Settled a post whose outcome was not known, settled by a fetch
+---@field posting parley.Posting the mark it was settled for
+---@field how "found"|"missed"
+
+--- Settles each post to `request`'s forge, host and repo whose outcome is not known, among the folder's threads
+--- `loaded`, against the review threads given, `threads`: a reply is found when its review thread holds it, and a new
+--- review thread's draft when a review thread no file holds is its, those on the draft's own side and lines first. A
+--- miss counts only when `started` is at least a minute after the mark's time, and every entry given names a review
+--- thread (`given` is not false). Changes `files`, the folder's files by review thread id, in place: a draft found is
+--- put under the id of the review thread it was found on.
+---@param loaded parley.Thread[]
+---@param files table<string, parley.Thread>
+---@param given table<string, true>|false the review threads given, or false when an entry names none
 ---@param threads parley.ForgeThread[]
----@param opts? parley.ApplyOpts
----@return parley.FetchResult
-function M.apply(dir, request, threads, opts)
-    ---@type parley.FetchResult
-    local result = { names = {}, total = #threads, new = 0, changed = 0, removed = 0, kept = 0, hidden = 0 }
-    result.found, result.not_found, result.errors = 0, 0, {}
-    local gone = gone_mark(request)
-
-    local loaded = Store.load(dir)
-    local files = {} ---@type table<string, parley.Thread>
-    for _, thread in ipairs(loaded) do
-        local thread_id = of_request(thread, request) and thread.forge.thread_id
-        if thread_id and not files[thread_id] then
-            files[thread_id] = thread
-        end
-    end
-
-    -- The review threads given, refused ones too, so that no file of theirs is taken for gone; false when an entry
-    -- names none, as then any review thread may be among those given.
-    local given = {} ---@type table<string, true>|false
-    for _, fields in ipairs(threads) do
-        if not (type(fields) == "table" and Format.is_fetched(fields)) then
-            given = false
-            break
-        end
-        given[fields.forge.thread_id] = true
-    end
-
-    -- The posts settled, by file id: the mark each was settled for and how. Each file is changed only while it still
-    -- holds that mark.
-    local settled = {} ---@type table<string, { posting: parley.Posting, how: "found"|"missed" }>
-    local started = opts and opts.started and Format.seconds(opts.started)
+---@param request parley.RequestFile
+---@param started? string when the fetch's run began, as `Format.now()` writes it; without it no miss counts
+---@return table<string, parley.Settled> settled the posts settled, by file id: found, or a reply missed
+---@return parley.Thread[] missed the new review threads' drafts missed
+local function settle(loaded, files, given, threads, request, started)
+    local settled = {} ---@type table<string, parley.Settled>
+    local start = started and Format.seconds(started)
     --- Whether a miss of `posting` counts: the forge had a minute to show it, a start that cannot be read taken as
     --- long past, and every entry given names a review thread.
     ---@param posting parley.Posting
     local function had_time(posting)
         local at = Format.seconds(posting.at)
-        return started ~= nil and given ~= false and (at == nil or started - at >= MISS_AFTER)
+        return start ~= nil and given ~= false and (at == nil or start - at >= MISS_AFTER)
     end
     local valid = {} ---@type table<string, parley.ForgeThread>
     for _, fields in ipairs(threads) do
@@ -368,6 +342,54 @@ function M.apply(dir, request, threads, opts)
             end
         end
     end
+    return settled, missed
+end
+
+--- Writes the thread files of `request`'s review threads in `dir` from `threads`, each the fields of one, and removes
+--- those of review threads no longer given, unless an unsent reply keeps one; none when an entry of `threads` names
+--- no review thread. A review thread its file cannot hold is in `errors`, and its file is left. Each file is found by
+--- its review thread's id, so its id is kept, and is written when what would be written differs, quote included.
+--- Files of anything else are left alone. Every file is changed through `Store.update`, and nothing of Neovim's is
+--- touched.
+---
+--- First, each post to the request's forge, host and repo whose outcome is not known is settled: found, a reply's
+--- text is cleared, and a new review thread's draft takes the review thread its comment is in; found or missed, the
+--- mark is removed. A new review thread's mark for another request is left alone. A miss counts only when
+--- `opts.started` is at least a minute after the mark's time, and every entry of `threads` names a review thread. The
+--- flow's claim on `dir` keeps any write to it from running meanwhile.
+---@param dir string
+---@param request parley.RequestFile
+---@param threads parley.ForgeThread[]
+---@param opts? parley.ApplyOpts
+---@return parley.FetchResult
+function M.apply(dir, request, threads, opts)
+    ---@type parley.FetchResult
+    local result = { names = {}, total = #threads, new = 0, changed = 0, removed = 0, kept = 0, hidden = 0 }
+    result.found, result.not_found, result.errors = 0, 0, {}
+    local gone = gone_mark(request)
+
+    local loaded = Store.load(dir)
+    local files = {} ---@type table<string, parley.Thread>
+    for _, thread in ipairs(loaded) do
+        local thread_id = of_request(thread, request) and thread.forge.thread_id
+        if thread_id and not files[thread_id] then
+            files[thread_id] = thread
+        end
+    end
+
+    -- The review threads given, refused ones too, so that no file of theirs is taken for gone; false when an entry
+    -- names none, as then any review thread may be among those given.
+    local given = {} ---@type table<string, true>|false
+    for _, fields in ipairs(threads) do
+        if not (type(fields) == "table" and Format.is_fetched(fields)) then
+            given = false
+            break
+        end
+        given[fields.forge.thread_id] = true
+    end
+
+    -- Each file settled is changed only while it still holds the mark it was settled for.
+    local settled, missed = settle(loaded, files, given, threads, request, opts and opts.started)
 
     -- The commit texts the files and the review threads name, read at once rather than one git process each.
     local bases = {} ---@type parley.Base[]

@@ -55,7 +55,7 @@ local M = {}
 ---@field disk? string the thread file's text as last read or written
 ---@field with_agent? boolean sent to Claude and not answered yet
 ---@field unread? boolean Claude or a reviewer wrote in it since the cursor was last in it
----@field posting? boolean its post is running in this Neovim
+---@field post_running? boolean its post is running in this Neovim
 
 local THREAD_ORDER = {
     "id",
@@ -542,6 +542,21 @@ end
 ---@return boolean
 function M.has_reply(thread)
     return thread.reply ~= nil and table.concat(thread.reply, "\n"):find("%S") ~= nil
+end
+
+--- Where `thread`'s post stands: "running" while it runs in this Neovim, else "general" when it may have been posted
+--- as a general comment, "unknown" when it may have been posted, or nil when no post is started.
+---@param thread parley.Thread
+---@return "running"|"general"|"unknown"|nil
+function M.post_state(thread)
+    if not thread.posting then
+        return nil
+    elseif thread.rt.post_running then
+        return "running"
+    elseif thread.posting.general then
+        return "general"
+    end
+    return "unknown"
 end
 
 --- Whether `value` is a thread id: letters, digits and "-" only, so it cannot name a path.

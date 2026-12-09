@@ -559,8 +559,9 @@ local function rewrite(thread, names, values, event)
 end
 
 --- Writes `posting` as the thread's mark of a post started, or removes the mark when it is nil, saving at once; with
---- `stamp`, which replaces the thread's forge and is for a thread that has none, the thread is stamped with that forge
---- in the same write. False and why when the file cannot be written: the thread is then left as it was.
+--- `stamp`, the thread is stamped with that forge in the same write. `stamp` overwrites the thread's `forge`, so it is
+--- given only for a thread that has none. False and why when the file cannot be written: the thread is then left as
+--- it was.
 ---@param posting parley.Posting|nil
 ---@param stamp? parley.ForgeRef
 ---@return boolean, string|nil err
@@ -578,14 +579,14 @@ function M.discard_reply(thread)
     return rewrite(thread, { "reply", "posting", "changed_by_claude" }, {}, "sent")
 end
 
---- Marks the thread's post as running in this Neovim (`rt.posting`), or no longer running.
+--- Marks the thread's post as running in this Neovim (`rt.post_running`), or no longer running.
 ---@param running boolean
 function M.set_post_running(thread, running)
     thread = live(thread)
-    if not thread or (thread.rt.posting or false) == running then
+    if not thread or (thread.rt.post_running or false) == running then
         return
     end
-    thread.rt.posting = running or nil
+    thread.rt.post_running = running or nil
     emit("updated", thread)
 end
 

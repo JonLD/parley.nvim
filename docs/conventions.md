@@ -280,11 +280,12 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   the paths it is sent at, and whether it went as a general comment), written through `Store.update` when the key is
   pressed; if it cannot be written, nothing is sent. While it is set the reply is not modifiable, the post commands
   refuse the draft and the tool's `draft` refuses it, so what is posted is the text at the key press. The header
-  says `posting` while the write runs in this Neovim (`rt.posting`), else `may have been posted`. Every post rewrites
-  `at` just before its send, as it may wait behind another write. A failed write removes the mark; an unknown one
-  keeps it, and rewrites `at` to the moment the outcome became unknown, as a write call can end a minute or more
-  after it was made. The next
-  fetch settles it, in `Apply.apply`, before files are matched, for each file of the request's forge, host and repo
+  says `posting` while the write runs in this Neovim (`rt.post_running`), else `may have been posted`; the header, the
+  post commands and delete read that state from `Format.post_state`, and the tool, which cannot know whether a post
+  runs, says both in one flag. Every post rewrites `at` just before its send, as it may wait behind another write. A
+  failed write removes the mark; an unknown one keeps it, and rewrites `at` to the moment the outcome became unknown,
+  as a write call can end a minute or more after it was made. The next
+  fetch settles it, in `Apply.apply` (its local `settle`), before files are matched, for each file of the request's forge, host and repo
   whose mark is set: a reply is found as a comment of `You`'s with the mark's lines that the file does not hold yet
   (one with a forge id the file lacks, or one more such comment than the file holds), and its reply is cleared; a
   new review thread is found, only for the request its mark names (a mark naming none is never settled as a new
@@ -379,8 +380,7 @@ and `health` `parley.forge.remote` and `parley.forge.token`. `forge/init.lua` ke
 and `apply`, which only tests call. The steps every write flow shares (asking for the request and refusing one not
 open, reading a write call's answer and whether it may have reached the forge, the fetch after a write, refusing a
 thread of another repo) live in `forge/write.lua`, which `forge/post.lua` and `forge/resolve.lua` use; a range of lines
-in words is `Format.span`. snacks keeps `M._run` beside its actions in `gh/actions.lua`, its one module of writes;
-parley's writes are in several modules, so the steps they share take one of their own. Outside `lua/`, `claude/` is
+in words is `Format.span`. Outside `lua/`, `claude/` is
 the Claude Code plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's
 entry script, `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 

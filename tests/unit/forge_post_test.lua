@@ -286,7 +286,7 @@ local function kept(p, thread, reply)
     local file = assert(on_disk(p, thread.id))
     H.eq({ file.reply, file.posting }, { reply or { "hello" }, nil })
     local live = assert(Threads.get(p.dir, thread.id))
-    H.eq({ live.posting, live.rt.posting }, { nil, nil })
+    H.eq({ live.posting, live.rt.post_running }, { nil, nil })
 end
 
 --- The notification whose message holds `plain`, or an error.
@@ -432,7 +432,7 @@ return {
                 H.eq({ last.author, last.lines, last.forge_id }, { "You", { "hello" }, 1 })
                 H.eq({ file.reply, file.posting }, { nil, nil })
                 local live = assert(Threads.get(p.dir, t.id))
-                H.eq({ live.reply, live.posting, live.rt.posting }, { nil, nil, nil })
+                H.eq({ live.reply, live.posting, live.rt.post_running }, { nil, nil, nil })
                 H.eq(notes, { { "parley: posted your reply to #7", vim.log.levels.INFO } })
             end)
         end,
@@ -687,7 +687,7 @@ return {
                     H.eq(file.reply, { "hello" })
                     H.eq(file.posting and file.posting.lines, { "hello" })
                     local live = assert(Threads.get(p.dir, t.id))
-                    H.eq({ live.posting and live.posting.lines, live.rt.posting }, { { "hello" }, nil })
+                    H.eq({ live.posting and live.posting.lines, live.rt.post_running }, { { "hello" }, nil })
                 end)
             end
         end,
@@ -786,7 +786,7 @@ return {
                 H.eq({ file.reply, file.posting, file.forge.thread_id }, { nil, nil, "thread-1" })
                 H.eq(file.comments[1].lines, { "hello" })
                 local live = assert(Threads.get(p.dir, t.id))
-                H.eq({ live.reply, live.posting, live.rt.posting }, { nil, nil, nil })
+                H.eq({ live.reply, live.posting, live.rt.post_running }, { nil, nil, nil })
             end)
         end,
     },
@@ -852,7 +852,7 @@ return {
                 local file = assert(on_disk(p, t.id))
                 H.eq({ file.reply, file.changed_by_claude, file.posting }, { { "Claude's text" }, true, nil })
                 local live = assert(Threads.get(p.dir, t.id))
-                H.eq({ live.posting, live.rt.posting }, { nil, nil })
+                H.eq({ live.posting, live.rt.post_running }, { nil, nil })
             end)
         end,
     },
@@ -1077,7 +1077,7 @@ return {
                 for i, t in ipairs({ first, second, third }) do
                     local file = assert(on_disk(p, t.id))
                     H.eq({ file.reply, file.posting, file.forge.thread_id }, { nil, nil, "thread-" .. i })
-                    H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
+                    H.eq(assert(Threads.get(p.dir, t.id)).rt.post_running, nil)
                 end
                 H.eq(notes, { { "parley: posted 3 drafts to #7", vim.log.levels.INFO } })
             end)
@@ -1212,7 +1212,7 @@ return {
                 file = assert(on_disk(p, second.id))
                 H.eq({ file.reply, file.posting and file.posting.lines }, { { "second" }, { "second" } })
                 local live = assert(Threads.get(p.dir, second.id))
-                H.eq({ live.posting and live.posting.lines, live.rt.posting }, { { "second" }, nil })
+                H.eq({ live.posting and live.posting.lines, live.rt.post_running }, { { "second" }, nil })
                 kept(p, third, { "third" })
                 H.eq(note_with("may have been posted"), {
                     "parley: the draft on line 10 of a.lua may have been posted to #7: HTTP 502; the next fetch will tell",
@@ -1238,7 +1238,7 @@ return {
                 local file = assert(on_disk(p, third.id))
                 H.eq({ file.reply, file.posting, file.changed_by_claude }, { { "third" }, nil, true })
                 local live = assert(Threads.get(p.dir, third.id))
-                H.eq({ live.posting, live.rt.posting }, { nil, nil })
+                H.eq({ live.posting, live.rt.post_running }, { nil, nil })
                 H.eq(note_with("posted 2 of"), {
                     "parley: posted 2 of the 3 drafts to #7; left out:\n  src/c.lua line 2: " .. Post.CHANGED,
                     vim.log.levels.WARN,
@@ -1262,7 +1262,7 @@ return {
                 local file = assert(on_disk(p, third.id))
                 H.eq({ file.reply, file.changed_by_claude, file.posting }, { { "Claude's text" }, true, nil })
                 local live = assert(Threads.get(p.dir, third.id))
-                H.eq({ live.posting, live.rt.posting }, { nil, nil })
+                H.eq({ live.posting, live.rt.post_running }, { nil, nil })
                 H.eq(note_with("posted 2 of"), {
                     "parley: posted 2 of the 3 drafts to #7; left out:\n  src/c.lua line 2: " .. Post.CHANGED,
                     vim.log.levels.WARN,
@@ -1328,7 +1328,7 @@ return {
                 for _, t in ipairs({ first, second, third }) do
                     local file = assert(on_disk(p, t.id))
                     H.eq({ file.reply, file.posting }, { nil, nil })
-                    H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
+                    H.eq(assert(Threads.get(p.dir, t.id)).rt.post_running, nil)
                 end
                 H.eq(note_with("posted 2 of"), {
                     "parley: posted 2 of the 3 drafts to #7; left out:\n  a.lua line 10: this draft is being posted",
@@ -1492,9 +1492,9 @@ return {
                 local empty = draft(p, { first = 6, reply = { " ", "" } })
                 H.eq(Post.can(empty), false)
                 t.posting = { lines = { "hello" }, at = "2026-12-08T10:00:00Z" }
-                t.rt.posting = true
+                t.rt.post_running = true
                 H.eq({ Post.can(t) }, { false, "this draft is being posted" })
-                t.rt.posting = nil
+                t.rt.post_running = nil
                 local _, why = Post.can(t)
                 H.has(why, "may have been posted")
                 t.posting.general = true
@@ -1580,6 +1580,26 @@ return {
         end,
     },
     {
+        "a write whose request cannot be fetched says what it fetched it for",
+        function()
+            local fail = { call = "request", err = "HTTP 500", status = 500 }
+            with_post({ spec = { fail = fail } }, function(p)
+                local t = fetched(p, { "hello" })
+                post(p, t)
+                H.eq(call_names(), { "request" })
+                H.eq(notes, { { "parley: could not fetch #7 to post to it: HTTP 500", vim.log.levels.ERROR } })
+                kept(p, t)
+                notes = {}
+                resolve(p, t)
+                H.eq(call_names(), { "request", "request" })
+                H.eq(notes, {
+                    { "parley: could not fetch #7 to resolve its review thread: HTTP 500", vim.log.levels.ERROR },
+                })
+                H.eq(assert(on_disk(p, t.id)).resolved, false)
+            end)
+        end,
+    },
+    {
         "an unknown resolve fetches",
         function()
             -- The fetch after tells whether the resolve reached the forge.
@@ -1634,7 +1654,7 @@ return {
                 H.eq({ file.reply, file.posting }, { { "second thoughts" }, nil })
                 H.eq(file.comments[#file.comments].lines, { "hello" })
                 local live = assert(Threads.get(p.dir, t.id))
-                H.eq({ live.reply, live.posting, live.rt.posting }, { { "second thoughts" }, nil, nil })
+                H.eq({ live.reply, live.posting, live.rt.post_running }, { { "second thoughts" }, nil, nil })
             end)
         end,
     },
@@ -1660,7 +1680,7 @@ return {
                     return comment.author == "You"
                 end, file.comments)
                 H.eq(#mine, 2)
-                H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
+                H.eq(assert(Threads.get(p.dir, t.id)).rt.post_running, nil)
             end)
         end,
     },
@@ -1677,7 +1697,7 @@ return {
                 local file = assert(on_disk(p, t.id))
                 H.eq({ file.reply, file.posting }, { nil, nil })
                 local live = assert(Threads.get(p.dir, t.id))
-                H.eq({ live.reply, live.posting, live.rt.posting }, { nil, nil, nil })
+                H.eq({ live.reply, live.posting, live.rt.post_running }, { nil, nil, nil })
             end)
         end,
     },
@@ -1702,7 +1722,7 @@ return {
                 H.eq(sent[1][5], { "second thoughts" })
                 local file = assert(on_disk(p, t.id))
                 H.eq({ file.reply, file.posting }, { nil, nil })
-                H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
+                H.eq(assert(Threads.get(p.dir, t.id)).rt.post_running, nil)
             end)
         end,
     },

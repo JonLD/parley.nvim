@@ -83,15 +83,16 @@ end
 ---@param thread parley.Thread
 ---@return boolean, string|nil why
 function M.can(thread)
+    local post = Format.post_state(thread)
     if thread.kind ~= "review" then
         return false, "this is an AI thread: only a review thread is posted"
-    elseif thread.posting and thread.rt.posting then
+    elseif post == "running" then
         return false, "this draft is being posted"
-    elseif thread.posting and thread.posting.general then
+    elseif post == "general" then
         local forge = forge_of(thread)
         local noun = forge and forge.noun or "request"
         return false, ("this draft may have been posted as a general comment: check the %s's page"):format(noun)
-    elseif thread.posting then
+    elseif post == "unknown" then
         return false, "this draft may have been posted: the next fetch will tell"
     elseif not Format.has_reply(thread) then
         return false, "this review thread has no unsent text to post"

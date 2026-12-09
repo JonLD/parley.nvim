@@ -402,4 +402,19 @@ return {
             H.eq(Format.line_list({ 2, 5, 6, 7 }), "lines 2, 5-7")
         end,
     },
+    {
+        "a post's state: running here, else general or unknown from its mark, none without a mark",
+        function()
+            local t = thread({ kind = "review", rt = { dir = "x" } })
+            H.eq(Format.post_state(t), nil)
+            t.rt.post_running = true
+            H.eq(Format.post_state(t), nil, "a post running with no mark has no state")
+            t.posting = { lines = { "hello" }, at = "2026-12-08T10:00:00Z", general = true }
+            H.eq(Format.post_state(t), "running")
+            t.rt.post_running = nil
+            H.eq(Format.post_state(t), "general")
+            t.posting.general = nil
+            H.eq(Format.post_state(t), "unknown")
+        end,
+    },
 }

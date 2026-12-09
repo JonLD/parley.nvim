@@ -764,7 +764,7 @@ return {
                 Threads.reload()
                 Threads.all(p.dir)
                 local live = assert(Threads.get(p.dir, draft.id))
-                H.eq(live.rt.posting, nil)
+                H.eq(live.rt.post_running, nil)
                 H.eq({ Post.can(live) }, { false, "this draft may have been posted: the next fetch will tell" })
                 local result = assert(fetch(p))
                 H.eq({ result.found, result.not_found, result.new }, { 1, 0, 6 })

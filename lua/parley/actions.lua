@@ -77,7 +77,7 @@ local function open_and_type(thread)
     if not View.enter(thread, "bottom") then
         Util.warn("the thread could not be shown here to type in")
     elseif thread.posting then
-        local what = thread.rt.posting and "is being posted" or "may have been posted"
+        local what = Format.post_state(thread) == "running" and "is being posted" or "may have been posted"
         Util.warn(("this draft %s: it cannot change"):format(what))
     else
         vim.cmd("startinsert!")
@@ -283,7 +283,7 @@ function M.delete()
         ThreadBuf.push_all()
         thread = Threads.get(thread.rt.dir, thread.id) or thread
         local question = "Discard your unsent reply?"
-        if thread.rt.posting then
+        if Format.post_state(thread) == "running" then
             local forge = Forge.get(thread.forge.name)
             question = ("Your reply is being posted and may still reach %s. Discard it here anyway?"):format(
                 forge and forge.title or "the forge"
