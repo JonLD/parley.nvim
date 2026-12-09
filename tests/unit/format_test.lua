@@ -20,6 +20,16 @@ local function thread(extra)
     }, extra or {})
 end
 
+--- A review thread's marker line, holding `json`'s fields after its position.
+---@param json string
+---@return string
+local function review_marker(json)
+    return '<!-- thread {"id":"a","kind":"review","path":"p","side":"new","first":1,"last":1,'
+        .. '"base":{"snapshot":"s"},'
+        .. json
+        .. "} -->\n"
+end
+
 return {
     {
         "round trip",
@@ -306,12 +316,6 @@ return {
     {
         "posting must hold lines and at",
         function()
-            local function marker(json)
-                return '<!-- thread {"id":"a","kind":"review","path":"p","side":"new","first":1,"last":1,'
-                    .. '"base":{"snapshot":"s"},'
-                    .. json
-                    .. "} -->\n"
-            end
             local cases = {
                 '"posting":{"at":"x"}',
                 '"posting":{"lines":["a"]}',
@@ -328,17 +332,17 @@ return {
                 '"posting":"yes"',
             }
             for _, json in ipairs(cases) do
-                local t, err = Format.parse(marker(json))
+                local t, err = Format.parse(review_marker(json))
                 H.eq(t, nil, json)
                 H.ok(vim.startswith(err, "thread marker: posting must be "), err)
             end
-            local t, err = Format.parse(marker('"changed_by_claude":false'))
+            local t, err = Format.parse(review_marker('"changed_by_claude":false'))
             H.eq(t, nil)
             H.ok(vim.startswith(err, "thread marker: changed_by_claude must be "), err)
-            H.ok(Format.parse(marker('"posting":{"lines":["a"],"at":"x","paths":["a.lua","b.lua"]}')))
-            H.eq(Format.parse(marker('"posting":{"lines":["a"],"at":"x","number":7}')).posting.number, 7)
-            H.ok(Format.parse(marker('"posting":{"lines":[""],"at":"x","general":true}')))
-            H.eq(Format.parse(marker('"posting":null,"changed_by_claude":null')).posting, nil)
+            H.ok(Format.parse(review_marker('"posting":{"lines":["a"],"at":"x","paths":["a.lua","b.lua"]}')))
+            H.eq(Format.parse(review_marker('"posting":{"lines":["a"],"at":"x","number":7}')).posting.number, 7)
+            H.ok(Format.parse(review_marker('"posting":{"lines":[""],"at":"x","general":true}')))
+            H.eq(Format.parse(review_marker('"posting":null,"changed_by_claude":null')).posting, nil)
         end,
     },
     {
@@ -379,14 +383,8 @@ return {
     {
         "a pending that is not true and an editing without a comment id are refused",
         function()
-            local function marker(json)
-                return '<!-- thread {"id":"a","kind":"review","path":"p","side":"new","first":1,"last":1,'
-                    .. '"base":{"snapshot":"s"},'
-                    .. json
-                    .. "} -->\n"
-            end
             local function comment(json)
-                return marker('"x":1') .. '\n<!-- comment {"author":"You","time":"t",' .. json .. "} -->\nhi\n"
+                return review_marker('"x":1') .. '\n<!-- comment {"author":"You","time":"t",' .. json .. "} -->\nhi\n"
             end
             for _, json in ipairs({ '"pending":false', '"pending":"yes"', '"pending":1' }) do
                 local t, err = Format.parse(comment(json))
@@ -394,7 +392,7 @@ return {
                 H.ok(vim.startswith(err, "line 3: comment marker: pending must be "), err)
             end
             for _, json in ipairs({ '"editing":{}', '"editing":"9"', '"editing":{"comment_id":true}' }) do
-                local t, err = Format.parse(marker(json))
+                local t, err = Format.parse(review_marker(json))
                 H.eq(t, nil, json)
                 H.ok(vim.startswith(err, "thread marker: editing must be "), err)
             end
@@ -402,12 +400,12 @@ return {
                 '"posting":{"lines":["a"],"at":"x","pending":false}',
                 '"posting":{"lines":["a"],"at":"x","comment_id":true}',
             }) do
-                local t, err = Format.parse(marker(json))
+                local t, err = Format.parse(review_marker(json))
                 H.eq(t, nil, json)
                 H.ok(vim.startswith(err, "thread marker: posting must be "), err)
             end
-            H.eq(Format.parse(marker('"editing":null')).editing, nil)
-            H.eq(Format.parse(marker('"editing":{"comment_id":"n1"}')).editing, { comment_id = "n1" })
+            H.eq(Format.parse(review_marker('"editing":null')).editing, nil)
+            H.eq(Format.parse(review_marker('"editing":{"comment_id":"n1"}')).editing, { comment_id = "n1" })
             H.ok(Format.parse(comment('"pending":true')))
             H.ok(Format.parse(comment('"pending":null')))
             local fields = { id = "x", kind = "review", path = "a", side = "new", first = 1, last = 1 }

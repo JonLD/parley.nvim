@@ -377,10 +377,9 @@ return {
         function()
             local p = H.project({ ["a.lua"] = LINES })
             local forge = { name = "fake", host = "forge.example", repo = "g/r", number = 7, thread_id = "d1" }
-            local comments = { { "Rhea", "q" }, { "You", "soon" } }
+            local comments = { { "Rhea", "q" }, { "You", "soon", { forge_id = 9, pending = true } } }
             local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = comments, forge = forge })
             local thread = on_disk(p, t.id)
-            thread.comments[2].forge_id, thread.comments[2].pending = 9, true
             thread.posting = { lines = { "more" }, at = "2026-12-08T10:00:00Z", pending = true }
             assert(require("parley.store").save(t.rt.dir, thread, { "l2" }))
             local flags = "posting or may have been posted, pending"

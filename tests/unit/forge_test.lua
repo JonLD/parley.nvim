@@ -13,6 +13,25 @@ local function with_fake(forge, body)
     assert(ok, err)
 end
 
+--- Calls `fn` with `...` and a callback, waits for the callback, and returns what it was given.
+---@param fn function
+---@return any ...
+local function answer(fn, ...)
+    local got
+    local args = { n = select("#", ...) + 1, ... }
+    args[args.n] = function(...)
+        got = { n = select("#", ...), ... }
+    end
+    fn(unpack(args, 1, args.n))
+    H.ok(
+        vim.wait(1000, function()
+            return got ~= nil
+        end),
+        "no answer"
+    )
+    return unpack(got, 1, got.n)
+end
+
 --- A provider that serves `served` and names nothing else.
 ---@param served string
 ---@return parley.Forge
@@ -203,6 +222,38 @@ return {
                 H.eq(got, { { n = 4, nil, "curl failed (7)", nil, true } })
                 Fake.held[1]()
                 H.eq(got[2], { n = 1, { thread_id = "thread-2", comment_id = 2 } })
+            end)
+            Fake.uninstall()
+            assert(ok, err)
+        end,
+    },
+    {
+        "the made-up forge's pending answers from its spec, a list or a function of the request, and threads carry "
+            .. "pending comments as given",
+        function()
+            local ok, err = pcall(function()
+                local conn, request = { host = "forge.example" }, { number = 7 }
+                local on_line = { comment_id = 3, lines = { "x" }, path = "a.lua", side = "new", first = 1, last = 1 }
+                local listed = { on_line, { comment_id = 5, lines = { "general" } } }
+                local comment = { author = "You", lines = { "y" }, forge_id = 4, pending = true }
+                local fake = Fake.install({ pending = listed, threads = { { id = "t", comments = { comment } } } })
+                H.eq(fake.pending_general, true)
+                H.eq({ answer(fake.pending, conn, request, "me") }, { listed })
+                H.eq(Fake.calls[1], { "pending", conn, request, "me" })
+                H.eq(answer(fake.threads, conn, request, "me")[1].comments, { comment })
+
+                fake = Fake.install({
+                    pending_general = false,
+                    pending = function(given)
+                        return { { comment_id = given.number, lines = { "z" } } }
+                    end,
+                })
+                H.eq(fake.pending_general, false)
+                H.eq({ answer(fake.pending, conn, request, "me") }, { { { comment_id = 7, lines = { "z" } } } })
+                fake = Fake.install({ fail = { call = "pending", err = "HTTP 500", status = 500 } })
+                H.eq({ answer(fake.pending, conn, request, "me") }, { nil, "HTTP 500", 500 })
+                fake = Fake.install()
+                H.eq({ answer(fake.pending, conn, request, "me") }, { {} })
             end)
             Fake.uninstall()
             assert(ok, err)

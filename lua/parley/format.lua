@@ -20,6 +20,8 @@ local M = {}
 ---@field repo string "group/sub/repo"
 ---@field number? integer the request's
 ---@field thread_id? string the forge's id for the review thread
+---@field pending? true the review thread is a pending new one, and `thread_id` a stand-in that changes when it is
+--- published
 ---@field position? table the forge's own position object, read only by its provider
 
 ---@class parley.Posting the text of a post that was started and is not known to have ended
@@ -86,6 +88,8 @@ local THREAD_ORDER = {
 local COMMENT_ORDER = { "author", "time", "ready_to_resolve", "forge_id", "pending" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
+-- A file holds a comment's pending as true or not at all, so a live comment's is left out.
+local NOT_IN_LIVE_COMMENT_JSON = { lines = true, pending = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
 local KINDS = { ai = true, review = true }
 local SIDES = { new = true, old = true }
@@ -338,10 +342,8 @@ function M.serialise(thread, quote)
         end
         table.insert(out, fence)
     end
-    -- A file holds a comment's pending as true or not at all.
-    local not_pending = vim.tbl_extend("force", { pending = true }, NOT_IN_COMMENT_JSON)
     for _, comment in ipairs(thread.comments or {}) do
-        local comment_skip = comment.pending == true and NOT_IN_COMMENT_JSON or not_pending
+        local comment_skip = comment.pending == true and NOT_IN_COMMENT_JSON or NOT_IN_LIVE_COMMENT_JSON
         table.insert(out, "")
         table.insert(out, "<!-- comment " .. encode_object(comment, COMMENT_ORDER, comment_skip) .. " -->")
         append_block(out, comment.lines)

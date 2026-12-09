@@ -1,5 +1,6 @@
--- `threads` and `post` are adapted from atlas.nvim's lua/atlas/pulls/providers/gitlab/api/comments.lua
--- (`fetch_review_comments`, `add_positioned_comment`), under the MIT licence in ../ATLAS-LICENSE.
+-- `threads`, `pending` and `post` are adapted from atlas.nvim's lua/atlas/pulls/providers/gitlab/api/comments.lua
+-- (`fetch_review_comments`, which reads discussions and draft notes together, and `add_positioned_comment`), under
+-- the MIT licence in ../ATLAS-LICENSE.
 local Api = require("parley.forge.gitlab.api")
 local LineCode = require("parley.forge.gitlab.line_code")
 local Map = require("parley.forge.gitlab.map")
@@ -10,6 +11,7 @@ local M = {
     noun = "merge request",
     label = "GL",
     words = { thread = "MR discussion", draft = "MR draft, not posted" },
+    pending_general = true,
 }
 
 ---@param conn parley.Conn
@@ -184,24 +186,46 @@ function M.request(conn, number, cb)
     end)
 end
 
+--- The discussions shown inline with the user's draft notes among them, as `Map.threads` gives them; nothing when
+--- either list fails.
 ---@param conn parley.Conn
 ---@param request parley.ForgeRequest
 ---@param me string the user's username
 ---@param cb parley.ForgeThreadsCb
 function M.threads(conn, request, me, cb)
-    Api.pages(conn, merge_request(conn, request) .. "/discussions", function(discussions, err, status)
+    local mr = merge_request(conn, request)
+    Api.pages(conn, mr .. "/discussions", function(discussions, err, status)
         if err then
             return cb(nil, err, status)
         end
-        local ctx = { forge = M.name, host = conn.host, repo = conn.repo, number = request.number, me = me }
-        local threads = {}
-        for _, discussion in ipairs(discussions) do
-            local thread = type(discussion) == "table" and Map.thread(discussion, ctx) or nil
-            if thread then
-                table.insert(threads, thread)
+        Api.pages(conn, mr .. "/draft_notes", function(drafts, drafts_err, drafts_status)
+            if drafts_err then
+                return cb(nil, drafts_err, drafts_status)
+            end
+            local ctx = { forge = M.name, host = conn.host, repo = conn.repo, number = request.number, me = me }
+            cb(Map.threads(discussions, drafts, ctx))
+        end)
+    end)
+end
+
+--- Every draft note of the user's on the merge request: GitLab gives only the caller's, so `me` is not needed.
+---@param conn parley.Conn
+---@param request parley.ForgeRequest
+---@param _ string the user's username
+---@param cb parley.ForgePendingCb
+function M.pending(conn, request, _, cb)
+    Api.pages(conn, merge_request(conn, request) .. "/draft_notes", function(drafts, err, status)
+        if err then
+            return cb(nil, err, status)
+        end
+        local list = {}
+        for _, draft in ipairs(drafts) do
+            local pending = Map.pending(draft)
+            if pending then
+                table.insert(list, pending)
             end
         end
-        cb(threads)
+        cb(list)
     end)
 end
 

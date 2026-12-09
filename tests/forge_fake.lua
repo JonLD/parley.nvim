@@ -8,7 +8,11 @@ local Fake = {}
 ---@class parley.FakeForgeSpec
 ---@field user? string the username `user` gives, "fake-user" by default
 ---@field requests? parley.ForgeRequest[] `open_requests` gives the open ones; `request` finds one by number
----@field threads? parley.ForgeThread[]|fun(request: parley.ForgeRequest): parley.ForgeThread[]
+---@field threads? parley.ForgeThread[]|fun(request: parley.ForgeRequest): parley.ForgeThread[] given as they are,
+---pending comments and pending new review threads included
+---@field pending? parley.ForgePending[]|fun(request: parley.ForgeRequest): parley.ForgePending[] what `pending` gives,
+---none by default
+---@field pending_general? boolean whether a general comment can be held pending, true by default
 ---@field diffs? parley.ForgeFileDiff[] the files `diff` gives, none by default
 ---@field fail? { call: string, err: string, status?: integer, unsent?: boolean, nth?: integer } the call named fails
 ---with these: every call of that name, or only the `nth`
@@ -68,6 +72,7 @@ function Fake.install(spec)
         noun = "change request",
         label = "FK",
         words = { thread = "change thread", draft = "change draft, not posted" },
+        pending_general = spec.pending_general ~= false,
         ref = function(number)
             return "#" .. number
         end,
@@ -98,6 +103,13 @@ function Fake.install(spec)
                 threads = threads(request)
             end
             answer("threads", { conn, request, me }, cb, threads)
+        end,
+        pending = function(conn, request, me, cb)
+            local pending = spec.pending or {}
+            if type(pending) == "function" then
+                pending = pending(request)
+            end
+            answer("pending", { conn, request, me }, cb, pending)
         end,
         diff = function(conn, request, cb)
             answer("diff", { conn, request }, cb, spec.diffs or {})

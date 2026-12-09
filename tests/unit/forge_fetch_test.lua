@@ -1614,6 +1614,10 @@ return {
                     status = 200,
                     json = vim.json.decode(text, { luanil = { object = true, array = true } }),
                 },
+                ["GET " .. project .. "/merge_requests/7/draft_notes?per_page=100&page=1"] = {
+                    status = 200,
+                    json = {},
+                },
             })
             local ok, err = pcall(noting, function()
                 local result = fetch(p)

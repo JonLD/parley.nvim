@@ -14,7 +14,10 @@ local M = {}
 ---@field state "open"|"merged"|"closed"
 ---@field refs? table the forge's own commit ids for it
 
---- The fields of one inline review thread, for Format.new.
+--- The fields of one inline review thread, for Format.new. A pending new review thread, every comment of it pending,
+--- has the forge's id for it in `forge.thread_id` where the forge gives one. Where it gives none, the provider makes a
+--- stand-in that never equals a review thread's id, and sets `forge.pending`, as the stand-in changes when the thread
+--- is published.
 ---@class parley.ForgeThread
 ---@field id string the thread id to use when the review thread has no file yet
 ---@field path string
@@ -35,6 +38,18 @@ local M = {}
 ---@field time? string as the forge wrote it; `apply` reads it as UTC, keeps one it cannot read as it is, and takes
 --- now for one that is not a string, a missing one included
 ---@field forge_id? integer|string the forge's id for the comment
+---@field pending? true the user's own comment in their pending review, which only the user sees
+
+--- One of the user's pending comments on a request: in a review thread, on a range of lines, or with neither, a
+--- general comment. A comment in a pending new review thread has the thread's id as `threads` gives it.
+---@class parley.ForgePending
+---@field comment_id integer|string the forge's id for the comment
+---@field lines string[]
+---@field path? string
+---@field side? "new"|"old"
+---@field first? integer
+---@field last? integer
+---@field thread_id? string the review thread it is in
 
 --- A file a request changes.
 ---@class parley.ForgeFileDiff
@@ -63,11 +78,12 @@ local M = {}
 ---@field last parley.DraftEnd
 ---@field lines string[] the text to post
 
---- What a provider module returns. `threads` gives every inline review thread or nil: never a part of them, and `diff`
---- every file the request changes. Every `cb` runs on the main loop, and gives the HTTP status with an error that has
---- one. The write calls also give `unsent` with an error when the request certainly never reached the forge, and on
---- success: `post`, a new review thread, `{ thread_id, comment_id }`; `reply`, a comment in a review thread, and
---- `comment`, a comment on the request not on a line, `{ comment_id }`; `resolve`, resolving or reopening a review
+--- What a provider module returns. `threads` gives every inline review thread or nil: never a part of them, the user's
+--- pending comments among them; `pending` every pending comment of the user's on the request, inline and general; and
+--- `diff` every file the request changes. Every `cb` runs on the main loop, and gives the HTTP status with an error
+--- that has one. The write calls also give `unsent` with an error when the request certainly never reached the forge,
+--- and on success: `post`, a new review thread, `{ thread_id, comment_id }`; `reply`, a comment in a review thread,
+--- and `comment`, a comment on the request not on a line, `{ comment_id }`; `resolve`, resolving or reopening a review
 --- thread, `{}`.
 ---@class parley.Forge
 ---@field name string its key in `M.forges` and in thread files, set by `M.register`
@@ -78,10 +94,12 @@ local M = {}
 ---@field ref fun(number: integer): string how the forge writes a request's number
 ---@field serves fun(host: string): boolean whether a host is this forge's without being told
 ---@field env_token fun(host: string): string|nil a token for the host from the environment
+---@field pending_general boolean whether a general comment can be held pending
 ---@field user fun(conn: parley.Conn, cb: fun(username: string|nil, err: string|nil, status: integer|nil))
 ---@field open_requests fun(conn: parley.Conn, branch: string, cb: parley.ForgeRequestsCb)
 ---@field request fun(conn: parley.Conn, number: integer, cb: parley.ForgeRequestCb)
 ---@field threads fun(conn: parley.Conn, request: parley.ForgeRequest, me: string, cb: parley.ForgeThreadsCb)
+---@field pending fun(conn: parley.Conn, request: parley.ForgeRequest, me: string, cb: parley.ForgePendingCb)
 ---@field diff fun(conn: parley.Conn, request: parley.ForgeRequest, cb: parley.ForgeDiffCb)
 ---@field post fun(conn: parley.Conn, request: parley.ForgeRequest, draft: parley.ForgeDraft, cb: parley.ForgeWriteCb)
 ---@field reply fun(conn: parley.Conn, request: parley.ForgeRequest, thread_id: string, lines: string[], cb: parley.ForgeWriteCb)
@@ -91,6 +109,7 @@ local M = {}
 ---@alias parley.ForgeRequestsCb fun(list: parley.ForgeRequest[]|nil, err: string|nil, status: integer|nil)
 ---@alias parley.ForgeRequestCb fun(request: parley.ForgeRequest|nil, err: string|nil, status: integer|nil)
 ---@alias parley.ForgeThreadsCb fun(list: parley.ForgeThread[]|nil, err: string|nil, status: integer|nil)
+---@alias parley.ForgePendingCb fun(list: parley.ForgePending[]|nil, err: string|nil, status: integer|nil)
 ---@alias parley.ForgeDiffCb fun(files: parley.ForgeFileDiff[]|nil, err: string|nil, status: integer|nil)
 ---@alias parley.ForgeWriteCb fun(result: table|nil, err: string|nil, status: integer|nil, unsent: boolean|nil)
 

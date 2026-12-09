@@ -96,7 +96,7 @@ end
 function M.author(comment)
     local hl = Highlights.label(Highlights.author_key(comment.author))
     local chunks = { { comment.author, hl } }
-    if comment.pending then
+    if comment.pending == true then
         table.insert(chunks, { SEP .. "pending", Highlights.PENDING })
     end
     table.insert(chunks, { "  ", hl })

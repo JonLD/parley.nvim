@@ -14,6 +14,7 @@ local CTX = { forge = "gitlab", host = "gitlab.example.com", repo = "group/repo"
 local CONN = { host = "gitlab.example.com", repo = "group/sub/repo", token = "t" }
 local PROJECT = "https://gitlab.example.com/api/v4/projects/group%2Fsub%2Frepo"
 local DISCUSSIONS = PROJECT .. "/merge_requests/7/discussions?per_page=100&page="
+local DRAFTS = PROJECT .. "/merge_requests/7/draft_notes?per_page=100&page="
 local REQUEST = { number = 7, title = "A", url = "W", state = "open" }
 local REFS = { base_sha = "b1", start_sha = "s1", head_sha = "h1" }
 local OPEN = { number = 7, title = "A", url = "W", state = "open", refs = REFS }
@@ -82,6 +83,38 @@ local function mapped(discussions)
         end
     end
     return list
+end
+
+--- `routes` with the first page of draft notes answering `drafts`, none when nil.
+---@param routes table<string, parley.HttpResult>
+---@param drafts? table[]
+---@return table<string, parley.HttpResult>
+local function with_drafts(routes, drafts)
+    return vim.tbl_extend("force", { ["GET " .. DRAFTS .. "1"] = { status = 200, json = drafts or {} } }, routes)
+end
+
+--- A draft note's position on new lines 12 to 14 of `src/a.lua`.
+local function draft_position()
+    return {
+        base_sha = "b1",
+        start_sha = "s1",
+        head_sha = "h1",
+        old_path = "src/a.lua",
+        new_path = "src/a.lua",
+        position_type = "text",
+        new_line = 14,
+        line_range = { start = { type = "new", new_line = 12 }, ["end"] = { type = "new", new_line = 14 } },
+    }
+end
+
+--- A draft note with GitLab's fields: `id`, its text and the fields in `extra`.
+---@param id integer
+---@param note string
+---@param extra? table
+---@return table
+local function draft_note(id, note, extra)
+    local fields = { id = id, author_id = 5, merge_request_id = 70, resolve_discussion = false, note = note }
+    return vim.tbl_extend("force", fields, extra or {})
 end
 
 --- `count` discussions taken in turn from the fixture.
@@ -250,7 +283,7 @@ return {
         function()
             local t = Map.thread(fixture()[1], vim.tbl_extend("force", CTX, { forge = "other" }))
             H.eq(t.forge.name, "other")
-            local route = { ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = { fixture()[1] } } }
+            local route = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = { fixture()[1] } } })
             with_routes(route, function()
                 local list = call(GitLab.threads, CONN, REQUEST, "jon")
                 H.eq(list[1].forge.name, "gitlab")
@@ -559,44 +592,172 @@ return {
         end,
     },
     {
-        "threads gives the discussions that map, in order",
+        "threads gives the discussions that map, in order, then asks for the draft notes",
         function()
             local d = fixture()
-            local requests = with_routes({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } }, function()
+            local routes = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } })
+            local requests = with_routes(routes, function()
                 local list, err = call(GitLab.threads, CONN, REQUEST, "jon")
                 H.eq(err, nil)
                 H.eq(#list, 6)
                 H.eq(list, mapped({ d[1], d[2], d[3], d[4], d[8], d[9] }))
             end)
-            H.eq(urls(requests), { DISCUSSIONS .. "1" })
+            H.eq(urls(requests), { DISCUSSIONS .. "1", DRAFTS .. "1" })
         end,
     },
     {
         "threads reads every page until one has fewer than 100",
         function()
             local all = discussions(103)
-            local routes = {
+            local routes = with_drafts({
                 ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = vim.list_slice(all, 1, 100) },
                 ["GET " .. DISCUSSIONS .. "2"] = { status = 200, json = vim.list_slice(all, 101, 103) },
-            }
+            })
             local requests = with_routes(routes, function()
                 H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(all) })
             end)
-            H.eq(urls(requests), { DISCUSSIONS .. "1", DISCUSSIONS .. "2" })
+            H.eq(urls(requests), { DISCUSSIONS .. "1", DISCUSSIONS .. "2", DRAFTS .. "1" })
         end,
     },
     {
         "threads asks for the page after a full one, and an empty page ends it",
         function()
             local all = discussions(100)
-            local routes = {
+            local routes = with_drafts({
                 ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = all },
                 ["GET " .. DISCUSSIONS .. "2"] = { status = 200, json = {} },
-            }
+            })
             local requests = with_routes(routes, function()
                 H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(all) })
             end)
-            H.eq(urls(requests), { DISCUSSIONS .. "1", DISCUSSIONS .. "2" })
+            H.eq(urls(requests), { DISCUSSIONS .. "1", DISCUSSIONS .. "2", DRAFTS .. "1" })
+        end,
+    },
+    {
+        "threads appends a draft note on a discussion to its thread as the user's pending comment, with no time",
+        function()
+            local d = fixture()
+            local drafts = {
+                draft_note(901, "my\r\nreply", { discussion_id = d[1].id }),
+                draft_note(902, "again", { discussion_id = d[1].id, position = d[1].notes[1].position }),
+                -- A discussion not shown inline, and one not given at all.
+                draft_note(903, "on a general discussion", { discussion_id = d[5].id }),
+                draft_note(904, "on nothing given", { discussion_id = "f00d" }),
+            }
+            local routes = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } }, drafts)
+            with_routes(routes, function()
+                local list = call(GitLab.threads, CONN, REQUEST, "jon")
+                local want = mapped({ d[1], d[2], d[3], d[4], d[8], d[9] })
+                vim.list_extend(want[1].comments, {
+                    { author = "You", lines = { "my", "reply" }, forge_id = 901, pending = true },
+                    { author = "You", lines = { "again" }, forge_id = 902, pending = true },
+                })
+                H.eq(list, want)
+            end)
+        end,
+    },
+    {
+        "threads gives a draft note on a line and on no discussion as a pending new review thread with a stand-in id",
+        function()
+            local image = { position_type = "image", new_path = "a.png", head_sha = "h1" }
+            local drafts = {
+                draft_note(905, "new\nthread", { position = draft_position() }),
+                -- A general draft note, and one on an image: neither is on a line of the text.
+                draft_note(906, "general"),
+                draft_note(907, "image", { position = image }),
+            }
+            local routes = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = {} } }, drafts)
+            with_routes(routes, function()
+                local list = call(GitLab.threads, CONN, REQUEST, "jon")
+                H.eq(#list, 1)
+                local t = list[1]
+                H.ok(t.id:match("^%d%d%d%d%d%d%d%dT%d%d%d%d%d%dZ%-pending%-905$"), t.id)
+                H.ok(Format.is_id(t.id), t.id)
+                t.id = nil
+                H.eq(t, {
+                    path = "src/a.lua",
+                    side = "new",
+                    first = 12,
+                    last = 14,
+                    base = { commit = "h1", path = "src/a.lua" },
+                    resolved = false,
+                    comments = { { author = "You", lines = { "new", "thread" }, forge_id = 905, pending = true } },
+                    forge = {
+                        name = "gitlab",
+                        host = CONN.host,
+                        repo = CONN.repo,
+                        number = 7,
+                        thread_id = "pending-905",
+                        pending = true,
+                        position = draft_position(),
+                    },
+                })
+                H.eq(Map.stand_in(905), "pending-905")
+            end)
+        end,
+    },
+    {
+        "threads gives nothing when the draft notes fail",
+        function()
+            local d = discussions(2)
+            local routes = { ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } }
+            routes["GET " .. DRAFTS .. "1"] = { err = "HTTP 500", status = 500 }
+            with_routes(routes, function()
+                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { nil, "HTTP 500", 500 })
+            end)
+            routes["GET " .. DRAFTS .. "1"] = { status = 200, json = { "not a draft note" } }
+            with_routes(routes, function()
+                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(d) })
+            end)
+        end,
+    },
+    {
+        "pending gives every draft note of the user's: on a discussion, on a line and general",
+        function()
+            local d = fixture()
+            local drafts = {
+                draft_note(901, "reply", { discussion_id = d[1].id }),
+                draft_note(902, "positioned reply", { discussion_id = d[1].id, position = d[1].notes[1].position }),
+                draft_note(905, "new\r\nthread", { position = draft_position() }),
+                draft_note(906, "general"),
+                { note = "no id" },
+            }
+            local requests = with_routes({ ["GET " .. DRAFTS .. "1"] = { status = 200, json = drafts } }, function()
+                H.eq({ call(GitLab.pending, CONN, OPEN, "jon") }, {
+                    {
+                        { comment_id = 901, lines = { "reply" }, thread_id = d[1].id },
+                        {
+                            comment_id = 902,
+                            lines = { "positioned reply" },
+                            thread_id = d[1].id,
+                            path = "src/a.lua",
+                            side = "new",
+                            first = 12,
+                            last = 12,
+                        },
+                        {
+                            comment_id = 905,
+                            lines = { "new", "thread" },
+                            thread_id = "pending-905",
+                            path = "src/a.lua",
+                            side = "new",
+                            first = 12,
+                            last = 14,
+                        },
+                        { comment_id = 906, lines = { "general" } },
+                    },
+                })
+            end)
+            H.eq(urls(requests), { DRAFTS .. "1" })
+            with_routes({}, function()
+                H.eq({ call(GitLab.pending, CONN, OPEN, "jon") }, { nil, "HTTP 404", 404 })
+            end)
+        end,
+    },
+    {
+        "the provider can hold a general comment pending",
+        function()
+            H.eq(GitLab.pending_general, true)
         end,
     },
     {

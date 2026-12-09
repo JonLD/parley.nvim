@@ -292,7 +292,7 @@ local function shown(repo, id)
     end
     for _, comment in ipairs(thread.comments) do
         if Format.is_own(comment.author) then
-            local author = comment.pending and comment.author .. " (pending)" or comment.author
+            local author = comment.pending == true and comment.author .. " (pending)" or comment.author
             vim.list_extend(out, { "", ("%s (%s):"):format(author, flat(comment.time)) })
             vim.list_extend(out, comment.lines)
         else
