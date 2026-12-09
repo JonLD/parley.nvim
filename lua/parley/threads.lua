@@ -589,11 +589,91 @@ function M.make_draft(thread, stamp)
     return rewrite(thread, { "forge", "editing" }, { stamp }, "updated")
 end
 
---- Discards the thread's unsent reply, its mark of a post, and its changed-by-Claude mark, as no draft is left to read,
---- saving at once. False and why when the file cannot be written: the thread is then left as it was.
+--- The index in `thread`'s comments of its pending comment with forge id `id`, or nil.
+---@param id integer|string
+---@return integer|nil
+local function pending_index(thread, id)
+    for i, comment in ipairs(thread.comments) do
+        if comment.pending == true and comment.forge_id == id then
+            return i
+        end
+    end
+end
+
+--- Takes `comment`, a pending comment of the thread's, found by its forge id, back into the thread's reply to be
+--- edited: the reply becomes its text, an edit of it, and it leaves the comments until the edit is posted or discarded,
+--- saving at once. The comment taken back is kept in memory, so a discard puts it back. False and why when the thread
+--- holds no such comment or the file cannot be written: the thread is then left as it was.
+---@param comment parley.Comment
+---@return boolean, string|nil err
+function M.take_back(thread, comment)
+    thread = live(thread)
+    if not thread then
+        return false, "the thread is gone"
+    end
+    local index = pending_index(thread, comment.forge_id)
+    if not index then
+        return false, ("the thread holds no pending comment with forge id %s"):format(comment.forge_id)
+    end
+    local taken = thread.comments[index]
+    local comments = vim.list_extend({}, thread.comments)
+    table.remove(comments, index)
+    local values = { comments, vim.deepcopy(taken.lines), { comment_id = taken.forge_id } }
+    local ok, err = rewrite(thread, { "comments", "reply", "editing" }, values, "sent")
+    if ok then
+        thread.rt.taken_back = { comment = taken, index = index }
+    end
+    return ok, err
+end
+
+--- Discards the thread's unsent reply, its mark of a post, its changed-by-Claude mark, as no draft is left to read, and
+--- the edit the reply was, saving at once. The pending comment the reply was an edit of goes back where it was among
+--- the comments when it was taken back in this Neovim; else the next fetch brings it back. False and why when the file
+--- cannot be written: the thread is then left as it was.
 ---@return boolean, string|nil err
 function M.discard_reply(thread)
-    return rewrite(thread, { "reply", "posting", "changed_by_claude" }, {}, "sent")
+    thread = live(thread)
+    if not thread then
+        return false, "the thread is gone"
+    end
+    local names = { "reply", "posting", "changed_by_claude", "editing" }
+    local values = {}
+    local back, editing = thread.rt.taken_back, thread.editing
+    if back and editing and back.comment.forge_id == editing.comment_id then
+        if not pending_index(thread, editing.comment_id) then
+            local comments = vim.list_extend({}, thread.comments)
+            table.insert(comments, math.min(back.index, #comments + 1), back.comment)
+            names[5], values[5] = "comments", comments
+        end
+    end
+    local ok, err = rewrite(thread, names, values, "sent")
+    if ok then
+        thread.rt.taken_back = nil
+    end
+    return ok, err
+end
+
+--- Takes the pending comment with forge id `id` out of the thread, as one deleted on its forge, saving at once. True
+--- when the thread holds no such comment. False and why when the file cannot be written: the thread is then left as
+--- it was.
+---@param id integer|string
+---@return boolean, string|nil err
+function M.remove_pending(thread, id)
+    thread = live(thread)
+    if not thread then
+        return false, "the thread is gone"
+    end
+    local back = thread.rt.taken_back
+    if back and back.comment.forge_id == id then
+        thread.rt.taken_back = nil
+    end
+    local index = pending_index(thread, id)
+    if not index then
+        return true
+    end
+    local comments = vim.list_extend({}, thread.comments)
+    table.remove(comments, index)
+    return rewrite(thread, { "comments" }, { comments }, "sent")
 end
 
 --- Marks the thread's post as running in this Neovim (`rt.post_running`), or no longer running.
@@ -960,8 +1040,8 @@ end
 ---@alias parley.ThreadEvent "placed"|"created"|"updated"|"merged"|"sent"|"deleted"|"reloaded"
 
 --- Calls `fn` after each change; "merged" is a live thread that took in a change made to its file, and "sent" one
---- whose reply is gone, made a comment or discarded. "created" and "deleted" are also heard for a thread file made or
---- removed outside Neovim.
+--- whose reply or comments changed in Neovim: its reply made a comment or discarded, a pending comment taken back into
+--- it or removed. "created" and "deleted" are also heard for a thread file made or removed outside Neovim.
 ---@param fn fun(event: parley.ThreadEvent, thread: parley.Thread|nil, buf: integer|nil)
 function M.on_change(fn)
     table.insert(listeners, fn)

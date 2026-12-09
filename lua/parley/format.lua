@@ -67,6 +67,8 @@ local M = {}
 ---@field with_agent? boolean sent to Claude and not answered yet
 ---@field unread? boolean Claude or a reviewer wrote in it since the cursor was last in it
 ---@field post_running? boolean its post is running in this Neovim
+---@field taken_back? { comment: parley.Comment, index: integer } the pending comment the reply is an edit of, and
+--- where it was among the comments, as `Threads.take_back` took it
 
 local THREAD_ORDER = {
     "id",

@@ -422,6 +422,25 @@ function M.push_all()
     end
 end
 
+--- The comment of its thread that line `lnum` of thread buffer `buf` is in, or nil when it is in none, as on the reply.
+---@param buf integer
+---@param lnum integer 1-based
+---@return parley.Comment|nil
+function M.comment_at(buf, lnum)
+    local tb = bufs[by_buf[buf]]
+    local thread = tb and tb:thread()
+    if not thread then
+        return nil
+    end
+    local last = 0
+    for _, comment in ipairs(thread.comments) do
+        last = last + #comment.lines
+        if lnum <= last then
+            return comment
+        end
+    end
+end
+
 --- 0-based row where the reply starts, or nil when there is no reply or no buffer.
 ---@return integer|nil
 function M.reply_row(thread)

@@ -180,7 +180,14 @@ merged over its default. The defaults:
                         Delete the thread under the cursor, asking first when
                         it has any text. Of a fetched review thread the next
                         fetch would bring back, only discard its unsent reply
-                        (see |parley-resolve|).
+                        (see |parley-resolve|), or with none, delete your
+                        pending comment in it on the forge, after asking.
+
+:Parley edit                                                    *:Parley-edit*
+                        Take your pending comment under the cursor (the one
+                        the cursor is in, or the thread's last) back into its
+                        thread's reply to edit it. Posting the reply saves it
+                        to that comment.
 
 :Parley fetch [{number}]                                       *:Parley-fetch*
                         Fetch the review threads of the current branch's
@@ -238,6 +245,7 @@ require("parley").new_thread({kind}, {first}, {last})    *parley.new_thread()*
 require("parley").reply()                                     *parley.reply()*
 require("parley").resolve()                                 *parley.resolve()*
 require("parley").delete()                                   *parley.delete()*
+require("parley").edit()                                       *parley.edit()*
     As the commands of the same name.
 
 require("parley").fetch({number})                             *parley.fetch()*

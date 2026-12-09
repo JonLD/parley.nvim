@@ -155,6 +155,56 @@ function M.reply()
     end
 end
 
+--- The user's pending comment of `thread` an edit or a delete acts on: with the cursor in the thread (`inside`), the
+--- pending comment it is in; else the thread's last pending comment; nil when it has none.
+---@param thread parley.Thread
+---@param inside boolean
+---@return parley.Comment|nil
+local function pending_comment(thread, inside)
+    if inside then
+        local at = ThreadBuf.comment_at(api.nvim_get_current_buf(), api.nvim_win_get_cursor(0)[1])
+        if at and at.pending == true then
+            return at
+        end
+    end
+    for i = #thread.comments, 1, -1 do
+        if thread.comments[i].pending == true then
+            return thread.comments[i]
+        end
+    end
+end
+
+--- Takes a pending comment of yours in the thread under the cursor back into its reply to edit it, and puts the cursor
+--- at the end of the reply, in insert mode: with the cursor in the thread, the pending comment it is in, else the
+--- thread's last. Nothing is sent: posting the reply saves it to that comment. Refused while the thread has an unsent
+--- reply, or a post running or of unknown outcome.
+function M.edit()
+    local thread, _, _, inside = under_cursor()
+    if not thread then
+        return
+    end
+    -- A reply typed but not handed to its thread yet counts.
+    ThreadBuf.push_all()
+    thread = Threads.get(thread.rt.dir, thread.id) or thread
+    local post = Format.post_state(thread)
+    if post == "running" then
+        return Util.warn("this thread's reply is being posted: edit once it is done")
+    elseif post then
+        return Util.warn("this thread's reply may have been posted: the next fetch will tell")
+    elseif Format.has_reply(thread) then
+        return Util.warn("this thread has an unsent reply: post or discard it first")
+    end
+    local comment = pending_comment(thread, inside)
+    if not comment then
+        return Util.warn("this thread holds no pending comment of yours")
+    end
+    local ok, err = Threads.take_back(thread, comment)
+    if not ok then
+        return Util.error(("could not take your pending comment back to edit it: %s"):format(err))
+    end
+    open_and_type(thread)
+end
+
 --- Folds threads: "toggle", "open" or "close". In a thread, that thread, and the cursor goes to its code line; on
 --- a code line, every thread under it.
 ---@param how "toggle"|"open"|"close"
@@ -273,7 +323,8 @@ function M.send_all()
 end
 
 --- Deletes the thread under the cursor, asking first when it has any text. A thread the next fetch would bring back is
---- kept: only its unsent reply and any mark of its post are discarded, after asking.
+--- kept: its unsent reply and any mark of its post are discarded, after asking; with neither, a pending comment of
+--- yours in it, chosen as `edit` chooses one, is deleted on its forge, after asking.
 function M.delete()
     local thread, _, buf, inside = under_cursor()
     if not thread then
@@ -282,6 +333,14 @@ function M.delete()
         -- A reply typed but not handed to its thread yet counts.
         ThreadBuf.push_all()
         thread = Threads.get(thread.rt.dir, thread.id) or thread
+        if not (Format.has_reply(thread) or thread.posting) then
+            local comment = pending_comment(thread, inside)
+            if comment then
+                local info = Pane.of(buf)
+                local toplevel = info and info.toplevel
+                return require("parley.forge.pending").delete(thread, comment.forge_id, { toplevel = toplevel })
+            end
+        end
         local question = "Discard your unsent reply?"
         if Format.post_state(thread) == "running" then
             local forge = Forge.get(thread.forge.name)

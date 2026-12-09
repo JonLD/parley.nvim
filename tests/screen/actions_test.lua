@@ -91,7 +91,12 @@ local function open_posting(fields, spec, post)
     if next(fields) then
         assert(Store.update(dir, t.id, function(thread)
             for k, v in pairs(fields) do
-                thread[k] = v
+                -- vim.NIL clears a field, as `reply` to start with none.
+                if v == vim.NIL then
+                    thread[k] = nil
+                else
+                    thread[k] = v
+                end
             end
             return thread, Store.quote(dir, thread)
         end))
@@ -136,6 +141,33 @@ local function open_posting(fields, spec, post)
     child:lua([[vim.api.nvim_win_set_cursor(0, { 5, 0 })]])
     child:settle()
     return child, p
+end
+-- Review thread d1's comments as a fetch writes them: the reviewer's note, then your pending comments 50, "first", and
+-- 51, "second".
+local function with_pending()
+    local time = "2026-01-01T00:00:00Z"
+    return {
+        { author = "Rhea Viewer", time = time, lines = { "note" } },
+        { author = "You", time = time, lines = { "first" }, forge_id = 50, pending = true },
+        { author = "You", time = time, lines = { "second" }, forge_id = 51, pending = true },
+    }
+end
+-- The forge ids of a saved thread's comments, false for none.
+local function comment_ids(thread)
+    return vim.tbl_map(function(comment)
+        return comment.forge_id or false
+    end, thread.comments)
+end
+-- Keeps in _G.question each question the child asks, still asking it.
+local function keep_questions(child)
+    child:lua([[
+        local Util = require("parley.util")
+        local ask = Util.ask
+        Util.ask = function(question)
+            _G.question = question
+            return ask(question)
+        end
+    ]])
 end
 -- The names of the made-up forge's calls in the child, in order.
 local function fake_calls(child)
@@ -421,7 +453,7 @@ return {
             ]])
             H.eq({ got[1], got[2], #got[3] }, { true, true, 2 })
             H.has(got[3][1][1], "parley: unknown subcommand")
-            H.has(got[3][1][1], "bars, delete, fetch, new, next, post, prev, reload, reply, resolve")
+            H.has(got[3][1][1], "bars, delete, edit, fetch, new, next, post, prev, reload, reply, resolve")
             H.eq(got[3][1][2], vim.log.levels.ERROR)
             H.has(got[3][2][1], 'unknown kind "gl", use one of: ai, review')
             H.eq(got[3][2][2], vim.log.levels.ERROR)
@@ -1048,6 +1080,91 @@ return {
                 { "parley: this draft may have been posted: the next fetch will tell", vim.log.levels.WARN },
             })
             H.eq(fake_calls(child), {})
+        end,
+    },
+    {
+        ":Parley edit takes the thread's last pending comment into its reply, and discarding it puts it back",
+        function()
+            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() })
+            child:cmd("Parley edit")
+            child:settle()
+            H.eq(child:lua([[return vim.fn.mode()]]), "i")
+            child:keys("<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.reply, t.editing, comment_ids(t) }, { { "second" }, { comment_id = 51 }, { false, 50 } })
+            H.ok(child:row("You (draft)  second"), "the reply is not shown")
+            H.eq(child:lua([[return _G.notes]]), {})
+            keep_questions(child)
+            child:keys("<leader>ixy")
+            child:settle()
+            H.eq(child:lua([[return _G.question]]), "Discard your unsent reply?")
+            t = saved(p)[1]
+            H.eq({ t.reply, t.editing, comment_ids(t) }, { nil, nil, { false, 50, 51 } })
+            H.eq({ t.comments[3].lines, t.comments[3].pending }, { { "second" }, true })
+            H.ok(not child:row("You (draft)"), "the reply is still shown")
+            H.eq(fake_calls(child), {})
+        end,
+    },
+    {
+        "inside a thread, :Parley edit takes the pending comment the cursor is in",
+        function()
+            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() })
+            child:keys("jj")
+            H.eq(child:lua([[return vim.api.nvim_get_current_line()]]), "first")
+            child:cmd("Parley edit")
+            child:keys("<Esc>")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.reply, t.editing, comment_ids(t) }, { { "first" }, { comment_id = 50 }, { false, 51 } })
+            H.ok(child:row("You (draft)  first"), "the reply is not shown")
+        end,
+    },
+    {
+        ":Parley edit is refused with a post of unknown outcome, an unsent reply, or no pending comment",
+        function()
+            local posting = { lines = { "hello" }, at = "2026-12-08T10:00:00Z" }
+            local child, p = open_posting({ comments = with_pending(), posting = posting })
+            local warn = vim.log.levels.WARN
+            child:cmd("Parley edit")
+            child:keys("<leader>ixy")
+            child:settle()
+            child:lua([[
+                local Threads = require("parley.threads")
+                Threads.set_reply(Threads.for_buf(0)[1], { "typed" })
+            ]])
+            child:cmd("Parley edit")
+            child:settle()
+            H.eq(child:lua([[return _G.notes]]), {
+                { "parley: this thread's reply may have been posted: the next fetch will tell", warn },
+                { "parley: this thread has an unsent reply: post or discard it first", warn },
+            })
+            local t = saved(p)[1]
+            H.eq({ t.reply, t.editing, comment_ids(t) }, { { "typed" }, nil, { false, 50, 51 } })
+            child = open_posting({ reply = vim.NIL })
+            child:cmd("Parley edit")
+            child:settle()
+            H.eq(child:lua([[return _G.notes]]), { { "parley: this thread holds no pending comment of yours", warn } })
+        end,
+    },
+    {
+        "delete on a thread with a pending comment and no reply deletes the comment on its forge, asking first",
+        function()
+            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() })
+            keep_questions(child)
+            child:keys("<leader>ixn")
+            child:settle()
+            H.eq(child:lua([[return _G.question]]), "Delete your pending comment on Fake?")
+            H.eq(fake_calls(child), {})
+            child:keys("<leader>ixy")
+            wait_calls(child, { "request", "delete_pending", "user", "request", "threads" })
+            child:settle()
+            H.eq(child:lua([[return require("tests.forge_fake").calls[2][4] ]]), 51)
+            H.eq(child:lua([[return _G.notes]]), {
+                { "parley: deleted your pending comment on #7", vim.log.levels.INFO },
+            })
+            -- The forge's list after it holds the reviewer's note only.
+            H.eq(comment_ids(saved(p)[1]), { false })
         end,
     },
 }

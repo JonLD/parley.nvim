@@ -25,6 +25,9 @@ M.commands = {
     delete = function()
         require("parley.actions").delete()
     end,
+    edit = function()
+        require("parley.actions").edit()
+    end,
     next = function()
         require("parley.actions").jump(1)
     end,

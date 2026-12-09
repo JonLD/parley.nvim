@@ -161,7 +161,8 @@ parley.nvim comes with the following defaults:
 | `:Parley new [ai\|review]` | Start a thread (`ai` by default) on the cursor line, or on a range (`:'<,'>Parley new`), and type its first message |
 | `:Parley reply` | Open the thread under the cursor and type in its reply |
 | `:Parley resolve` | Resolve the thread under the cursor, or unresolve a resolved one; a fetched review thread on its forge too |
-| `:Parley delete` | Delete the thread under the cursor, asking first when it has any text; of a fetched review thread the next fetch would bring back, only discard its unsent reply |
+| `:Parley delete` | Delete the thread under the cursor, asking first when it has any text; of a fetched review thread the next fetch would bring back, only discard its unsent reply, or with none, delete your pending comment in it on the forge, after asking |
+| `:Parley edit` | Take your pending comment under the cursor (the one the cursor is in, or the thread's last) back into its thread's reply to edit it; posting the reply saves it to that comment |
 | `:Parley fetch [<number>]` | Fetch the review threads of the current branch's merge request, or of merge request `<number>` |
 | `:Parley post` | Post the review thread under the cursor: a fetched one's reply, or a draft as a new review thread on its lines, or as a general comment when the merge request does not change its file |
 | `:Parley post all` | Post every review thread with unsent text in this buffer's thread folder, its file open or not, after listing them, and those left out with why, and asking; the first failure or unknown outcome stops it |
@@ -183,6 +184,7 @@ parley.new_thread(kind, first, last)
 parley.reply()
 parley.resolve()
 parley.delete()
+parley.edit() -- your pending comment under the cursor, back into its thread's reply
 parley.fetch(number) -- the current branch's merge request, or merge request `number`
 parley.post() -- the review thread under the cursor, to its forge
 parley.post_all() -- every review thread with unsent text in this buffer's thread folder, after asking
