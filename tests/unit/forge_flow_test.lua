@@ -105,16 +105,6 @@ local function wait_done(ended, what)
     )
 end
 
---- Waits until the made-up forge holds `n` answers.
-local function wait_held(n)
-    H.ok(
-        vim.wait(5000, function()
-            return #Fake.held >= n
-        end),
-        ("the made-up forge holds %d answers, not %d"):format(#Fake.held, n)
-    )
-end
-
 --- Runs `body` with a write's limit of `ms`, the made-up forge installed from `spec` with a token for its host, and
 --- every notification kept in `notes`, none holding the token. `body` is given the made-up forge's target.
 local function with_limit(ms, spec, body)
@@ -657,7 +647,7 @@ return {
                     ran = true
                     return "second"
                 end)
-                wait_held(1)
+                Fake.wait_held(1)
                 H.eq({ first.calls, ran, second.calls }, { 0, false, 0 })
                 wait_done(first, "the write")
                 H.eq(first.result, { n = 4, nil, "Fake gave no answer in time", nil, nil })
@@ -678,7 +668,7 @@ return {
                     flow:connect(target)
                     return pack(flow:call("request", 7))
                 end)
-                wait_held(1)
+                Fake.wait_held(1)
                 vim.wait(500)
                 H.eq(ended.calls, 0)
                 Fake.held[1]()
@@ -705,7 +695,7 @@ return {
                     flow:await(after.fn)
                     return answer
                 end)
-                wait_held(1)
+                Fake.wait_held(1)
                 H.eq(#timers, 1)
                 H.eq(timers[1]:is_active(), true)
                 Fake.held[1]()

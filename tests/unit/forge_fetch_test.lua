@@ -317,16 +317,6 @@ local function start_fetch(p, opts)
     return ended
 end
 
---- Waits until the made-up forge holds `n` answers.
-local function wait_held(n)
-    H.ok(
-        vim.wait(5000, function()
-            return #Fake.held >= n
-        end),
-        ("the made-up forge holds %d answers, not %d"):format(#Fake.held, n)
-    )
-end
-
 --- What the made-up forge answers, holding each list of review threads until the test gives it: three review
 --- threads the first time it is asked for them, six after that.
 ---@return parley.FakeForgeSpec
@@ -1303,11 +1293,11 @@ return {
             with_fetch(nil, function(p)
                 Fake.install(three_then_six(p))
                 local first = start_fetch(p)
-                wait_held(1)
+                Fake.wait_held(1)
                 local second = start_fetch(p)
                 H.eq({ first.calls, first.result, first.err }, { 1, nil, "replaced by another fetch" })
                 H.eq(notes, {})
-                wait_held(2)
+                Fake.wait_held(2)
                 Fake.held[1]()
                 H.eq(md_files(p), {})
                 H.eq((Store.read_request(p.dir)), nil)
@@ -1332,7 +1322,7 @@ return {
             with_fetch(nil, function(p)
                 Fake.install(serve(p, { request(7, "First") }, { hold = "threads" }))
                 local first = start_fetch(p)
-                wait_held(1)
+                Fake.wait_held(1)
                 local quiet = start_fetch(p, { quiet = true })
                 H.eq({ quiet.calls, quiet.result, quiet.err }, { 1, nil, "already fetching" })
                 H.eq(notes, {})
@@ -1349,7 +1339,7 @@ return {
             with_fetch(nil, function(p)
                 Fake.install(three_then_six(p))
                 local fetched = start_fetch(p)
-                wait_held(1)
+                Fake.wait_held(1)
                 local finish_write, written ---@type fun(...), any
                 Flow.start(p.dir, {
                     kind = "write",
@@ -1367,7 +1357,7 @@ return {
                 H.eq(fetched.calls, 0)
                 finish_write("posted")
                 H.eq(written, "posted")
-                wait_held(2)
+                Fake.wait_held(2)
                 H.eq(fetched.calls, 0)
                 Fake.held[2]()
                 H.eq({ fetched.calls, fetched.err }, { 1, nil })
@@ -1391,7 +1381,7 @@ return {
                         ended.calls, ended.result, ended.err = ended.calls + 1, result, err
                     end,
                 })
-                wait_held(1)
+                Fake.wait_held(1)
                 H.eq(Fake.calls[#Fake.calls][3].number, 7)
                 local finish_write ---@type fun()
                 Flow.start(p.dir, {
@@ -1407,7 +1397,7 @@ return {
                 H.eq(md_files(p), {})
                 local from = #Fake.calls + 1
                 finish_write()
-                wait_held(2)
+                Fake.wait_held(2)
                 H.eq(call_names(from), { "request", "threads" })
                 H.eq({ Fake.calls[from][3], Fake.calls[from + 1][3].number }, { 9, 9 })
                 Fake.held[2]()
@@ -1430,7 +1420,7 @@ return {
                         ended.calls, ended.result, ended.err = ended.calls + 1, result, err
                     end,
                 })
-                wait_held(1)
+                Fake.wait_held(1)
                 local finish_write ---@type fun()
                 Flow.start(p.dir, {
                     kind = "write",

@@ -274,16 +274,6 @@ local function release(p)
     vim.wait(50)
 end
 
---- Waits until the made-up forge holds `n` answers.
-local function wait_held(n)
-    H.ok(
-        vim.wait(5000, function()
-            return #Fake.held >= n
-        end),
-        ("the made-up forge holds %d answers, not %d"):format(#Fake.held, n)
-    )
-end
-
 --- Posts `thread` from `p`'s checkout and waits for the post and the fetch after it.
 local function post(p, thread)
     Post.one(thread, { toplevel = p.root })
@@ -750,7 +740,7 @@ return {
                     shift = 61
                     local marked = assert(on_disk(p, t.id)).posting
                     H.eq({ marked.at, marked.number }, { pressed, 7 })
-                    wait_held(1)
+                    Fake.wait_held(1)
                     wait_idle(p)
                     H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
                     local file = assert(on_disk(p, t.id))
@@ -805,7 +795,7 @@ return {
             with_post({ spec = { hold = "request" } }, function(p)
                 local t = fetched(p, { "hello" })
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 local file = assert(on_disk(p, t.id))
                 H.eq(file.posting and file.posting.lines, { "hello" })
                 Threads.set_reply(t, { "changed in memory" })
@@ -827,7 +817,7 @@ return {
             with_post({ spec = { hold = "request" } }, function(p)
                 local t = fetched(p, { "hello" })
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 H.ok(Threads.delete(t))
                 release(p)
                 H.eq(call_names(), { "request" })
@@ -836,7 +826,7 @@ return {
             with_post({ spec = { hold = "request" } }, function(p)
                 local t = draft(p, { first = 6 })
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 H.ok(Threads.set_posting(t, nil))
                 release(p)
                 H.eq(call_names(), { "request", "diff" })
@@ -954,7 +944,7 @@ return {
                 local t = draft(p, { first = 6, forge = false })
                 H.eq(t.forge, nil)
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 H.eq(assert(on_disk(p, t.id)).forge, STAMP)
                 release(p)
                 local file = assert(on_disk(p, t.id))
@@ -1154,7 +1144,7 @@ return {
                 local _, _, third = three(p)
                 confirm(true)
                 post_all(p)
-                wait_held(1)
+                Fake.wait_held(1)
                 H.eq(assert(on_disk(p, third.id)).posting.lines, { "third" })
                 claude_changed(p, third)
                 release(p)
@@ -1316,7 +1306,7 @@ return {
                 local _, second, third = three(p)
                 confirm(true)
                 post_all(p)
-                wait_held(1)
+                Fake.wait_held(1)
                 -- The rewritten mark's time differs from the one in the file.
                 clock.shift = 5
                 local update, failed = Store.update, false
@@ -1351,14 +1341,14 @@ return {
                 local first, second, third = three(p)
                 confirm(true)
                 post_all(p)
-                wait_held(1)
+                Fake.wait_held(1)
                 local function at(t)
                     return Format.seconds(assert(on_disk(p, t.id)).posting.at) - clock.base
                 end
                 H.eq({ at(first), at(second), at(third) }, { 0, 0, 0 })
                 clock.shift = 30
                 Fake.held[1]()
-                wait_held(2)
+                Fake.wait_held(2)
                 H.eq({ at(second), at(third) }, { 30, 0 })
                 release(p)
                 H.eq(posted_lines(), { { "first" }, { "second" }, { "third" } })
@@ -1379,7 +1369,7 @@ return {
                     H.eq(at(), 0)
                     -- The clock moves on before the flow's first answer, as when the post waits behind another write.
                     clock.shift = 40
-                    wait_held(1)
+                    Fake.wait_held(1)
                     H.eq({ Fake.calls[#Fake.calls][1], at() }, { call, 40 })
                     release(p)
                     H.eq(assert(on_disk(p, t.id)).posting, nil)
@@ -1551,7 +1541,7 @@ return {
             with_post({ spec = { hold = "reply" } }, function(p)
                 local t = fetched(p, { "hello" })
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 H.eq({ Threads.discard_reply(t) }, { true })
                 Threads.set_reply(assert(Threads.get(p.dir, t.id)), { "second thoughts" })
                 release(p)
@@ -1569,7 +1559,7 @@ return {
             with_post({ spec = { hold = "reply" } }, function(p)
                 local t = fetched(p, { "hello" })
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 Threads.discard_reply(t)
                 local live = assert(Threads.get(p.dir, t.id))
                 Threads.set_reply(live, { "second thoughts" })
@@ -1596,7 +1586,7 @@ return {
             with_post({ spec = spec }, function(p)
                 local t = fetched(p, { "hello" })
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 Threads.discard_reply(t)
                 release(p)
                 local file = assert(on_disk(p, t.id))
@@ -1612,7 +1602,7 @@ return {
             with_post({ spec = { hold = "request" } }, function(p)
                 local t = fetched(p, { "hello" })
                 Post.one(t, { toplevel = p.root })
-                wait_held(1)
+                Fake.wait_held(1)
                 Threads.discard_reply(t)
                 local live = assert(Threads.get(p.dir, t.id))
                 Threads.set_reply(live, { "second thoughts" })

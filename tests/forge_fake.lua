@@ -1,6 +1,7 @@
 -- A made-up forge for tests, registered as `fake`. Its calls answer from the spec given to `install`, on the main
 -- loop, and are listed in `Fake.calls`.
 local Forge = require("parley.forge")
+local H = require("tests.harness")
 
 local Fake = {}
 
@@ -116,6 +117,17 @@ function Fake.install(spec)
     }
 
     return Forge.register("fake", provider)
+end
+
+--- Waits until the made-up forge holds `n` answers.
+---@param n integer
+function Fake.wait_held(n)
+    H.ok(
+        vim.wait(5000, function()
+            return #Fake.held >= n
+        end),
+        ("the made-up forge holds %d answers, not %d"):format(#Fake.held, n)
+    )
 end
 
 --- Takes the made-up forge away again.
