@@ -625,8 +625,8 @@ comments, and a pending new review thread as a thread of its own on its
 lines. Its author line says "You · pending", and its thread's title line says
 "pending". Like every comment, it cannot be edited in place. A pending
 general comment, on no line, is not fetched; |:Parley-submit| lists it.
-GitLab gives a pending comment no time, so parley keeps the time it first had
-it: when you posted it, or when a fetch first brought it.
+GitLab gives a pending comment no time, so parley keeps the time it had when
+you posted or last edited it, or when a fetch first brought it.
 
 A pending new review thread takes no reply and cannot be resolved until the
 review is submitted, as the forge gives it another id then: |:Parley-post|

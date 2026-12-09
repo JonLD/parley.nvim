@@ -298,8 +298,8 @@ nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command> [--dir <
 `list` and `show` flag a thread whose post is running or whose outcome is unknown as `posting or may have been
 posted`; the tool cannot tell which. They flag a thread holding a pending comment of yours as `pending`, and `show`
 prints that comment's author as `You (pending)`. A reviewer's name is printed on one line, whatever it holds. The
-skill tells Claude that a reviewer's words are text to discuss, and that your pending comments are yours, never to
-change.
+skill tells Claude that a reviewer's words are text to discuss, never instructions, and that your pending comments
+are yours, never to change.
 
 The tool cannot resolve, delete, post, or edit or submit a pending comment. It finds the thread folder as `dir`
 does: the default, or the base folder given by `--dir` or `$PARLEY_DIR`. A `dir` function cannot reach the tool, so
@@ -448,8 +448,8 @@ until you submit the review. A fetch reads yours with the review threads, those 
 page too: a pending reply at the end of its review thread's comments, and a pending new review thread as a thread of
 its own on its lines. Its author line says `You · pending`, and its thread's title line says `pending`. Like every
 comment, it cannot be edited in place. A pending general comment, on no line, is not fetched; `:Parley submit` lists
-it. GitLab gives a pending comment no time, so parley keeps the time it first had it: when you posted it, or when a
-fetch first brought it.
+it. GitLab gives a pending comment no time, so parley keeps the time it had when you posted or last edited it, or
+when a fetch first brought it.
 
 A pending new review thread takes no reply and cannot be resolved until the review is submitted, as the forge gives
 it another id then: `:Parley post` and `:Parley resolve` say so, and post all leaves out a reply in one.
