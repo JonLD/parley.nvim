@@ -1172,6 +1172,33 @@ return {
         end,
     },
     {
+        "a draft whose mark takes in Claude's change at the yes is left out, and the others are posted",
+        function()
+            with_post({}, function(p)
+                local _, _, third = three(p)
+                confirm(true, function()
+                    -- The tool writes the file; Neovim's watch has not taken it in yet.
+                    H.eq(tool_draft(p, third.id, "Claude's text\n"), 0)
+                    set_forge(p)
+                end)
+                post_all(p)
+                wait_idle(p)
+                H.eq(posted_lines(), { { "first" }, { "second" } })
+                local file = assert(on_disk(p, third.id))
+                H.eq({ file.reply, file.changed_by_claude, file.posting }, { { "Claude's text" }, true, nil })
+                local live = assert(Threads.get(p.dir, third.id))
+                H.eq({ live.posting, live.rt.posting }, { nil, nil })
+                H.eq(note_with("posted 2 of"), {
+                    "parley: posted 2 of the 3 drafts to #7; left out:\n  src/c.lua line 2: " .. Post.CHANGED,
+                    vim.log.levels.WARN,
+                })
+                for _, note in ipairs(notes) do
+                    H.ok(note[2] ~= vim.log.levels.ERROR, note[1])
+                end
+            end)
+        end,
+    },
+    {
         "a draft whose text changed after it was listed is left out, keeping its new text",
         function()
             with_post({}, function(p)

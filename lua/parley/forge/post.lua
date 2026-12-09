@@ -540,11 +540,11 @@ local function new_job(thread, target, number)
     }
 end
 
---- Marks the job's draft as being posted, in its file and in memory, stamping it with the forge when it is not. True;
---- or false and why, at the level to say it at, with the draft left unmarked: the mark could not be written, or
---- writing it took in a change Claude made.
+--- Marks the job's draft as being posted, in its file and in memory, stamping it with the forge when it is not. Nil;
+--- or, with the draft left unmarked, what happened and why: "unmarked" when the mark could not be written, "changed"
+--- when writing it took in a change Claude made.
 ---@param job parley.PostJob
----@return boolean, string|nil why, integer|nil level
+---@return "unmarked"|"changed"|nil failed, string|nil why
 local function begin(job)
     local thread = job.thread
     local stamp = thread.forge
@@ -557,16 +557,15 @@ local function begin(job)
         thread.forge = stamp
         Threads.set_post_running(thread, false)
         local msg = "could not mark %s before posting it, so nothing was posted: %s"
-        return false, msg:format(job.label or "the draft", err), vim.log.levels.ERROR
+        return "unmarked", msg:format(job.label or "the draft", err)
     end
     -- Writing the mark takes in a change made to the file since Neovim last read it, as Claude's text from the tool.
     local now = Threads.get(job.dir, job.id)
     if now and (now.changed_by_claude or not vim.deep_equal(text(now), job.lines)) then
         unmark(now)
         Threads.set_post_running(now, false)
-        return false, M.CHANGED, vim.log.levels.WARN
+        return "changed", M.CHANGED
     end
-    return true
 end
 
 --- Posts `thread`, a review thread with unsent text: a fetched one's reply in its review thread, else as a new review
@@ -601,9 +600,11 @@ function M.one(thread, opts)
         return Util.warn(unfetched(dir, target))
     end
     local job = new_job(thread, target, Format.is_fetched(thread) and thread.forge.number or stored.number)
-    local begun, why_not, level = begin(job)
-    if not begun then
-        return Util.notify(assert(why_not), level)
+    local failed, why_not = begin(job)
+    if failed == "unmarked" then
+        return Util.error(assert(why_not))
+    elseif failed then
+        return Util.warn(assert(why_not))
     end
     Flow.start(dir, {
         kind = "write",
@@ -625,7 +626,17 @@ end
 ---@field ref string the request, as messages name it
 ---@field count? integer the drafts listed, once the user said yes to them
 ---@field jobs parley.PostJob[]
----@field left { thread: parley.Thread, why: string }[]
+---@field left parley.LeftOut[]
+
+--- A draft post all leaves out, and why.
+---@class parley.LeftOut
+---@field thread parley.Thread
+---@field why string
+
+--- A draft post all lists, with the text it is listed with.
+---@class parley.Listed
+---@field thread parley.Thread
+---@field lines string[]
 
 --- A line of post all's lists: where `thread` is, then `what`.
 ---@param thread parley.Thread
@@ -682,7 +693,7 @@ end
 
 --- The drafts of the folder post all may post, and those it leaves out without asking the forge, with why.
 ---@param state parley.PostAll
----@return parley.Thread[] candidates, { thread: parley.Thread, why: string }[] left
+---@return parley.Thread[] candidates, parley.LeftOut[] left
 local function gather(state)
     local candidates, left = {}, {}
     for _, thread in ipairs(drafts(state.dir)) do
@@ -698,8 +709,8 @@ end
 
 --- The list post all shows: each draft to post with its first line, then each left out with why.
 ---@param ref string
----@param listed { thread: parley.Thread, lines: string[] }[]
----@param left { thread: parley.Thread, why: string }[]
+---@param listed parley.Listed[]
+---@param left parley.LeftOut[]
 ---@return string
 local function list_text(ref, listed, left)
     local lines = {}
@@ -746,7 +757,7 @@ local function run_all(flow, state)
             candidates, left = gather(state)
         end
     end
-    local listed = {} ---@type { thread: parley.Thread, lines: string[] }[]
+    local listed = {} ---@type parley.Listed[]
     for _, thread in ipairs(candidates) do
         local why = nil ---@type string|nil
         if not Format.is_fetched(thread) then
@@ -782,13 +793,13 @@ local function run_all(flow, state)
             local job = new_job(thread, state.target, state.number)
             local noun = job.thread_id and "reply" or "draft"
             job.label = ("the %s on %s of %s"):format(noun, span(thread.first, thread.last), thread.path)
-            local begun, msg, level = begin(job)
-            if begun then
-                table.insert(state.jobs, job)
-            elseif level == vim.log.levels.ERROR then
+            local failed, msg = begin(job)
+            if failed == "unmarked" then
                 flow:fail(assert(msg))
-            else
+            elseif failed then
                 why = msg
+            else
+                table.insert(state.jobs, job)
             end
         end
         if why then
