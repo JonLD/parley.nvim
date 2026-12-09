@@ -42,14 +42,22 @@ local function option(host)
 end
 
 --- Stops `proc` and every process it started, such as a shell wrapper's child: with `taskkill /T` on Windows, and
---- elsewhere by its process group, which it leads as it was started detached.
+--- elsewhere by its process group, which it leads as it was started detached. Once `proc` has ended, its pid may be
+--- another process's, so on Windows nothing is killed, and elsewhere only its group, whose id no new process can take
+--- while any of the group lives.
 ---@param proc vim.SystemObj
 local function stop_tree(proc)
     local function stop_root()
-        pcall(proc.kill, proc, "sigkill")
+        if not proc:is_closing() then
+            pcall(proc.kill, proc, "sigkill")
+        end
     end
     if vim.fn.has("win32") == 1 then
-        local cmd = { "taskkill", "/T", "/F", "/PID", tostring(proc.pid) }
+        if proc:is_closing() then
+            return
+        end
+        local taskkill = vim.fs.joinpath(os.getenv("SystemRoot") or "C:\\Windows", "System32", "taskkill.exe")
+        local cmd = { taskkill, "/T", "/F", "/PID", tostring(proc.pid) }
         if not pcall(vim.system, cmd, { text = true }, stop_root) then
             stop_root()
         end
@@ -59,8 +67,8 @@ local function stop_tree(proc)
 end
 
 --- Runs the command, with each `{host}` in it replaced by the host, and gives `answer` its trimmed output; one that
---- takes longer than `M.timeout_ms` is stopped, with every process it started. Neither the output nor the arguments
---- go in an error.
+--- takes longer than `M.timeout_ms` is answered as timed out then, and stopped with every process it started. Neither
+--- the output nor the arguments go in an error.
 ---@param cmd string[]
 ---@param host string
 ---@param answer fun(token: string|nil, err: string|nil)
@@ -82,8 +90,7 @@ local function run(cmd, host, answer)
     local ok, proc = pcall(vim.system, argv, { text = true, detach = detach }, function(res)
         close_timer()
         if stopped then
-            local msg = "the forge.token command gave no answer for %s in %g seconds"
-            return answer(nil, msg:format(host, limit / 1000))
+            return
         elseif res.code ~= 0 then
             return answer(nil, ("the forge.token command failed for %s (exit %d)"):format(host, res.code))
         end
@@ -108,6 +115,9 @@ local function run(cmd, host, answer)
             end
             stopped = true
             close_timer()
+            -- Answered now: a child still holding the command's output would hold back its exit until it ends.
+            local msg = "the forge.token command gave no answer for %s in %g seconds"
+            answer(nil, msg:format(host, limit / 1000))
             stop_tree(proc)
         end)
     )

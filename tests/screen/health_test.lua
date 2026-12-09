@@ -273,7 +273,7 @@ return {
             H.has(report, "OK host: other.example")
             local unknown = "WARNING no forge parley knows (fake, gitlab) serves other.example by its name: if one of"
             H.eq(#lines_with(report, unknown), 1)
-            H.eq(#lines_with(report, "forge.hosts"), 1)
+            H.eq(#lines_with(report, 'Set forge.hosts to name its forge, as { ["other.example"] = "<forge name>" }'), 1)
         end,
     },
     {
@@ -289,6 +289,7 @@ return {
             local unknown = "WARNING forge.hosts names gitlub for forge.example, but parley knows no such forge"
             H.eq(#lines_with(report, unknown .. " (it knows gitlab)"), 1)
             H.eq(report:find("no forge is known to serve", 1, true), nil)
+            H.eq(report:find("<forge name>", 1, true), nil)
         end,
     },
     {

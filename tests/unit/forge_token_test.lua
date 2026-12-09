@@ -49,6 +49,46 @@ local function nvim_l(script, ...)
     return { vim.v.progpath, "--clean", "--headless", "-l", script, ... }
 end
 
+--- A token command that runs a shell script starting a child, as a wrapper around a password manager does: the script
+--- waits for the child, or with `background` leaves it running and ends at once, the child holding its output open.
+--- The child writes its pid, then sleeps longer than a test waits; the test stops it with `stop_child` if it is still
+--- there. Returns the command and a function giving the child's pid once it is written.
+---@param background boolean
+---@return string[], fun(): integer|nil
+local function wrapper(background)
+    local dir = H.tmpdir()
+    local child, pidfile = dir .. "/child.lua", dir .. "/child.pid"
+    H.write(child, {
+        "local f = assert(io.open(arg[1], 'wb'))",
+        "f:write(tostring(vim.uv.os_getpid()))",
+        "f:close()",
+        "vim.uv.sleep(15000)",
+    })
+    local line = ('"%s" --clean --headless -l "%s" "%s"'):format(vim.v.progpath, child, pidfile)
+    local cmd
+    if vim.fn.has("win32") == 1 then
+        local script = dir .. "/wrapper.cmd"
+        H.write(script, { "@echo off", background and ('start "" /b ' .. line) or line })
+        cmd = { "cmd.exe", "/c", script, "{host}" }
+    else
+        local script = dir .. "/wrapper.sh"
+        H.write(script, { background and (line .. " &") or line })
+        cmd = { "sh", script, "{host}" }
+    end
+    return cmd, function()
+        local text = H.read(pidfile)
+        return text and tonumber(text[1])
+    end
+end
+
+--- Kills the process `pid` if it is still running.
+---@param pid integer|nil
+local function stop_child(pid)
+    if pid and vim.api.nvim_get_proc(pid) then
+        vim.uv.kill(pid, "sigkill")
+    end
+end
+
 return {
     {
         "a string or a command without {host}, set straight into the options, is no token and the environment is asked",
@@ -156,32 +196,7 @@ return {
     {
         "a token command's time limit stops its child too",
         function()
-            -- A shell script that starts a child and waits for it, as a wrapper around a password manager does. The
-            -- child writes its pid, then sleeps longer than the test waits, and is killed below if it is still there.
-            local dir = H.tmpdir()
-            local child, pidfile = dir .. "/child.lua", dir .. "/child.pid"
-            H.write(child, {
-                "local f = assert(io.open(arg[1], 'wb'))",
-                "f:write(tostring(vim.uv.os_getpid()))",
-                "f:close()",
-                "vim.uv.sleep(15000)",
-            })
-            local line = ('"%s" --clean --headless -l "%s" "%s"'):format(vim.v.progpath, child, pidfile)
-            local cmd
-            if vim.fn.has("win32") == 1 then
-                local script = dir .. "/wrapper.cmd"
-                H.write(script, { "@echo off", line })
-                cmd = { "cmd.exe", "/c", script, "{host}" }
-            else
-                local script = dir .. "/wrapper.sh"
-                H.write(script, { line })
-                cmd = { "sh", script, "{host}" }
-            end
-
-            local function pid()
-                local text = H.read(pidfile)
-                return text and tonumber(text[1])
-            end
+            local cmd, pid = wrapper(false)
             local limit = Token.timeout_ms
             Token.timeout_ms = 3000
             local ok, err = pcall(with_token, { ["h.example"] = cmd }, nil, function(fake)
@@ -197,18 +212,71 @@ return {
                     "no answer once the time limit was up"
                 )
                 H.eq({ token, msg }, { nil, "the forge.token command gave no answer for h.example in 3 seconds" })
+                -- The answer comes at the limit; `taskkill /T` may take some seconds more to stop the tree.
                 H.ok(
-                    vim.wait(2000, function()
+                    vim.wait(8000, function()
                         return vim.api.nvim_get_proc(pid()) == nil
                     end),
                     "the child is still running"
                 )
             end)
             Token.timeout_ms = limit
-            local left = pid()
-            if left and vim.api.nvim_get_proc(left) then
-                vim.uv.kill(left, "sigkill")
+            stop_child(pid())
+            assert(ok, err)
+        end,
+    },
+    {
+        "a wrapper that ends while its child holds its output is answered at the limit, and no ended pid is killed",
+        function()
+            local cmd, pid = wrapper(true)
+            local limit, system, kill = Token.timeout_ms, vim.system, vim.uv.kill
+            local procs, killed = {}, {} ---@type vim.SystemObj[], string[]
+            vim.system = function(argv, ...)
+                local proc = system(argv, ...)
+                if argv[1]:lower():find("taskkill", 1, true) then
+                    table.insert(killed, "taskkill " .. argv[#argv])
+                else
+                    table.insert(procs, proc)
+                end
+                return proc
             end
+            vim.uv.kill = function(to, signal)
+                table.insert(killed, "kill " .. to)
+                return kill(to, signal)
+            end
+            Token.timeout_ms = 3000
+            local ok, err = pcall(with_token, { ["h.example"] = cmd }, nil, function(fake)
+                local done, msg
+                Token.get("h.example", fake, function(_, e)
+                    done, msg = vim.uv.now(), e
+                end)
+                local asked = vim.uv.now()
+                H.ok(vim.wait(2900, pid), "the child did not start")
+                local root = procs[1]
+                H.ok(
+                    vim.wait(2900, function()
+                        return root:is_closing()
+                    end),
+                    "the wrapper did not end"
+                )
+                H.ok(
+                    vim.wait(5000, function()
+                        return done
+                    end),
+                    "no answer once the time limit was up"
+                )
+                H.ok(done - asked < 4500, ("answered %d ms after the ask"):format(done - asked))
+                H.eq(msg, "the forge.token command gave no answer for h.example in 3 seconds")
+                vim.wait(300)
+                for _, call in ipairs(killed) do
+                    H.ok(
+                        call ~= "kill " .. root.pid and call ~= "taskkill " .. root.pid,
+                        "killed the ended pid: " .. call
+                    )
+                end
+            end)
+            vim.system, vim.uv.kill, Token.timeout_ms = system, kill, limit
+            stop_child(pid())
             assert(ok, err)
         end,
     },
