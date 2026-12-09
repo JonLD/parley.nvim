@@ -271,8 +271,24 @@ return {
             child:cmd("bwipeout!")
             report = health(child)
             H.has(report, "OK host: other.example")
-            H.eq(#lines_with(report, "WARNING no forge is known to serve other.example"), 1)
+            local unknown = "WARNING no forge parley knows (fake, gitlab) serves other.example by its name: if one of"
+            H.eq(#lines_with(report, unknown), 1)
             H.eq(#lines_with(report, "forge.hosts"), 1)
+        end,
+    },
+    {
+        "health names an unknown forge in forge.hosts",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            H.git(p.root, "remote", "add", "origin", "git@forge.example:group/repo.git")
+            local forge = { hosts = { ["forge.example"] = "gitlub" }, auto_fetch = false }
+            local child = start(p, { forge = forge })
+            edit(child, p.root .. "/a.lua")
+            local report = health(child)
+            H.has(report, "OK host: forge.example")
+            local unknown = "WARNING forge.hosts names gitlub for forge.example, but parley knows no such forge"
+            H.eq(#lines_with(report, unknown .. " (it knows gitlab)"), 1)
+            H.eq(report:find("no forge is known to serve", 1, true), nil)
         end,
     },
     {

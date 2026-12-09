@@ -18,7 +18,8 @@ M._write_limit_ms = 120000
 ---@class parley.ForgeFlowOpts
 ---@field kind "fetch"|"write"
 ---@field quiet? boolean a fetch that gives way to any other, and whose refusals say nothing
----@field done? fun(result: any|nil, err: string|nil) called exactly once, when the flow is over
+---@field done? fun(result: any|nil, err: string|nil, failed: boolean) called exactly once, when the flow is over;
+--- `failed` when it ended through `fail` or an error, not through `refuse` or `stop`
 ---@field run async fun(flow: parley.ForgeFlow): any, parley.FlowNote[]|nil the flow's body
 
 --- Where a flow reaches a forge.
@@ -33,6 +34,7 @@ M._write_limit_ms = 120000
 ---@field kind "fetch"|"write"
 ---@field opts parley.ForgeFlowOpts
 ---@field ended? true once the flow is over
+---@field private failed? true once it ends through `fail` or an error
 ---@field forge? parley.Forge set by `connect`
 ---@field conn? parley.Conn set by `connect`
 ---@field private co? thread the coroutine of the body's current run; nil before it runs, once dropped or ended
@@ -111,6 +113,7 @@ function Flow:resume(co, ...)
         return
     elseif not ok then
         local msg = ("the %s failed: %s"):format(self.kind, tostring(result))
+        self.failed = true
         return self:finish(nil, msg, { { msg, vim.log.levels.ERROR } })
     elseif coroutine.status(co) == "dead" then
         return self:finish(result, nil, notes)
@@ -190,7 +193,7 @@ function Flow:finish(result, err, notes)
         Util.notify(note[1], note[2])
     end
     if self.opts.done then
-        local ok, done_err = pcall(self.opts.done, result, err)
+        local ok, done_err = pcall(self.opts.done, result, err, self.failed == true)
         if not ok then
             Util.error(("the %s's done callback failed: %s"):format(self.kind, done_err))
         end
@@ -281,6 +284,7 @@ function Flow:fail(msg, status)
         end
         msg = msg .. ": check forge.token"
     end
+    self.failed = true
     self:stop(msg, vim.log.levels.ERROR)
 end
 

@@ -237,6 +237,19 @@ return {
         end,
     },
     {
+        "an error line holding a header's token part is dropped",
+        function()
+            local request = req()
+            request.headers = { Authorization = "Bearer " .. TOKEN }
+            local stderr = "curl: (28) Operation timed out\ntoken " .. TOKEN .. " refused\n"
+            local res = fetch({ EXIT = "28", STDERR = stderr }, request)
+            H.eq(res, { err = "curl failed (28): curl: (28) Operation timed out" })
+            local message = vim.json.encode({ message = "first line\ntoken " .. TOKEN .. " refused" })
+            res = fetch({ BODY = message, STATUS = "401" }, request)
+            H.eq(res, { status = 401, err = "HTTP 401: first line" })
+        end,
+    },
+    {
         "the token is in no result, even when curl's stderr echoes its input",
         function()
             local echo = Http.config(req())

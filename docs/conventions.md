@@ -202,8 +202,9 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
 - **Which processes may block.** Local `git` is run and waited for (`run_git` in `lua/parley/store.lua`,
   `Remote.of` in `lua/parley/forge/remote.lua`), as sidekick's `Util.exec` (`lua/sidekick/util.lua`) and snacks'
   `lua/snacks/gitbrowse.lua` wait on local commands, without a time limit. A request to a forge (`Http.request`)
-  and a `forge.token` command (`lua/parley/forge/token.lua`, stopped after `Token.timeout_ms`) never block: each is
-  run with `vim.system` and an exit callback, and answers on the main loop.
+  and a `forge.token` command (`lua/parley/forge/token.lua`, stopped after `Token.timeout_ms` with every process it
+  started: `taskkill /T` on Windows, its process group elsewhere) never block: each is run with `vim.system` and an
+  exit callback, and answers on the main loop.
 - **The two forms of a base.** A thread's `base` is a snapshot of the text (`{ snapshot }`) or a commit and path
   (`{ commit, path }`), the form a fetched review thread has. The text a base names is read only through
   `Store.base_text` (a fetch first reads the commit texts it needs with one git process, `Store.prime`, into what
@@ -1108,7 +1109,8 @@ parley:
   (`Forge.forges` in `forge/init.lua`), as trouble keeps `M.sources`; the rest of the state is in module locals, as
   sidekick's `status.lua` keeps it: `forge/flow.lua` holds each thread folder's claim (the fetch running, the fetch
   waiting, the writes queued and the count of writes started) and who the user is on each host, and
-  `forge/fetch.lua` the thread folders looked at for a first-open fetch this session, whatever the answer.
+  `forge/fetch.lua` the thread folders looked at for a first-open fetch this session, whatever the answer, with
+  when a failed one ended, so it is tried again after five minutes.
 - `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
   connection, and the folder's count of writes started when its run began. Its lifetime is kept by thread folder,
   in the folder's claim, and other modules make it only through the module, by that folder (`Flow.start(dir, opts)`;

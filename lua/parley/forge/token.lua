@@ -41,8 +41,26 @@ local function option(host)
     end
 end
 
+--- Stops `proc` and every process it started, such as a shell wrapper's child: with `taskkill /T` on Windows, and
+--- elsewhere by its process group, which it leads as it was started detached.
+---@param proc vim.SystemObj
+local function stop_tree(proc)
+    local function stop_root()
+        pcall(proc.kill, proc, "sigkill")
+    end
+    if vim.fn.has("win32") == 1 then
+        local cmd = { "taskkill", "/T", "/F", "/PID", tostring(proc.pid) }
+        if not pcall(vim.system, cmd, { text = true }, stop_root) then
+            stop_root()
+        end
+    elseif not vim.uv.kill(-proc.pid, "sigkill") then
+        stop_root()
+    end
+end
+
 --- Runs the command, with each `{host}` in it replaced by the host, and gives `answer` its trimmed output; one that
---- takes longer than `M.timeout_ms` is stopped. Neither the output nor the arguments go in an error.
+--- takes longer than `M.timeout_ms` is stopped, with every process it started. Neither the output nor the arguments
+--- go in an error.
 ---@param cmd string[]
 ---@param host string
 ---@param answer fun(token: string|nil, err: string|nil)
@@ -52,10 +70,18 @@ local function run(cmd, host, answer)
             return host
         end))
     end, cmd)
-    local limit, started = M.timeout_ms, vim.uv.now()
-    local ok = pcall(vim.system, argv, { text = true, timeout = limit }, function(res)
-        -- `vim.system` gives a command it stopped the exit code 124, which a command may also give itself.
-        if res.code == 124 and vim.uv.now() - started >= limit then
+    local limit, stopped = M.timeout_ms, false
+    local timer = assert(vim.uv.new_timer())
+    local function close_timer()
+        if not timer:is_closing() then
+            timer:stop()
+            timer:close()
+        end
+    end
+    local detach = vim.fn.has("win32") == 0
+    local ok, proc = pcall(vim.system, argv, { text = true, detach = detach }, function(res)
+        close_timer()
+        if stopped then
             local msg = "the forge.token command gave no answer for %s in %g seconds"
             return answer(nil, msg:format(host, limit / 1000))
         elseif res.code ~= 0 then
@@ -68,8 +94,23 @@ local function run(cmd, host, answer)
         answer(token)
     end)
     if not ok then
-        answer(nil, ("could not start the forge.token command for %s: %s did not run"):format(host, argv[1]))
+        close_timer()
+        return answer(nil, ("could not start the forge.token command for %s: %s did not run"):format(host, argv[1]))
     end
+    ---@cast proc vim.SystemObj
+    timer:start(
+        limit,
+        0,
+        vim.schedule_wrap(function()
+            -- The command may have ended while this waited to run.
+            if timer:is_closing() then
+                return
+            end
+            stopped = true
+            close_timer()
+            stop_tree(proc)
+        end)
+    )
 end
 
 --- What would supply a token for `host`: the `forge.token` option, the forge's environment, or nothing. Runs no

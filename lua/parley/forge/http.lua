@@ -94,15 +94,34 @@ function M.config(req)
     return table.concat(config, "\n") .. "\n"
 end
 
---- `text`, such as curl's stderr, on one line, without any line that holds a header's value: a value may be a token.
+--- The parts of the headers' values that may be a token: each whole value, and the part after a scheme word, such
+--- as `<token>` in `Bearer <token>`.
+---@param headers table<string, string>
+---@return string[]
+local function secrets(headers)
+    local out = {}
+    for _, value in pairs(headers) do
+        if value ~= "" then
+            table.insert(out, value)
+        end
+        local part = value:match("^%S+%s+(%S.-)%s*$")
+        if part then
+            table.insert(out, part)
+        end
+    end
+    return out
+end
+
+--- `text`, such as curl's stderr, on one line, without any line that holds a header's value or its token part.
 ---@param text string
 ---@param headers table<string, string>
 ---@return string
 local function safe_text(text, headers)
     local kept = {}
+    local hidden = secrets(headers)
     for line in text:gmatch("[^\r\n]+") do
-        local secret = vim.iter(pairs(headers)):any(function(_, value)
-            return value ~= "" and line:find(value, 1, true) ~= nil
+        local secret = vim.iter(hidden):any(function(value)
+            return line:find(value, 1, true) ~= nil
         end)
         if not secret and vim.trim(line) ~= "" then
             table.insert(kept, vim.trim(line))

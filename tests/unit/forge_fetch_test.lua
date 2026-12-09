@@ -1850,6 +1850,67 @@ return {
         end,
     },
     {
+        "a failed first-open fetch is tried again on the next open after five minutes, not before",
+        function()
+            H.eq(Fetch._retry_ms, 300000)
+            local retry = Fetch._retry_ms
+            Fetch._retry_ms = 500
+            local ok, err = pcall(with_fetch, nil, function(p)
+                Forge.setup()
+                set_auto(TOKENS)
+                H.write(p.root .. "/b.lua", { "b" })
+                H.write(p.root .. "/c.lua", { "c" })
+                local fail = { call = "threads", err = "HTTP 500", status = 500, nth = 1 }
+                Fake.install(serve(p, { request(7, "First") }, { fail = fail }))
+                local a = open_file(p, "a.lua")
+                wait_for(function()
+                    return #notes > 0
+                end, "opening a.lua said nothing")
+                H.eq(messages(), { "parley: could not fetch #7: HTTP 500" })
+                local calls = #Fake.calls
+                local b = open_file(p, "b.lua")
+                vim.wait(200)
+                H.eq(#Fake.calls, calls, "opening b.lua at once tried again")
+                vim.wait(500)
+                local c = open_file(p, "c.lua")
+                wait_for(function()
+                    return #notes > 1
+                end, "opening c.lua after the wait did not try again")
+                H.eq(
+                    messages(),
+                    { "parley: could not fetch #7: HTTP 500", "parley: fetched #7: 6 review threads, 6 new" }
+                )
+                Threads.detach(a)
+                Threads.detach(b)
+                Threads.detach(c)
+            end)
+            -- A fetch refused, here as the branch has no open request, is not tried again.
+            local refused = function(p)
+                Forge.setup()
+                set_auto(TOKENS)
+                H.write(p.root .. "/b.lua", { "b" })
+                Fake.install(serve(p, {}))
+                local a = open_file(p, "a.lua")
+                wait_for(function()
+                    return #Fake.calls >= 2
+                end, "opening a.lua fetched nothing")
+                H.eq(call_names(), { "user", "open_requests" })
+                vim.wait(600)
+                local b = open_file(p, "b.lua")
+                vim.wait(300)
+                H.eq(call_names(), { "user", "open_requests" })
+                H.eq(notes, {})
+                Threads.detach(a)
+                Threads.detach(b)
+            end
+            if ok then
+                ok, err = pcall(with_fetch, nil, refused)
+            end
+            Fetch._retry_ms = retry
+            assert(ok, err)
+        end,
+    },
+    {
         "setup called twice still fetches once",
         function()
             -- A second subscription would look at the buffer's place once more for each "placed" event.

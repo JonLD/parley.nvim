@@ -1,5 +1,6 @@
 -- Sending threads to Claude, and which threads are with it.
 local Config = require("parley.config")
+local Format = require("parley.format")
 local ThreadBuf = require("parley.view.thread_buf")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
@@ -49,7 +50,7 @@ function M.waiting(thread)
     if thread.kind ~= "ai" or thread.resolved or thread.rt.with_agent then
         return false
     end
-    if thread.reply and table.concat(thread.reply, "\n"):find("%S") then
+    if Format.has_reply(thread) then
         return true
     end
     local last = thread.comments[#thread.comments]

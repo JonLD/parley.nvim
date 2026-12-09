@@ -295,7 +295,8 @@ A fetch runs:
 
 - the first time a file of a branch is opened in a session, when `forge.auto_fetch` is on (the default) and the
   checkout's `origin` is on a host a forge serves and that has a token. It says nothing when there is nothing to
-  fetch, and with several open merge requests for the branch it only says so;
+  fetch, and with several open merge requests for the branch it only says so. One that fails, offline say, is
+  tried again when a file of the branch is opened five minutes or more later;
 - on `:Parley fetch`: the merge request last fetched for the branch while it is open. Once it is merged or closed,
   or the forge no longer has it, the branch's open one, chosen from a list when there are several; when the branch
   has none open, the one last fetched again, if the forge still has it;

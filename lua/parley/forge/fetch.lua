@@ -18,14 +18,20 @@ local M = {}
 ---@field number? integer the request to fetch, instead of the branch's or the folder's
 ---@field quiet? boolean say nothing when there is nothing to fetch, and choose no request
 ---@field after_write? boolean the fetch after a write: say only problems and the posts settled, not what was fetched
----@field done? fun(result: parley.FetchResult|nil, err: string|nil) called once, when the fetch is over
+---@field done? fun(result: parley.FetchResult|nil, err: string|nil, failed: boolean) called once, when the fetch is
+--- over; `failed` when it failed, not when it was refused or stopped
 ---@field checkout? { toplevel: string, branch: string } the checkout whose branch's request to fetch; without one,
 --- the request the folder's `request.json` names
 
--- The thread folders looked at for a first-open fetch this session, whatever the answer.
----@type table<string, true>
+-- The thread folders looked at for a first-open fetch this session: true, or when one failed, the `vim.uv.now()` it
+-- ended at, so it is tried again once `M._retry_ms` have passed since.
+---@type table<string, true|integer>
 local tried = {}
 local did_subscribe = false
+
+--- Milliseconds after a failed first-open fetch before opening a file of its folder tries again.
+---@private
+M._retry_ms = 300000
 
 --- Ends a fetch that cannot start: says `msg` unless quiet, and calls `done` once with it.
 ---@param opts parley.FetchOpts
@@ -35,7 +41,7 @@ local function refused(opts, msg)
         Util.warn(msg)
     end
     if opts.done then
-        local ok, err = pcall(opts.done, nil, msg)
+        local ok, err = pcall(opts.done, nil, msg, false)
         if not ok then
             Util.error(("the fetch's done callback failed: %s"):format(err))
         end
@@ -229,25 +235,35 @@ end
 
 --- Starts a quiet fetch for file buffer `buf` when `forge.auto_fetch` is set, its thread folder was not tried this
 --- session, and its checkout's `origin` is on a host that a forge serves and that has a token source. The folder
---- counts as tried the first time it is looked at here, whatever the answer, so git is asked once per folder and a
---- failed fetch is said once.
+--- counts as tried the first time it is looked at here, whatever the answer, so git is asked once per folder; only a
+--- fetch that failed, not one refused, is tried again, on an open at least `M._retry_ms` after it ended, so an
+--- outage is said once in that time.
 ---@param buf integer
 local function fetch_on_open(buf)
     if not Config.forge.auto_fetch or not vim.api.nvim_buf_is_valid(buf) or not Pane.is_file(buf) then
         return
     end
     local info = Pane.of(buf)
-    if not info or tried[info.dir] then
+    local last = info and tried[info.dir]
+    if not info or last == true or (last and vim.uv.now() - last < M._retry_ms) then
         return
     end
-    tried[info.dir] = true
+    local dir = info.dir
+    tried[dir] = true
     local remote = Remote.of(info.toplevel)
     local forge = remote and Forge.of(remote.host)
     if not (forge and Token.source(remote.host, forge)) then
         return
     end
     vim.schedule(function()
-        M.buffer(buf, { quiet = true })
+        M.buffer(buf, {
+            quiet = true,
+            done = function(_, _, failed)
+                if failed then
+                    tried[dir] = vim.uv.now()
+                end
+            end,
+        })
     end)
 end
 

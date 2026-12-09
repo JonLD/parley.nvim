@@ -224,9 +224,7 @@ local function check_forge(info)
     local Forge = require("parley.forge")
     local forge = Forge.of(remote.host)
     if not forge then
-        health.warn(("no forge is known to serve %s"):format(remote.host), {
-            ('Set forge.hosts to name its forge, as { ["%s"] = "<forge name>" }'):format(remote.host),
-        })
+        health.warn(Forge.unknown(remote.host))
         return
     end
     health.ok(("%s serves %s"):format(forge.title, remote.host))
