@@ -76,7 +76,7 @@ keys = {
     { "[r", "<Cmd>Parley prev<CR>", desc = "Previous thread (Parley)" },
     { "<leader>if", "<Cmd>Parley fetch<CR>", desc = "Fetch merge request (Parley)" },
     { "<leader>ip", "<Cmd>Parley post<CR>", desc = "Post review thread (Parley)" },
-    { "<leader>iP", "<Cmd>Parley post all<CR>", desc = "Post all review drafts (Parley)" },
+    { "<leader>iP", "<Cmd>Parley post all<CR>", desc = "Post all review drafts and replies (Parley)" },
 },
 ```
 
@@ -257,7 +257,7 @@ an unsent reply you are typing in, your text is kept and you are told. A thread'
 | Mark | Means | Cleared when |
 | --- | --- | --- |
 | `with Claude` | Sent, and not answered yet | Claude answers it, its turn ends, its terminal closes, or a Claude it started is not ready in time |
-| `unread` | Claude wrote in it since the cursor was last in it | The cursor goes into it |
+| `unread` | Claude, or a reviewer on the forge, wrote in it since the cursor was last in it | The cursor goes into it |
 | `changed by Claude` | A review thread whose unsent text Claude changed since the cursor was last in it; it is not posted until the cursor has been in it | The cursor goes into it, or its unsent reply is discarded |
 | `ready to resolve` | Claude's last comment says the thread needs no more discussion; resolving is still yours | Anyone comments after it; hidden while the thread is resolved |
 
@@ -332,8 +332,9 @@ opts = {
 ```
 
 Fetching needs a token that can read the API (GitLab's `read_api` scope); posting and resolving need one that can
-write to it (GitLab's `api` scope). A token is always tied to a host, so it is never sent to a host it was not issued
-for. `forge.token` can be:
+write to it (GitLab's `api` scope). A token without it gets the forge's refusal (a 403), which parley reports as a
+failed post or resolve, not as a token to check. A token is always tied to a host, so it is never sent to a host it
+was not issued for. `forge.token` can be:
 
 - `nil`: `$GITLAB_TOKEN`, for the host of `$GITLAB_URL`, or for gitlab.com when `$GITLAB_URL` is not set;
 - a function, given the host, that returns the token for that host, or nil for a host it has none for: it must
@@ -371,9 +372,11 @@ the thread's unsent reply as it is when you ask, less its trailing blank lines.
   the diff it was written on. A review draft is stamped, when it is made, with the forge, host and repo of its
   checkout's `origin`, so it cannot be made in a checkout no forge serves, and is posted only from a checkout of
   that repo.
-- The unsent reply in a fetched review thread is posted as a reply in it.
+- The unsent reply in a fetched review thread is posted as a reply in it, on the merge request that thread is on,
+  even when it is not the one last fetched for the branch; that merge request must still be open.
 
-The branch's merge request must have been fetched into the thread folder (`:Parley fetch`), and must still be open.
+A merge request must have been fetched into the thread folder (`:Parley fetch`), and a new review thread goes to
+that one, which must still be open.
 Before a new review thread is posted, its lines are checked against the merge request's own diff, as the forge gives
 it: the draft's lines are carried to the file at the merge request's head commit (for the new side) or base commit
 (for the old side), which must be in the local repo (`git fetch` may bring it). Nothing is posted, and parley says
@@ -398,17 +401,19 @@ thread's title line says `posting` and its reply cannot be edited. Then:
 
 A thread that may have been posted cannot be edited or posted again until a fetch settles it. If the fetch finds
 your comment on the forge, the draft becomes it. If not, the mark is removed and the draft can be posted again, but
-only by a fetch made a minute or more after the post's outcome became unknown, so a comment the forge shows late is
-not posted twice. The mark is kept in the thread file, so a restart leaves it for the next fetch. A general comment
-cannot be found by a fetch: its title line says to check the merge request's page, and `:Parley delete` discards
-it.
+only by a fetch made a minute or more after the post was sent, or after its outcome became unknown when parley saw
+that, so a comment the forge shows late is not posted twice. The mark is kept in the thread file, so a restart
+leaves it for the next fetch. A general comment cannot be found by a fetch: its title line says to check the merge
+request's page, and `:Parley delete` discards it.
 
 `:Parley post all` posts every review thread of the buffer's thread folder with unsent text, its file open or not,
 in path then line order. First it lists them, each with its first line, and the ones it leaves out with why: changed
-by Claude; being posted, or may have been; a reply in a review thread of another merge request; on a file the merge
+by Claude; being posted, or may have been; stamped for another repo or host; a reply in a review thread of another
+merge request; a new review thread when the forge gave no commit ids for the merge request; on a file the merge
 request does not change (post all posts no general comment); or failing the line check. Then it asks, No by
-default. It posts them one at a time, so reviewers get one notification each, and stops at the first failure or
-unknown outcome, leaving the rest as drafts. One fetch follows.
+default. After the yes it also leaves out a draft deleted, changed by Claude or whose text changed since the list.
+It posts them one at a time, so reviewers get one notification each, and stops at the first failure or unknown
+outcome, leaving the rest as drafts. One fetch follows.
 
 ### Resolving and deleting
 

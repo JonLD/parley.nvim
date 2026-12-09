@@ -84,7 +84,7 @@ parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec:
         { "<leader>ip", "<Cmd>Parley post<CR>",
           desc = "Post review thread (Parley)" },
         { "<leader>iP", "<Cmd>Parley post all<CR>",
-          desc = "Post all review drafts (Parley)" },
+          desc = "Post all review drafts and replies (Parley)" },
     },
 <
 `<Cmd>` runs the command without showing the command line. In visual mode
@@ -193,7 +193,8 @@ merged over its default. The defaults:
                         current buffer's thread folder, its file open or not,
                         in path then line order, after listing them, and
                         those left out with why, and asking. The first
-                        failure or unknown outcome stops it.
+                        failure or unknown outcome stops it. See
+                        |parley-posting|.
 
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
@@ -336,8 +337,9 @@ your text is kept and you are told. A thread's title line carries marks:
     with Claude        sent, and not answered yet; cleared when Claude
                        answers it, its turn ends, its terminal closes, or a
                        Claude it started is not ready in time
-    unread             Claude wrote in it since the cursor was last in it;
-                       cleared when the cursor goes into it
+    unread             Claude, or a reviewer on the forge, wrote in it since
+                       the cursor was last in it; cleared when the cursor
+                       goes into it
     changed by Claude  a review thread whose unsent text Claude changed since
                        the cursor was last in it; it is not posted until the
                        cursor has been in it. Cleared when the cursor goes
@@ -442,8 +444,9 @@ name, for GitLab. For another host, name its forge in `forge.hosts`: >lua
 <
 Fetching needs a token that can read the API (GitLab's "read_api" scope);
 posting and resolving need one that can write to it (GitLab's "api" scope). A
-token is always tied to a host, so it is never sent to a host it was not
-issued for.
+token without it gets the forge's refusal (a 403), which parley reports as a
+failed post or resolve, not as a token to check. A token is always tied to a
+host, so it is never sent to a host it was not issued for.
 `forge.token` can be:
 
 - nil: `$GITLAB_TOKEN`, for the host of `$GITLAB_URL`, or for gitlab.com when
@@ -496,10 +499,13 @@ you ask, less its trailing blank lines.
   draft is stamped, when it is made, with the forge, host and repo of its
   checkout's `origin`, so it cannot be made in a checkout no forge serves,
   and is posted only from a checkout of that repo.
-- The unsent reply in a fetched review thread is posted as a reply in it.
+- The unsent reply in a fetched review thread is posted as a reply in it, on
+  the merge request that thread is on, even when it is not the one last
+  fetched for the branch; that merge request must still be open.
 
-The branch's merge request must have been fetched into the thread folder
-(|:Parley-fetch|), and must still be open. Before a new review thread is
+A merge request must have been fetched into the thread folder
+(|:Parley-fetch|), and a new review thread goes to that one, which must still
+be open. Before a new review thread is
 posted, its lines are checked against the merge request's own diff, as the
 forge gives it: the draft's lines are carried to the file at the merge
 request's head commit (for the new side) or base commit (for the old side),
@@ -534,8 +540,9 @@ its reply cannot be edited. Then, by the forge's answer:
 A thread that may have been posted cannot be edited or posted again until a
 fetch settles it. If the fetch finds your comment on the forge, the draft
 becomes it. If not, the mark is removed and the draft can be posted again, but
-only by a fetch made a minute or more after the post's outcome became unknown,
-so a comment the forge shows late is not posted twice. The mark is kept in the
+only by a fetch made a minute or more after the post was sent, or after its
+outcome became unknown when parley saw that, so a comment the forge shows late
+is not posted twice. The mark is kept in the
 thread file, so a restart leaves it for the next fetch. A general comment
 cannot be found by a fetch: its title line says to check the merge request's
 page, and |:Parley-delete| discards it.
@@ -543,10 +550,13 @@ page, and |:Parley-delete| discards it.
 |:Parley-post-all| posts every review thread of the buffer's thread folder
 with unsent text, its file open or not, in path then line order. First it
 lists them, each with its first line, and the ones it leaves out with why:
-changed by Claude; being posted, or may have been; a reply in a review thread
-of another merge request; on a file the merge request does not change (post
-all posts no general comment); or failing the line check. Then it asks, No by
-default. It posts them one at a time, so reviewers get one notification each,
+changed by Claude; being posted, or may have been; stamped for another repo
+or host; a reply in a review thread of another merge request; a new review
+thread when the forge gave no commit ids for the merge request; on a file the
+merge request does not change (post all posts no general comment); or failing
+the line check. Then it asks, No by default. After the yes it also leaves out
+a draft deleted, changed by Claude or whose text changed since the list. It
+posts them one at a time, so reviewers get one notification each,
 and stops at the first failure or unknown outcome, leaving the rest as drafts.
 One fetch follows.
 

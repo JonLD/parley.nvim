@@ -134,12 +134,13 @@ the pattern a structural choice follows, or say that folke has none.
   counts, and none once the flow has ended. `flow:call(name, ...)` calls the connected forge's `name` through
   `await`; in a write flow it waits at most two minutes for each answer (`Flow._write_limit_ms`, private, for
   tests), as sidekick's `ready` timer waits with a deadline, then returns an error with no status and nothing
-  unsent, which `Post.outcome` reads as an outcome unknown, and the flow ends so the folder's next write runs; a late
-  answer is ignored. The limit is per call, not per flow, so a long post all is not cut off while every answer comes;
-  a fetch has none, as an explicit fetch replaces a stuck one. `flow:select(items, opts)` asks with `vim.ui.select`,
-  and its answer belongs to the flow, not the run: a run dropped while the picker is open (a fetch a write dropped)
-  leaves it open, and the re-run, given the same items, takes the answer instead of asking again; an answer given
-  once the flow has ended is ignored.
+  unsent; a late answer is ignored. For the write call itself (`post`, `reply`, `comment`, `resolve`) `Post.outcome`
+  reads that as an outcome unknown; a `request` or `diff` call that times out fails the write, nothing sent (a post's
+  mark is removed). Either way the flow ends and the folder's next write runs. The limit is per call, not per flow,
+  so a long post all is not cut off while every answer comes; a fetch has none, as an explicit fetch replaces a
+  stuck one. `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run:
+  a run dropped while the picker is open (a fetch a write dropped) leaves it open, and the re-run, given the same
+  items, takes the answer instead of asking again; an answer given once the flow has ended is ignored.
 - **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
@@ -234,7 +235,8 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   applied only if no write to the folder was in flight at any moment since the list was asked for. Writes (a post, a
   reply, a resolve) queue, one at a time in the order started, and are never dropped, as a cut-off write's outcome
   is unknown. So that a write whose forge call never answers cannot hold the queue, each forge call of a write waits
-  at most two minutes (`flow:call`), then ends the write as outcome unknown, and the next write runs. A write drops
+  at most two minutes (`flow:call`): the write call itself then ends the write as outcome unknown, and a `request`
+  or `diff` call as failed, nothing sent; either way the next write runs. A write drops
   a running fetch: its late answers are ignored and its `curl` is left to finish, and it runs again from the start
   once the folder's writes are done, its `done` called once, when that run ends. A fetch started while writes are
   queued waits for them. An explicit fetch replaces a running or waiting one, which ends silently with "replaced by
@@ -255,8 +257,8 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   ("lines removed", "position unsure"), a range outdated, unsure or changed there, and a commit not in the repo.
 - **A post whose outcome is unknown.** folke has none, nor has any other plugin looked at. A post must never be
   posted twice nor lost, so the draft's file is marked before anything is sent: `posting` (`parley.Posting`,
-  `{ lines, at, number, paths?, general? }`: the exact lines to post, when, the request, for a new review thread the
-  paths it is sent at, and whether it went as a general comment), written through `Store.update` when the key is
+  `{ lines, at, number?, paths?, general? }`: the exact lines to post, when, the request, for a new review thread
+  the paths it is sent at, and whether it went as a general comment), written through `Store.update` when the key is
   pressed; if it cannot be written, nothing is sent. While it is set the reply is not modifiable, the post commands
   refuse the draft and the tool's `draft` refuses it, so what is posted is the text at the key press. The header
   says `posting` while the write runs in this Neovim (`rt.posting`), else `may have been posted`. A failed write
@@ -265,7 +267,8 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   fetch settles it, in `Apply.apply`, before files are matched, for each file of the request's forge, host and repo
   whose mark is set: a reply is found as a comment of `You`'s with the mark's lines that the file does not hold yet
   (one with a forge id the file lacks, or one more such comment than the file holds), and its reply is cleared; a
-  new review thread is found, only for the request its mark names, as a review thread no file holds whose first
+  new review thread is found, only for the request its mark names (a mark naming none is never settled as a new
+  review thread), as a review thread no file holds whose first
   comment is `You`'s with the mark's lines, on one of its paths, a draft on that review thread's side and lines
   taking it first, and the draft's file takes its `thread_id`. Side and lines are not otherwise compared, as a
   provider reads a position back its own way. Lines compare without trailing blank lines and with `\r\n` as `\n`. A
@@ -1254,6 +1257,8 @@ Where parley departs from folke on purpose. Each is also stated where it applies
 - **Forge flows are coroutines run by `parley.ForgeFlow`** (`lua/parley/forge/flow.lua`), where folke has no single
   way: snacks waits in a coroutine only inside a picker's finder, and sidekick has no coroutine ("A sequence of
   asynchronous calls").
+- **A blocking yes or no (`Util.ask`) before post all**, its list in the question, No by default, where snacks'
+  `M._run` opens `Snacks.picker.util.confirm` ("Writing to a forge").
 - **A transport notifies nothing; the flow decides what the user hears.** `Http.request` and `Token.get` give a
   failure back to their caller, where snacks' `lua/snacks/gh/api.lua` and sidekick's `Util.exec` notify ("Forges").
 - **`Forge.register` replaces a forge registered before under the name**, where trouble's `M.register`
