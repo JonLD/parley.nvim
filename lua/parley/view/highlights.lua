@@ -7,7 +7,7 @@ local api = vim.api
 -- A review thread's label is its forge's, from `Render.label`.
 local KINDS = {
     ai = { label = "AI", accent = "DiagnosticInfo" },
-    review = { label = "RV", accent = "DiagnosticWarn" },
+    review = { accent = "DiagnosticWarn" },
 }
 
 -- Who wrote a comment decides the colour of its name. The unsent reply has a colour of its own.
@@ -53,8 +53,9 @@ local function part(s)
     return s:sub(1, 1):upper() .. s:sub(2)
 end
 
+--- The kind's highlight groups, and its label: none for "review", whose label is its forge's.
 ---@param kind "ai"|"review"
----@return { label: string, hl: string, line_hl: string, sign_hl: string }
+---@return { label?: string, hl: string, line_hl: string, sign_hl: string }
 function M.kind(kind)
     local hl = "Parley" .. part(kind)
     return { label = KINDS[kind].label, hl = hl, line_hl = hl .. "Line", sign_hl = hl .. "Sign" }

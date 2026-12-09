@@ -93,7 +93,7 @@ function M.label(thread)
     if thread.kind == "review" then
         return Forge.display(thread).label
     end
-    return Highlights.kind(thread.kind).label
+    return Highlights.kind(thread.kind).label --[[@as string]]
 end
 
 --- `joined`: the thread sits directly under another open one, so its header is the divider between them.

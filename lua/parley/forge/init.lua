@@ -125,7 +125,7 @@ end
 --- The name `forge.hosts` gives the forge of `host`, or nil.
 ---@param host string lower case
 ---@return string|nil
-local function named_forge(host)
+function M.named(host)
     for named, name in pairs(Config.forge.hosts) do
         if named:lower() == host then
             return name
@@ -153,7 +153,7 @@ end
 ---@return parley.Forge|nil
 function M.of(host)
     host = host:lower()
-    local name = named_forge(host)
+    local name = M.named(host)
     if name then
         return M.get(name)
     end
@@ -170,7 +170,7 @@ end
 ---@return string
 function M.unknown(host)
     host = host:lower()
-    local known, name = table.concat(known_names(), ", "), named_forge(host)
+    local known, name = table.concat(known_names(), ", "), M.named(host)
     if name then
         return ("forge.hosts names %s for %s, but parley knows no such forge (it knows %s)"):format(name, host, known)
     end

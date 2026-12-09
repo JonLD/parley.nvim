@@ -224,9 +224,7 @@ local function check_forge(info)
     local Forge = require("parley.forge")
     local forge = Forge.of(remote.host)
     if not forge then
-        local named = vim.iter(pairs(require("parley.config").forge.hosts)):any(function(host)
-            return host:lower() == remote.host:lower()
-        end)
+        local named = Forge.named(remote.host:lower()) ~= nil
         health.warn(
             Forge.unknown(remote.host),
             not named and ('Set forge.hosts to name its forge, as { ["%s"] = "<forge name>" }'):format(remote.host)
