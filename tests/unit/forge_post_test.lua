@@ -9,6 +9,7 @@ local Post = require("parley.forge.post")
 local Store = require("parley.store")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
+local Write = require("parley.forge.write")
 
 -- A token no message would hold by chance.
 local TOKEN = "s3cret-TOKEN"
@@ -962,6 +963,29 @@ return {
         end,
     },
     {
+        "a folder whose request is for another repo says so, then to fetch first, for a post and post all",
+        function()
+            with_post({ stored = false }, function(p)
+                local file = vim.tbl_extend("force", request(p), {
+                    forge = "fake",
+                    host = "forge.example",
+                    repo = "group/other",
+                    fetched = "2026-12-08T09:00:00Z",
+                })
+                assert(Store.write_request(p.dir, file))
+                local t = draft(p, { first = 6 })
+                post(p, t)
+                Post.all(p.dir, { toplevel = p.root })
+                wait_idle(p)
+                H.eq(Fake.calls, {})
+                local msg = "parley: this thread folder's request is now for #7 in group/other on forge.example: fetch "
+                    .. "the request first: :Parley fetch"
+                H.eq(notes, { { msg, vim.log.levels.WARN }, { msg, vim.log.levels.WARN } })
+                kept(p, t)
+            end)
+        end,
+    },
+    {
         "a request no longer open refuses a new thread, a reply and post all",
         function()
             for _, state in ipairs({ "merged", "closed" }) do
@@ -1480,14 +1504,14 @@ return {
         end,
     },
     {
-        "Post.outcome reads each answer",
+        "Write.outcome reads each answer",
         function()
-            H.eq(Post.outcome(nil, nil, nil), "done")
-            H.eq(Post.outcome("could not connect", nil, true), "failed")
-            H.eq(Post.outcome("HTTP 400", 400, nil), "failed")
-            H.eq(Post.outcome("HTTP 499", 499, nil), "failed")
-            H.eq(Post.outcome("HTTP 502", 502, nil), "unknown")
-            H.eq(Post.outcome("the connection was reset", nil, nil), "unknown")
+            H.eq(Write.outcome(nil, nil, nil), "done")
+            H.eq(Write.outcome("could not connect", nil, true), "failed")
+            H.eq(Write.outcome("HTTP 400", 400, nil), "failed")
+            H.eq(Write.outcome("HTTP 499", 499, nil), "failed")
+            H.eq(Write.outcome("HTTP 502", 502, nil), "unknown")
+            H.eq(Write.outcome("the connection was reset", nil, nil), "unknown")
         end,
     },
     {

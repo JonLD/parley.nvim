@@ -117,10 +117,13 @@ the pattern a structural choice follows, or say that folke has none.
   `parley.ForgeDraft` (both paths, the side, each end's line numbers and kind) from which GitHub's path, side, line
   and start line can be made as well as GitLab's position. `lua/parley/forge/post.lua` keeps `M._run`'s order: ask
   where a write needs asking (post all; the post key asks only whether to post a draft off the diff as a general
-  comment, with `flow:select`), write, then fetch the folder (`Fetch.dir`), as `Api.refresh` does. post all asks with
-  `Util.ask`, a blocking yes or no whose question holds the list, No by default, where snacks opens
-  `Snacks.picker.util.confirm`. Resolving has no folke pattern (snacks resolves nothing); `lua/parley/forge/resolve.lua`
-  is a write flow shaped like a post's, after atlas's `set_thread_resolved` and gitlab.nvim's REST resolve.
+  comment, with `flow:select`), write, then fetch the folder (`Write.fetch_after`, through `Fetch.dir`), as
+  `Api.refresh` does. post all asks with `Util.ask`, a blocking yes or no whose question holds the list, No by
+  default, where snacks opens `Snacks.picker.util.confirm`. Resolving has no folke pattern (snacks resolves nothing);
+  `lua/parley/forge/resolve.lua` is a write flow shaped like a post's, after atlas's `set_thread_resolved` and
+  gitlab.nvim's REST resolve. snacks keeps `M._run` beside its actions, in its one module of writes; parley's writes
+  are in several modules, so the steps they share (`Write.request` and `Write.open_request`, `Write.outcome` and
+  `Write.reached`, `Write.fetch_after`, `Write.foreign`) take one of their own, `lua/parley/forge/write.lua`.
 - **A deadline on a wait:** sidekick `lua/sidekick/cli/terminal.lua` (`M:start`'s `ready` timer, with a deadline). A
   write flow's `flow:call` waits for each forge answer under a timer of its own ("A sequence of asynchronous calls").
 - **A sequence of asynchronous calls:** folke has no single way. snacks waits in a coroutine only inside a picker's
@@ -134,7 +137,7 @@ the pattern a structural choice follows, or say that folke has none.
   counts, and none once the flow has ended. `flow:call(name, ...)` calls the connected forge's `name` through
   `await`; in a write flow it waits at most two minutes for each answer (`Flow._write_limit_ms`, private, for
   tests), as sidekick's `ready` timer waits with a deadline, then returns an error with no status and nothing
-  unsent; a late answer is ignored. For the write call itself (`post`, `reply`, `comment`, `resolve`) `Post.outcome`
+  unsent; a late answer is ignored. For the write call itself (`post`, `reply`, `comment`, `resolve`) `Write.outcome`
   reads that as an outcome unknown; a `request` or `diff` call that times out fails the write, nothing sent (a post's
   mark is removed). Either way the flow ends and the folder's next write runs. The limit is per call, not per flow,
   so a long post all is not cut off while every answer comes; a fetch has none, as an explicit fetch replaces a
@@ -202,7 +205,7 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   request) and `resolve` (resolving or reopening a review thread). `lua/parley/forge/post.lua` holds the only calls
   of `post`, `reply` and `comment`, and `lua/parley/forge/resolve.lua` the only call of `resolve`. A write call's
   callback also gives `unsent`, true when the request certainly never reached the forge (from
-  `parley.HttpResult.unsent`), and `Post.outcome` reads its answer:
+  `parley.HttpResult.unsent`), and `Write.outcome` (`lua/parley/forge/write.lua`) reads its answer:
 
   | Answer | Outcome |
   | --- | --- |
@@ -254,8 +257,9 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   queued waits for them. An explicit fetch replaces a running or waiting one, which ends silently with "replaced by
   another fetch"; a quiet fetch gives way to any other, ending silently with "already fetching". A fetch checks
   `flow:fresh()` (no write started since its run began) before it applies a list, so the rule is written where it
-  is enforced. A write that may have reached the forge (done, or outcome unknown) fetches the folder from its `done`
-  (`Fetch.dir(dir, { after_write = true })`), so the claim orders that fetch after it.
+  is enforced. A write that may have reached the forge (done, or outcome unknown: `Write.reached`) fetches the folder
+  from its `done` (`Write.fetch_after`, which runs `Fetch.dir(dir, { after_write = true })`), so the claim orders that
+  fetch after it.
 - **Reading a diff.** folke has none: snacks' `gh/render` draws diffs, it does not pair lines.
   `lua/parley/forge/diff.lua` is a module of pure functions, as `carry` and `format` are, after gitsigns'
   `lua/gitsigns/hunks.lua` (`parse_diff_line`) and gitlab.nvim's `lua/gitlab/hunks.lua`: `Diff.hunks` reads a
@@ -361,22 +365,24 @@ and `apply`, `refetched`, `fetch` and `setup` forwarding to their modules), `for
 written into thread files, the posts whose outcome was unknown settled, and the fetch's counts), `forge/flow.lua`
 (`parley.ForgeFlow`, a flow on a forge run as a coroutine, the claim on each thread folder, and the way from a thread
 folder to a forge), `forge/fetch.lua` (the fetch, by thread folder or by buffer, and the fetch when a branch's first
-file is opened), `forge/post.lua` (posting a draft, a reply or a general comment, and post all), `forge/resolve.lua`
-(resolving a review thread on its forge), `forge/diff.lua` (a forge's unified diff read to pair a line's old and new
-numbers), `forge/http.lua` (a request through `curl`), `forge/remote.lua` (a checkout's host and repo),
-`forge/token.lua` (where a host's token comes from), `forge/ATLAS-LICENSE`, and a folder per provider,
+file is opened), `forge/write.lua` (the steps every write flow shares), `forge/post.lua` (posting a draft, a reply or
+a general comment, and post all), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
+forge's unified diff read to pair a line's old and new numbers), `forge/http.lua` (a request through `curl`),
+`forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
+`forge/ATLAS-LICENSE`, and a folder per provider,
 `forge/gitlab/` (`init.lua`, the provider and its write payloads; `api.lua`, its requests and paging; `map.lua`, its
 review threads as thread fields; `line_code.lua`, GitLab's code for a line of a diff). A module outside `forge/` reaches
 a forge feature by requiring `parley.forge.<module>` inside the function that uses it, as flash `commands.lua` returns
 `require("flash.plugins.treesitter").jump(opts)`: `actions` so requires `parley.forge.post` and `parley.forge.resolve`,
 and `health` `parley.forge.remote` and `parley.forge.token`. `forge/init.lua` keeps four forwards: `fetch`, for
 `:Parley fetch`; `setup`, called by parley's `setup`; `refetched`, which `actions` asks before deleting a review thread;
-and `apply`, which only tests call. A write flow's steps shared with resolve (asking for the open request, reading a
-write call's answer, the fetch after a write, refusing a thread of another repo, a range of lines in words) live in
-`forge/post.lua`, and `forge/resolve.lua` uses them from there, as snacks keeps `M._run` beside its actions in
-`gh/actions.lua`. Outside `lua/`, `claude/` is the Claude Code plugin (its `.claude-plugin/plugin.json`,
-`hooks/hooks.json`, and the `parley` skill with the tool's entry script, `skills/parley/parley.lua`), and
-`.claude-plugin/marketplace.json` makes the repo a marketplace for it.
+and `apply`, which only tests call. The steps every write flow shares (asking for the request and refusing one not
+open, reading a write call's answer and whether it may have reached the forge, the fetch after a write, refusing a
+thread of another repo) live in `forge/write.lua`, which `forge/post.lua` and `forge/resolve.lua` use; a range of lines
+in words is `Format.span`. snacks keeps `M._run` beside its actions in `gh/actions.lua`, its one module of writes;
+parley's writes are in several modules, so the steps they share take one of their own. Outside `lua/`, `claude/` is
+the Claude Code plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's
+entry script, `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 
 No folke plugin has a `.luarc.json`. flash, ts-comments and todo-comments carry a `.neoconf.json` (an older
 mechanism); the newer approach is that lazydev.nvim supplies the workspace libraries *(inference from the absence
@@ -1214,9 +1220,10 @@ parley:
   sidekick's `status.lua` keeps it: `forge/flow.lua` holds each thread folder's claim (the fetch running, the fetch
   waiting, the writes queued and the count of writes started) and who the user is on each host, and
   `forge/fetch.lua` the thread folders looked at for a first-open fetch this session, whatever the answer, with
-  when a failed one ended, so it is tried again after five minutes. `forge/post.lua` and `forge/resolve.lua` keep no
-  state of their own: each write's job (`parley.PostJob`, `parley.ResolveJob`) lives in its flow's `run` and `done`,
-  and what must outlast Neovim, the posting mark, is in the thread file.
+  when a failed one ended, so it is tried again after five minutes. `forge/write.lua`, `forge/post.lua` and
+  `forge/resolve.lua` keep no state of their own: each write's job (`parley.PostJob`, `parley.ResolveJob`, each a
+  `parley.WriteJob`) lives in its flow's `run` and `done`, and what must outlast Neovim, the posting mark, is in the
+  thread file.
 - `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
   connection, the folder's count of writes started when its run began, the timer of the write call it waits for
   (the write limit), and the last picker it opened with `flow:select`, whose answer outlives a dropped run, so the
@@ -1242,8 +1249,9 @@ Who may change what:
   with records (flash's `lua/flash/labeler.lua` sets `m.label = label` on a match, which-key's
   `lua/which-key/view.lua` sets `state.filter.expand = true`). A live thread's saved fields, those written to its
   file, are set by `threads.lua`'s setters (`Threads.set_reply`, `Threads.set_posting`, ...), which write the file;
-  the view and every other module set only `rt`. A draft's forge stamp too: `forge/post.lua` hands it to
-  `Threads.set_posting`, which writes it with the posting mark and puts both back when that write fails. A fetch and the tool change a thread read from its file inside `Store.update`'s `change`, never a live one.
+  the view and every other module set only `rt`. A draft's forge stamp is no exception: `forge/post.lua` hands it to
+  `Threads.set_posting`, which writes it with the posting mark and puts both back when that write fails. A fetch and
+  the tool change a thread read from its file inside `Store.update`'s `change`, never a live one.
 
 Per-window namespaces have no folke pattern: folke's plugins use one namespace per plugin or feature, shown in
 every window. A `CodeWin` needs extmarks shown in its own window only, so one buffer in two windows of different

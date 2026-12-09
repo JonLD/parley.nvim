@@ -72,7 +72,7 @@ end
 ---@param opts parley.FetchOpts
 ---@param fallback? parley.ForgeRequest
 ---@return parley.ForgeRequest
-local function open_request(flow, target, opts, fallback)
+local function branch_request(flow, target, opts, fallback)
     local forge, branch = target.forge, opts.checkout.branch
     local list, err, status = flow:call("open_requests", branch)
     if type(list) ~= "table" then
@@ -118,9 +118,9 @@ local function choose(flow, target, stored, opts)
         if request and request.state == "open" then
             return request
         end
-        return open_request(flow, target, opts, request)
+        return branch_request(flow, target, opts, request)
     end
-    return open_request(flow, target, opts)
+    return branch_request(flow, target, opts)
 end
 
 --- The fetch's body: reads the request stored in `dir`, connects, chooses the request, asks for its review threads,
@@ -199,10 +199,9 @@ end
 function M.dir(dir, opts)
     opts = opts or {}
     local checkout = opts.checkout
-    local target, err = Flow.target(dir, checkout and checkout.toplevel)
+    local target, _, err = Flow.target(dir, checkout and checkout.toplevel)
     if not target then
-        ---@cast err string
-        return refused(opts, err)
+        return refused(opts, assert(err))
     end
     local forge, host = target.forge, target.host
     if checkout and not opts.number and checkout.branch == "@detached" then

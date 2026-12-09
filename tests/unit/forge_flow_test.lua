@@ -769,18 +769,19 @@ return {
         end,
     },
     {
-        "target finds the forge of a checkout's origin, and gives the request stored for it",
+        "target finds the forge of a checkout's origin, and gives the request stored for it, or why there is none",
         function()
             with_fake({}, function()
                 local root = H.git_repo({ ["a.lua"] = { "x" } })
                 H.git(root, "remote", "add", "origin", "git@forge.example:group/repo.git")
                 local dir = H.tmpdir()
                 local expected = { forge = Forge.get("fake"), host = "forge.example", repo = "group/repo" }
-                H.eq(pack(Flow.target(dir, root)), { n = 2, expected, nil })
+                H.eq(pack(Flow.target(dir, root)), { n = 3, expected, nil, Flow.NO_REQUEST })
                 assert(Store.write_request(dir, REQUEST))
-                H.eq(pack(Flow.target(dir, root)), { n = 2, expected, REQUEST })
+                H.eq(pack(Flow.target(dir, root)), { n = 3, expected, REQUEST, nil })
                 assert(Store.write_request(dir, vim.tbl_extend("force", REQUEST, { repo = "group/other" })))
-                H.eq(pack(Flow.target(dir, root)), { n = 2, expected, nil })
+                local other = "this thread folder's request is now for #7 in group/other on forge.example"
+                H.eq(pack(Flow.target(dir, root)), { n = 3, expected, nil, other })
             end)
         end,
     },
@@ -789,9 +790,9 @@ return {
         function()
             with_fake({}, function()
                 local root = H.git_repo({ ["a.lua"] = { "x" } })
-                H.eq(pack(Flow.target(H.tmpdir(), root)), { n = 2, nil, "this checkout has no origin remote" })
+                H.eq(pack(Flow.target(H.tmpdir(), root)), { n = 3, nil, nil, "this checkout has no origin remote" })
                 H.git(root, "remote", "add", "origin", "git@other.example:group/repo.git")
-                H.eq(pack(Flow.target(H.tmpdir(), root)), { n = 2, nil, Forge.unknown("other.example") })
+                H.eq(pack(Flow.target(H.tmpdir(), root)), { n = 3, nil, nil, Forge.unknown("other.example") })
             end)
         end,
     },
@@ -800,13 +801,13 @@ return {
         function()
             with_fake({}, function()
                 local dir = H.tmpdir()
-                H.eq(pack(Flow.target(dir)), { n = 2, nil, "no request was fetched into this thread folder" })
+                H.eq(pack(Flow.target(dir)), { n = 3, nil, nil, "no request was fetched into this thread folder" })
                 assert(Store.write_request(dir, REQUEST))
                 local expected = { forge = Forge.get("fake"), host = "forge.example", repo = "group/repo" }
-                H.eq(pack(Flow.target(dir)), { n = 2, expected, REQUEST })
+                H.eq(pack(Flow.target(dir)), { n = 3, expected, REQUEST, nil })
                 assert(Store.write_request(dir, vim.tbl_extend("force", REQUEST, { forge = "nope" })))
                 local msg = "this thread folder's request is on nope, a forge parley does not know"
-                H.eq(pack(Flow.target(dir)), { n = 2, nil, msg })
+                H.eq(pack(Flow.target(dir)), { n = 3, nil, nil, msg })
             end)
         end,
     },

@@ -560,4 +560,28 @@ function M.ready_to_resolve(thread)
     return thread.kind == "ai" and not thread.resolved and last ~= nil and last.ready_to_resolve == true
 end
 
+--- Lines `first..last`, as "line 6" or "lines 3-4".
+---@param first integer
+---@param last integer
+---@return string
+function M.span(first, last)
+    return first == last and ("line %d"):format(first) or ("lines %d-%d"):format(first, last)
+end
+
+--- `lines`, ascending, as "line 6" or "lines 3-4, 7".
+---@param lines integer[]
+---@return string
+function M.line_list(lines)
+    local parts, i = {}, 1
+    while i <= #lines do
+        local j = i
+        while j < #lines and lines[j + 1] == lines[j] + 1 do
+            j = j + 1
+        end
+        table.insert(parts, i == j and tostring(lines[i]) or ("%d-%d"):format(lines[i], lines[j]))
+        i = j + 1
+    end
+    return (#lines == 1 and "line " or "lines ") .. table.concat(parts, ", ")
+end
+
 return M

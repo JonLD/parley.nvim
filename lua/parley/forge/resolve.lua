@@ -2,23 +2,20 @@
 -- fetched after; a thread not on a forge is resolved in its file only. No text is sent: an unsent reply stays a draft.
 local Flow = require("parley.forge.flow")
 local Format = require("parley.format")
-local Post = require("parley.forge.post")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
+local Write = require("parley.forge.write")
 
 local M = {}
 
 --- One resolve running: the review thread, where it goes, what it is set to, and how far it got.
----@class parley.ResolveJob
----@field dir string
+---@class parley.ResolveJob: parley.WriteJob
 ---@field id string
 ---@field target parley.ForgeTarget
 ---@field number integer the request the review thread is on
 ---@field thread_id string
 ---@field resolved boolean what the review thread is set to
 ---@field what string the review thread as the messages name it, less its request
----@field sent? true the write call was made, so it may have reached the forge
----@field outcome? "done"|"failed"|"unknown" how the write call's answer was read
 
 --- The resolve's body: asks for the request as it is now, then resolves or unresolves the review thread. Done, the
 --- thread's file is set and the thread folded or unfolded to match; failed, the flow fails and the thread is left as it
@@ -29,11 +26,11 @@ local M = {}
 ---@return nil, parley.FlowNote[]
 local function run(flow, job)
     local verb = job.resolved and "resolve" or "unresolve"
-    local request, ref = Post.request(flow, job.target, job.number, ("%s its review thread"):format(verb))
+    local request, ref = Write.request(flow, job.target, job.number, ("%s its review thread"):format(verb))
     local what = ("%s in %s"):format(job.what, ref)
     job.sent = true
     local _, err, status, unsent = flow:call("resolve", request, job.thread_id, job.resolved)
-    job.outcome = Post.outcome(err, status, unsent)
+    job.outcome = Write.outcome(err, status, unsent)
     if job.outcome == "failed" then
         flow:fail(("could not %s %s: %s"):format(verb, what, err), status)
     elseif job.outcome == "unknown" then
@@ -50,7 +47,7 @@ end
 --- After the resolve's flow: one that was done or may have been is fetched, so the folder shows what the forge holds.
 ---@param job parley.ResolveJob
 local function finished(job)
-    Post.fetch_after(job.dir, { job })
+    Write.fetch_after(job.dir, { job })
 end
 
 --- Resolves `thread`, or unresolves it when it is resolved. A fetched review thread is set so on its forge first, then
@@ -66,11 +63,11 @@ function M.toggle(thread, opts)
         return Threads.set_resolved(thread, not thread.resolved)
     end
     local dir = thread.rt.dir
-    local target, err = Flow.target(dir, opts.toplevel)
+    local target, _, err = Flow.target(dir, opts.toplevel)
     if not target then
-        return Util.warn(err --[[@as string]])
+        return Util.warn(assert(err))
     end
-    local other = Post.foreign(thread, target, "review thread", thread.resolved and "unresolve" or "resolve")
+    local other = Write.foreign(thread, target, "review thread", thread.resolved and "unresolve" or "resolve")
     if other then
         return Util.warn(other)
     end
@@ -86,7 +83,7 @@ function M.toggle(thread, opts)
         number = number,
         thread_id = thread.forge.thread_id,
         resolved = not thread.resolved,
-        what = ("the review thread on %s of %s"):format(Post.span(thread.first, thread.last), thread.path),
+        what = ("the review thread on %s of %s"):format(Format.span(thread.first, thread.last), thread.path),
     }
     Flow.start(dir, {
         kind = "write",

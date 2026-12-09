@@ -532,7 +532,7 @@ end
 --- writes its file at once and tells the listeners `event`. False and why when the file cannot be written: every
 --- named field is then put back.
 ---@param names string[]
----@param values table
+---@param values any[]
 ---@param event "updated"|"sent"
 ---@return boolean, string|nil err
 local function rewrite(thread, names, values, event)
@@ -559,8 +559,8 @@ local function rewrite(thread, names, values, event)
 end
 
 --- Writes `posting` as the thread's mark of a post started, or removes the mark when it is nil, saving at once; with
---- `stamp`, the thread is stamped with that forge in the same write. False and why when the file cannot be written:
---- the thread is then left as it was.
+--- `stamp`, which replaces the thread's forge and is for a thread that has none, the thread is stamped with that forge
+--- in the same write. False and why when the file cannot be written: the thread is then left as it was.
 ---@param posting parley.Posting|nil
 ---@param stamp? parley.ForgeRef
 ---@return boolean, string|nil err

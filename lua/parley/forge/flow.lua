@@ -414,17 +414,18 @@ function M.start(dir, opts)
     return self
 end
 
-local NO_REQUEST = "no request was fetched into this thread folder"
+--- Why a thread folder with no `request.json` has no stored request.
+M.NO_REQUEST = "no request was fetched into this thread folder"
 
 --- The request stored in thread folder `dir`, read now, when it is for `target`'s forge, host and repo; else nil and
---- why there is none, naming the request the folder holds when it is for another.
+--- why there is none: `M.NO_REQUEST`, or the request the folder holds when it is for another.
 ---@param dir string
 ---@param target parley.ForgeTarget
 ---@return parley.RequestFile|nil, string|nil err
 function M.stored(dir, target)
     local stored = Store.read_request(dir)
     if not stored then
-        return nil, NO_REQUEST
+        return nil, M.NO_REQUEST
     elseif stored.forge ~= target.forge.name or stored.host ~= target.host or stored.repo ~= target.repo then
         local forge = require("parley.forge").get(stored.forge)
         local ref = forge and forge.ref(stored.number) or stored.forge .. " " .. stored.number
@@ -435,35 +436,38 @@ end
 
 --- The forge a flow for thread folder `dir` reaches: with the checkout at `toplevel`, the forge serving its `origin`
 --- remote's host; without one, the forge, host and repo of the folder's `request.json`. Gives the target and the
---- request stored in the folder, when it is for that forge, host and repo; or nil and why there is no target.
+--- request stored in the folder, when it is for that forge, host and repo, else nil and why there is none, as
+--- `M.stored` says it; or nil, nil and why there is no target.
 ---@param dir string
 ---@param toplevel? string
----@return parley.ForgeTarget|nil, parley.RequestFile|string|nil stored_or_err
+---@return parley.ForgeTarget|nil, parley.RequestFile|nil stored, string|nil why
 function M.target(dir, toplevel)
     local Forge = require("parley.forge")
     local target ---@type parley.ForgeTarget
     if toplevel then
         local remote, err = Remote.of(toplevel)
         if not remote then
-            return nil, err
+            return nil, nil, err
         end
         local forge = Forge.of(remote.host)
         if not forge then
-            return nil, Forge.unknown(remote.host)
+            return nil, nil, Forge.unknown(remote.host)
         end
         target = { forge = forge, host = remote.host, repo = remote.repo }
     else
         local stored = Store.read_request(dir)
         if not stored then
-            return nil, NO_REQUEST
+            return nil, nil, M.NO_REQUEST
         end
         local forge = Forge.get(stored.forge)
         if not forge then
-            return nil, ("this thread folder's request is on %s, a forge parley does not know"):format(stored.forge)
+            local msg = "this thread folder's request is on %s, a forge parley does not know"
+            return nil, nil, msg:format(stored.forge)
         end
         target = { forge = forge, host = stored.host, repo = stored.repo }
     end
-    return target, (M.stored(dir, target))
+    local stored, why = M.stored(dir, target)
+    return target, stored, why
 end
 
 return M

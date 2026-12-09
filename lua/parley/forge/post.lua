@@ -4,13 +4,13 @@
 -- on its thread folder, and the folder is fetched after.
 local Carry = require("parley.carry")
 local Diff = require("parley.forge.diff")
-local Fetch = require("parley.forge.fetch")
 local Flow = require("parley.forge.flow")
 local Forge = require("parley.forge")
 local Format = require("parley.format")
 local Store = require("parley.store")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
+local Write = require("parley.forge.write")
 
 local M = {}
 
@@ -21,9 +21,8 @@ M.CHANGED = "Claude changed this draft: read it, then post again"
 local REFS = { "base_sha", "start_sha", "head_sha" }
 
 --- One post running: the draft, where it goes, the text and mark it was started with, and how far it got.
----@class parley.PostJob
+---@class parley.PostJob: parley.WriteJob
 ---@field thread parley.Thread the draft, as it was when the post started
----@field dir string
 ---@field id string
 ---@field target parley.ForgeTarget
 ---@field number integer the request posted to
@@ -32,33 +31,6 @@ local REFS = { "base_sha", "start_sha", "head_sha" }
 ---@field posting parley.Posting the mark in the draft's file
 ---@field general? true posted as a general comment
 ---@field label? string what the messages call the draft, "the draft" when nil
----@field sent? true a write call was made, so it may have reached the forge
----@field outcome? "done"|"failed"|"unknown" how the write call's answer was read
-
---- Lines `first..last`, as "line 6" or "lines 3-4".
----@param first integer
----@param last integer
----@return string
-local function span(first, last)
-    return first == last and ("line %d"):format(first) or ("lines %d-%d"):format(first, last)
-end
-M.span = span
-
---- `lines`, ascending, as "line 6" or "lines 3-4, 7".
----@param lines integer[]
----@return string
-local function line_list(lines)
-    local parts, i = {}, 1
-    while i <= #lines do
-        local j = i
-        while j < #lines and lines[j + 1] == lines[j] + 1 do
-            j = j + 1
-        end
-        table.insert(parts, i == j and tostring(lines[i]) or ("%d-%d"):format(lines[i], lines[j]))
-        i = j + 1
-    end
-    return (#lines == 1 and "line " or "lines ") .. table.concat(parts, ", ")
-end
 
 --- The lines of `first..last` of `old` that are rewritten or removed in `new`, as `Carry.carry` finds a range changed.
 ---@return integer[]
@@ -127,22 +99,6 @@ function M.can(thread)
     return true
 end
 
---- How a write call's answer is read: done with no error; failed, nothing posted, when the request never reached the
---- forge or the forge refused it (a 4xx); else, a 5xx (a proxy may answer one after the forge acted), no status or no
---- answer in time, the outcome is unknown.
----@param err string|nil
----@param status integer|nil
----@param unsent boolean|nil
----@return "done"|"failed"|"unknown"
-function M.outcome(err, status, unsent)
-    if not err then
-        return "done"
-    elseif unsent or (status and status >= 400 and status <= 499) then
-        return "failed"
-    end
-    return "unknown"
-end
-
 --- Where on the forge `thread`, a draft not posted yet, goes in `request`, whose changed files are `files`: its lines
 --- carried from its own base to the file at the request's head commit (new side) or base commit (old side), read from
 --- the local repo, then paired with the diff. Refuses, nil and why, a draft saved as outdated (before anything else), a
@@ -157,7 +113,7 @@ function M.locate(dir, thread, request, files)
     local forge = forge_of(thread)
     local ref = forge and forge.ref(request.number) or ("request %d"):format(request.number)
     local side, path = thread.side, thread.path
-    local lines = span(thread.first, thread.last)
+    local lines = Format.span(thread.first, thread.last)
     -- A save moves a draft whose lines went to where they were and bases it on the text saved, so carrying it from
     -- that base finds nothing changed: only the word it was saved with tells. Checked first, so such a draft is
     -- never offered as a general comment on lines it is known not to be on.
@@ -195,7 +151,7 @@ function M.locate(dir, thread, request, files)
         local differ = changed_lines(assert(mine), theirs, thread.first, thread.last)
         local verb = #differ == 1 and "differs" or "differ"
         local msg = "%s of %s %s from the %s of %s: the checkout differs from %s there"
-        return nil, msg:format(line_list(differ), path, verb, which, ref, forge and forge.title or "the forge")
+        return nil, msg:format(Format.line_list(differ), path, verb, which, ref, forge and forge.title or "the forge")
     elseif placed.last - placed.first ~= thread.last - thread.first then
         -- Lines only added between the range's ends leave every line of it unchanged, but the range grows.
         local how = placed.last - placed.first > thread.last - thread.first and "added" or "removed"
@@ -235,23 +191,6 @@ local function unmark(thread)
     local ok, err = Threads.set_posting(thread, nil)
     if not ok then
         Util.error(("could not remove the mark of a draft that was not posted: %s"):format(err))
-    end
-end
-
---- Whether `job`'s write call may have reached the forge: it was made, and its answer was not read as failed.
----@param job parley.PostJob|parley.ResolveJob
----@return boolean
-local function reached(job)
-    return job.sent == true and job.outcome ~= "failed"
-end
-
---- After a write flow on thread folder `dir`: fetches the folder when any of `jobs` may have reached the forge, so it
---- shows what the forge holds.
----@param dir string
----@param jobs (parley.PostJob|parley.ResolveJob)[]
-function M.fetch_after(dir, jobs)
-    if vim.iter(jobs):any(reached) then
-        Fetch.dir(dir, { after_write = true })
     end
 end
 
@@ -301,7 +240,7 @@ local function write(flow, job, ref, where, name, ...)
     mark(flow, job, vim.tbl_extend("force", job.posting, { at = Format.now() }))
     job.sent = true
     local result, err, status, unsent = flow:call(name, ...)
-    job.outcome = M.outcome(err, status, unsent)
+    job.outcome = Write.outcome(err, status, unsent)
     local what = job.label or "the draft"
     if job.outcome == "failed" then
         flow:fail(("could not post to %s, so %s is kept: %s"):format(ref, what, err), status)
@@ -359,42 +298,11 @@ local function general(flow, job, ref, request, thread, why)
     if index ~= 1 then
         flow:stop("not posted")
     end
-    local lines = { ("On `%s` %s:"):format(thread.path, span(thread.first, thread.last)), "" }
+    local lines = { ("On `%s` %s:"):format(thread.path, Format.span(thread.first, thread.last)), "" }
     vim.list_extend(lines, job.lines)
     job.lines, job.general = lines, true
     mark(flow, job, { lines = vim.deepcopy(lines), at = job.posting.at, general = true, number = job.number })
     return write(flow, job, ref, nil, "comment", request, lines)
-end
-
---- Connects to `target` and asks for request `number` as it is now, or fails saying it could not, to do `purpose`.
----@async
----@param flow parley.ForgeFlow
----@param target parley.ForgeTarget
----@param number integer
----@param purpose string what the request is asked for, as "post to it"
----@return parley.ForgeRequest, string ref
-function M.request(flow, target, number, purpose)
-    flow:connect(target)
-    local ref = target.forge.ref(number)
-    local request, err, status = flow:call("request", number)
-    if type(request) ~= "table" then
-        flow:fail(("could not fetch %s to %s: %s"):format(ref, purpose, err or "no answer"), status)
-    end
-    return request, ref
-end
-
---- Connects to `target` and asks for request `number` as it is now; fails or refuses unless it is open.
----@async
----@param flow parley.ForgeFlow
----@param target parley.ForgeTarget
----@param number integer
----@return parley.ForgeRequest, string ref
-local function open_request(flow, target, number)
-    local request, ref = M.request(flow, target, number, "post to it")
-    if request.state ~= "open" then
-        flow:refuse(("%s is %s, so nothing was posted"):format(ref, request.state))
-    end
-    return request, ref
 end
 
 --- The files `request` changes, as the forge gives them, or the flow fails. A commit fetched since one was found
@@ -432,7 +340,7 @@ local function post_new(flow, job, ref, request, thread, draft)
     if not vim.deep_equal(paths, job.posting.paths) then
         mark(flow, job, vim.tbl_extend("force", job.posting, { paths = paths }))
     end
-    local where = ("%s of %s"):format(span(thread.first, thread.last), thread.path)
+    local where = ("%s of %s"):format(Format.span(thread.first, thread.last), thread.path)
     return write(flow, job, ref, where, "post", request, draft)
 end
 
@@ -443,7 +351,7 @@ end
 ---@param job parley.PostJob
 ---@return parley.PostJob, parley.FlowNote[]
 local function run(flow, job)
-    local request, ref = open_request(flow, job.target, job.number)
+    local request, ref = Write.open_request(flow, job.target, job.number, "posted", "post to it")
     if job.thread_id then
         return write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines)
     end
@@ -473,7 +381,7 @@ local function close(job)
         return
     end
     ---@cast thread parley.Thread
-    if thread.posting and not reached(job) then
+    if thread.posting and not Write.reached(job) then
         unmark(thread)
     end
     Threads.set_post_running(job.thread, false)
@@ -483,34 +391,16 @@ end
 ---@param job parley.PostJob
 local function finished(job)
     close(job)
-    M.fetch_after(job.dir, { job })
+    Write.fetch_after(job.dir, { job })
 end
 
---- Why `thread`, stamped with a forge, is not for `target`'s forge, host and repo, or nil. The message calls the thread
---- `what`, "draft" when nil, and says to `verb` it, "post" when nil, from a checkout of its own repo.
----@param thread parley.Thread
----@param target parley.ForgeTarget
----@param what? string
----@param verb? string
----@return string|nil
-function M.foreign(thread, target, what, verb)
-    local stamp = thread.forge
-    if stamp and (stamp.name ~= target.forge.name or stamp.host ~= target.host or stamp.repo ~= target.repo) then
-        local msg = "this %s is for %s on %s, and this checkout's is %s on %s: %s it from a checkout of %s"
-        return msg:format(what or "draft", stamp.repo, stamp.host, target.repo, target.host, verb or "post", stamp.repo)
-    end
-end
-
---- What to say when thread folder `dir` holds no request fetched from `target`.
----@param dir string
----@param target parley.ForgeTarget
+--- What to say when the thread folder holds no request fetched from the target, `why` being why, as `Flow.target`
+--- gives it.
+---@param why string
 ---@return string
-local function unfetched(dir, target)
+local function unfetched(why)
     local msg = "fetch the request first: :Parley fetch"
-    if Store.read_request(dir) then
-        msg = ("%s: %s"):format(select(2, Flow.stored(dir, target)), msg)
-    end
-    return msg
+    return why == Flow.NO_REQUEST and msg or ("%s: %s"):format(why, msg)
 end
 
 --- A post of `thread`, the live draft, to request `number` on `target`, with the mark it starts with: its text as it
@@ -588,15 +478,15 @@ function M.one(thread, opts)
         return Util.warn(M.CHANGED)
     end
     local dir = thread.rt.dir
-    local target, stored = Flow.target(dir, opts.toplevel)
+    local target, stored, why_none = Flow.target(dir, opts.toplevel)
     if not target then
-        return Util.warn(stored --[[@as string]])
+        return Util.warn(assert(why_none))
     end
-    local other = M.foreign(thread, target)
+    local other = Write.foreign(thread, target)
     if other then
         return Util.warn(other)
-    elseif type(stored) ~= "table" then
-        return Util.warn(unfetched(dir, target))
+    elseif not stored then
+        return Util.warn(unfetched(assert(why_none)))
     end
     local job = new_job(thread, target, Format.is_fetched(thread) and thread.forge.number or stored.number)
     local failed, why_not = begin(job)
@@ -642,7 +532,7 @@ end
 ---@param what string
 ---@return string
 local function entry(thread, what)
-    return ("  %s %s: %s"):format(thread.path, span(thread.first, thread.last), what)
+    return ("  %s %s: %s"):format(thread.path, Format.span(thread.first, thread.last), what)
 end
 
 --- Whether thread `a` comes before `b` in path then line order.
@@ -682,7 +572,7 @@ local function left_out(thread, state)
     elseif thread.changed_by_claude then
         return M.CHANGED
     end
-    local other = M.foreign(thread, state.target)
+    local other = Write.foreign(thread, state.target)
     if other then
         return other
     elseif Format.is_fetched(thread) and thread.forge.number ~= state.number then
@@ -742,7 +632,7 @@ end
 ---@param state parley.PostAll
 ---@return nil, parley.FlowNote[]|nil
 local function run_all(flow, state)
-    local request, ref = open_request(flow, state.target, state.number)
+    local request, ref = Write.open_request(flow, state.target, state.number, "posted", "post to it")
     local candidates, left = gather(state)
     local files, missing ---@type parley.ForgeFileDiff[]|nil, string|nil
     local new = vim.iter(candidates):any(function(thread)
@@ -791,7 +681,7 @@ local function run_all(flow, state)
             ---@cast thread parley.Thread
             local job = new_job(thread, state.target, state.number)
             local noun = job.thread_id and "reply" or "draft"
-            job.label = ("the %s on %s of %s"):format(noun, span(thread.first, thread.last), thread.path)
+            job.label = ("the %s on %s of %s"):format(noun, Format.span(thread.first, thread.last), thread.path)
             local failed, msg = begin(job)
             if failed == "unmarked" then
                 flow:fail(assert(msg))
@@ -868,7 +758,7 @@ local function finished_all(state)
         end
         Util.notify(msg, posted == count and vim.log.levels.INFO or vim.log.levels.WARN)
     end
-    M.fetch_after(state.dir, state.jobs)
+    Write.fetch_after(state.dir, state.jobs)
 end
 
 --- Posts every review thread of thread folder `dir` with unsent text, open in a buffer or not, in path then line
@@ -886,11 +776,11 @@ function M.all(dir, opts)
     if #drafts(dir) == 0 then
         return Util.notify("no review draft in this thread folder has text to post")
     end
-    local target, stored = Flow.target(dir, opts.toplevel)
+    local target, stored, why_none = Flow.target(dir, opts.toplevel)
     if not target then
-        return Util.warn(stored --[[@as string]])
-    elseif type(stored) ~= "table" then
-        return Util.warn(unfetched(dir, target))
+        return Util.warn(assert(why_none))
+    elseif not stored then
+        return Util.warn(unfetched(assert(why_none)))
     end
     ---@type parley.PostAll
     local state = {

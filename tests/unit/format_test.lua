@@ -393,4 +393,13 @@ return {
             H.eq(Format.POSITION, { "path", "side", "first", "last", "base" })
         end,
     },
+    {
+        "span and line_list name lines in words",
+        function()
+            H.eq({ Format.span(6, 6), Format.span(3, 4) }, { "line 6", "lines 3-4" })
+            H.eq(Format.line_list({ 6 }), "line 6")
+            H.eq(Format.line_list({ 3, 4, 7 }), "lines 3-4, 7")
+            H.eq(Format.line_list({ 2, 5, 6, 7 }), "lines 2, 5-7")
+        end,
+    },
 }

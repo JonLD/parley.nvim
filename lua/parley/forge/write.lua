@@ -1,0 +1,98 @@
+-- The steps every write flow on a forge shares: asking for the request it writes to, reading its write call's answer,
+-- the fetch after it, and refusing a thread stamped for another forge, host or repo. Each write flow's module (post,
+-- resolve) makes its own write call and says what it did.
+local Fetch = require("parley.forge.fetch")
+
+local M = {}
+
+--- One write running, as each write flow's job holds it: the thread folder, and how far its write call got.
+---@class parley.WriteJob
+---@field dir string
+---@field sent? true a write call was made, so it may have reached the forge
+---@field outcome? "done"|"failed"|"unknown" how the write call's answer was read
+
+--- How a write call's answer is read: done with no error; failed, nothing written, when the request never reached the
+--- forge or the forge refused it (a 4xx); else, a 5xx (a proxy may answer one after the forge acted), no status or no
+--- answer in time, the outcome is unknown.
+---@param err string|nil
+---@param status integer|nil
+---@param unsent boolean|nil
+---@return "done"|"failed"|"unknown"
+function M.outcome(err, status, unsent)
+    if not err then
+        return "done"
+    elseif unsent or (status and status >= 400 and status <= 499) then
+        return "failed"
+    end
+    return "unknown"
+end
+
+--- Whether `job`'s write call may have reached the forge: it was made, and its answer was not read as failed.
+---@param job parley.WriteJob
+---@return boolean
+function M.reached(job)
+    return job.sent == true and job.outcome ~= "failed"
+end
+
+--- After a write flow on thread folder `dir`: fetches the folder when any of `jobs` may have reached the forge, so it
+--- shows what the forge holds.
+---@param dir string
+---@param jobs parley.WriteJob[]
+function M.fetch_after(dir, jobs)
+    if vim.iter(jobs):any(M.reached) then
+        Fetch.dir(dir, { after_write = true })
+    end
+end
+
+--- Connects to `target` and asks for request `number` as it is now, or fails saying it could not, to do `purpose`
+--- when given.
+---@async
+---@param flow parley.ForgeFlow
+---@param target parley.ForgeTarget
+---@param number integer
+---@param purpose? string what the request is asked for, as "post to it"
+---@return parley.ForgeRequest, string ref
+function M.request(flow, target, number, purpose)
+    flow:connect(target)
+    local ref = target.forge.ref(number)
+    local request, err, status = flow:call("request", number)
+    if type(request) ~= "table" then
+        local what = purpose and ("%s to %s"):format(ref, purpose) or ref
+        flow:fail(("could not fetch %s: %s"):format(what, err or "no answer"), status)
+    end
+    return request, ref
+end
+
+--- Connects to `target` and asks for request `number` as it is now, as `M.request` does; refuses, saying nothing was
+--- `verb`, unless it is open.
+---@async
+---@param flow parley.ForgeFlow
+---@param target parley.ForgeTarget
+---@param number integer
+---@param verb string what the write does, as "posted"
+---@param purpose? string what the request is asked for, as `M.request`'s
+---@return parley.ForgeRequest, string ref
+function M.open_request(flow, target, number, verb, purpose)
+    local request, ref = M.request(flow, target, number, purpose)
+    if request.state ~= "open" then
+        flow:refuse(("%s is %s, so nothing was %s"):format(ref, request.state, verb))
+    end
+    return request, ref
+end
+
+--- Why `thread`, stamped with a forge, is not for `target`'s forge, host and repo, or nil. The message calls the thread
+--- `what`, "draft" when nil, and says to `verb` it, "post" when nil, from a checkout of its own repo.
+---@param thread parley.Thread
+---@param target parley.ForgeTarget
+---@param what? string
+---@param verb? string
+---@return string|nil
+function M.foreign(thread, target, what, verb)
+    local stamp = thread.forge
+    if stamp and (stamp.name ~= target.forge.name or stamp.host ~= target.host or stamp.repo ~= target.repo) then
+        local msg = "this %s is for %s on %s, and this checkout's is %s on %s: %s it from a checkout of %s"
+        return msg:format(what or "draft", stamp.repo, stamp.host, target.repo, target.host, verb or "post", stamp.repo)
+    end
+end
+
+return M
