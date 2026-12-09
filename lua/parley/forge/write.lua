@@ -1,7 +1,9 @@
 -- The steps every write flow on a forge shares: finding where it writes, asking for the request it writes to, reading
 -- its write call's answer, the fetch after it, and refusing a thread stamped for another forge, host or repo or on a
 -- pending new review thread. Each write flow's module (post, resolve, pending, submit) makes its own write call and says
--- what it did.
+-- what it did. A write that fetches the folder even when its write call failed (a delete of a pending comment the
+-- forge no longer holds, a submit that sent a summary, which the forge may have kept as a pending comment) fetches
+-- through `Fetch.dir` itself, not `M.fetch_after`.
 local Fetch = require("parley.forge.fetch")
 local Flow = require("parley.forge.flow")
 local Forge = require("parley.forge")

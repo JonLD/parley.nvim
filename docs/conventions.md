@@ -108,22 +108,42 @@ the pattern a structural choice follows, or say that folke has none.
   `builtin` list) when first asked for, as trouble's `M.get` does. `Forge.of(host)` chooses one per host.
 - **A forge:** snacks `lua/snacks/gh/api.lua` (a pull request's review threads, the current branch's pull request,
   who the user is), `lua/snacks/gh/actions.lua` (a reply to a review comment, a comment on a diff line, a pending
-  review, and the refresh after each write; nothing resolves a review thread) and `lua/snacks/gh/types.lua`. Read
-  them for what a second forge needs; parley's departures are rulings.
+  review started and submitted, and the refresh after each write; nothing resolves a review thread, and nothing edits
+  or deletes a review comment) and `lua/snacks/gh/types.lua`. Read them for what a second forge needs; parley's
+  departures are rulings.
 - **Writing to a forge:** snacks `lua/snacks/gh/actions.lua`: `gh_reply_to_comment` (a reply to a review comment:
   its endpoint and `in_reply_to`, offered only where `enabled` says), `gh_diff_comment` (a comment on a diff line or
   range: path, side, line, start line, commit) and `M._run` (asks with its `confirm`, makes the request, then
   `Api.refresh`). A provider's `reply` and `post` are those two actions; `post` takes a forge-neutral
   `parley.ForgeDraft` (both paths, the side, each end's line numbers and kind) from which GitHub's path, side, line
   and start line can be made as well as GitLab's position. `lua/parley/forge/post.lua` keeps `M._run`'s order: ask
-  where a write needs asking (post all; the post key asks only whether to post a draft off the diff as a general
-  comment, with `flow:select`), write, then fetch the folder (`Write.fetch_after`, through `Fetch.dir`), as
-  `Api.refresh` does. post all asks with `Util.ask`, a blocking yes or no whose question holds the list, No by
-  default, where snacks opens `Snacks.picker.util.confirm`. Resolving has no folke pattern (snacks resolves nothing);
-  `lua/parley/forge/resolve.lua` is a write flow shaped like a post's, after atlas's `set_thread_resolved` and
-  gitlab.nvim's REST resolve. snacks keeps `M._run` beside its actions, in its one module of writes; parley's writes
-  are in several modules, so the steps they share (`Write.request` and `Write.open_request`, `Write.outcome` and
-  `Write.reached`, `Write.fetch_after`, `Write.foreign`) take one of their own, `lua/parley/forge/write.lua`.
+  where a write needs asking (post all as comments; the post key asks only whether to post a draft off the diff as a
+  general comment, with `flow:select`), write, then fetch the folder (`Write.fetch_after`, through `Fetch.dir`), as
+  `Api.refresh` does. post all as comments asks with `Util.ask`, a blocking yes or no whose question holds the list,
+  No by default, where snacks opens `Snacks.picker.util.confirm`; to the pending review it does not ask, as nothing
+  it posts reaches anyone. A post goes to the pending review as `gh_diff_comment` sends a comment into one
+  (`addPullRequestReviewThread` with the pending review's id), but chosen by `forge.post` or the command, where
+  snacks posts pending only once a review was started (a ruling). Resolving has no folke pattern (snacks resolves
+  nothing); `lua/parley/forge/resolve.lua` is a write flow shaped like a post's, after atlas's `set_thread_resolved`
+  and gitlab.nvim's REST resolve. Editing and deleting a pending comment have none either (snacks edits and deletes
+  no review comment): an edit is the thread's reply taken back by `:Parley edit` (`actions.edit`,
+  `Threads.take_back`) and posted by `post.lua` as `edit_pending`; a delete is a write flow in
+  `lua/parley/forge/pending.lua`, after `Util.ask`; a provider's `edit_pending` and `delete_pending` follow atlas's
+  `edit_comment` and `delete_comment`. Submitting
+  is `gh_submit_review` (`lua/parley/forge/submit.lua`): snacks asks the event with a picker, then the summary
+  (`edit = "body-file"`), then posts the review's event. parley first fetches the folder (`Fetch.dir`, whose `done`
+  starts the submit's write flow), so a post of unknown outcome settles, then reads the forge's `pending` list, and
+  asks the event in one `confirm()` question that holds the whole list, with the forge's `events` as buttons
+  (`Util.choose`, beside post all's `Util.ask`; a ruling), then the summary with `flow:input` (`vim.ui.input` through
+  the flow, as `flow:select` wraps `vim.ui.select`, so it needs nothing but Neovim), and reads `pending` again,
+  refusing a set of ids other than the one listed, before it calls `submit`. snacks keeps `M._run` beside its
+  actions, in its one module of writes; parley's writes are in several modules, so the steps they share
+  (`Write.target` and `Write.unfetched`, where a write goes or why it cannot; `Write.request` and
+  `Write.open_request`; `Write.outcome` and `Write.reached`; `Write.fetch_after`; `Write.foreign` and
+  `Write.still_pending`, the threads a write refuses) take one of their own, `lua/parley/forge/write.lua`. A write
+  that fetches even when its write call failed fetches through `Fetch.dir` itself, beside `Write.fetch_after`: a
+  delete the forge answers with a 404 (the comment was submitted or deleted), and a submit that sent a summary, which
+  the forge may hold as a pending comment however the submit ended.
 - **A deadline on a wait:** sidekick `lua/sidekick/cli/terminal.lua` (`M:start`'s `ready` timer, with a deadline). A
   write flow's `flow:call` waits for each forge answer under a timer of its own ("A sequence of asynchronous calls").
 - **A sequence of asynchronous calls:** folke has no single way. snacks waits in a coroutine only inside a picker's
@@ -137,13 +157,15 @@ the pattern a structural choice follows, or say that folke has none.
   counts, and none once the flow has ended. `flow:call(name, ...)` calls the connected forge's `name` through
   `await`; in a write flow it waits at most two minutes for each answer (`Flow._write_limit_ms`, private, for
   tests), as sidekick's `ready` timer waits with a deadline, then returns an error with no status and nothing
-  unsent; a late answer is ignored. For the write call itself (`post`, `reply`, `comment`, `resolve`) `Write.outcome`
-  reads that as an outcome unknown; a `request` or `diff` call that times out fails the write, nothing sent (a post's
-  mark is removed). Either way the flow ends and the folder's next write runs. The limit is per call, not per flow,
-  so a long post all is not cut off while every answer comes; a fetch has none, as an explicit fetch replaces a
-  stuck one. `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run:
+  unsent; a late answer is ignored. For the write call itself (`post`, `reply`, `comment`, `resolve`,
+  `edit_pending`, `delete_pending`, `submit`) `Write.outcome` reads that as an outcome unknown; a `request`, `diff`
+  or `pending` call that times out fails the write, nothing sent (a post's mark is removed). Either way the flow ends
+  and the folder's next write runs. The limit is per call, not per flow, so a long post all is not cut off while
+  every answer comes; a fetch has none, as an explicit fetch replaces a stuck one. `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run:
   a run dropped while the picker is open (a fetch a write dropped) leaves it open, and the re-run, given the same
-  items, takes the answer instead of asking again; an answer given once the flow has ended is ignored. A flow's body
+  items, takes the answer instead of asking again; an answer given once the flow has ended is ignored.
+  `flow:input(opts)` asks for a line of text with `vim.ui.input` the same way, its answer kept for a re-run given the
+  same `opts`. A flow's body
   notifies nothing itself but a failed write of a thread file, said where it happens (a post's mark that cannot be
   removed, `unmark` in `forge/post.lua`): it returns its messages as `parley.FlowNote`s (`{ msg, level? }`, INFO when no
   level), or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the level given, else
@@ -195,17 +217,30 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   its `label` and `words` (`{ thread, draft }`) for a review thread's header and gutter sign, read through
   `Forge.display`, which gives the neutral `RV`, "review thread" and "review draft, not posted" for a thread naming
   no forge parley knows (as trouble's sources each carry their own display config, `lua/trouble/sources/*.lua`);
-  `serves` and `env_token` for a host; the read calls `user`, `open_requests`, `request` and `threads`, the last
-  giving each inline review thread as a `parley.ForgeThread`, whose comments carry their time as the forge wrote it
-  (`apply` reads it, keeps one it cannot read as it is, and takes now for a missing one, so no provider can make it
-  throw); `diff`, each file a request changes as a `parley.ForgeFileDiff`, its unified diff text nil when the forge
-  left it out (too large, collapsed) and `""` when it shows no line: a file only renamed, or a new or deleted file
-  with no text to show, which is refused as one left out; and the write calls `post` (a new review
-  thread at a `parley.ForgeDraft`), `reply` (a comment in a review thread), `comment` (a general comment on the
-  request) and `resolve` (resolving or reopening a review thread). `lua/parley/forge/post.lua` holds the only calls
-  of `post`, `reply` and `comment`, and `lua/parley/forge/resolve.lua` the only call of `resolve`. A write call's
-  callback also gives `unsent`, true when the request certainly never reached the forge (from
-  `parley.HttpResult.unsent`), and `Write.outcome` (`lua/parley/forge/write.lua`) reads its answer:
+  `serves` and `env_token` for a host; `pending_general`, whether the forge can hold a general comment pending, and
+  `events`, what its `submit` can set (`"comment"`, `"approve"`, `"request_changes"`), the only ones a submit offers,
+  as a trouble source carries its own config; the read calls `user`, `open_requests`, `request` and `threads`, the
+  last giving each inline review thread as a `parley.ForgeThread`, the user's pending comments among its comments
+  (`pending = true`), whose comments carry their time as the forge wrote it (`apply` reads it, keeps one it cannot
+  read as it is, and for a missing one takes the time the thread file holds for the comment's forge id, else now, so
+  a pending comment the forge gives no time keeps its time over fetches, and no provider can make it throw); `pending`,
+  every pending comment of the user's on a request, inline and general, as `parley.ForgePending`, the list a submit
+  shows and the set it checks before publishing; `diff`, each file a request changes as a `parley.ForgeFileDiff`, its
+  unified diff text nil when the forge left it out (too large, collapsed) and `""` when it shows no line: a file only
+  renamed, or a new or deleted file with no text to show, which is refused as one left out; and the write calls
+  `post` (a new review thread at a `parley.ForgeDraft`), `reply` (a comment in a review thread), `comment` (a general
+  comment on the request), each taking `opts = { pending? }` before its callback, `pending` holding it in the user's
+  pending review; `resolve` (resolving or reopening a review thread); `edit_pending` and `delete_pending` (new text
+  for a pending comment, and deleting one, by its forge id); and `submit` (publishing the pending comments a
+  `parley.ForgeReview` lists, by id, with its event and summary). A pending new review thread, every comment of it
+  pending, has the forge's id for it where the forge gives one; where it gives none until the review is submitted, the
+  provider makes a stand-in that never equals a review thread's id and sets `forge.pending` on the thread's ref, so
+  `apply` knows the id changes on submit, and nothing is written to it but an edit of its comment
+  (`Write.still_pending`). `lua/parley/forge/post.lua` holds the only calls of `post`, `reply`, `comment` and
+  `edit_pending`, `lua/parley/forge/resolve.lua` the only call of `resolve`, `lua/parley/forge/pending.lua` of
+  `delete_pending`, and `lua/parley/forge/submit.lua` of `pending` and `submit`. A write call's callback also gives
+  `unsent`, true when the request certainly never reached the forge (from `parley.HttpResult.unsent`), and
+  `Write.outcome` (`lua/parley/forge/write.lua`) reads its answer:
 
   | Answer | Outcome |
   | --- | --- |
@@ -218,15 +253,16 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   forges are the names in `init.lua`'s `builtin` list, each registered from `parley.forge.<name>` when first asked
   for. Adding a forge, GitHub say, takes a folder `lua/parley/forge/github/` whose `init.lua` returns a
   `parley.Forge` (`serves` taking `github.com`, `env_token` reading the forge's own environment variable, its `label`
-  and `words`, the read and write calls made through `Http.request` with the forge's own authorisation header and
-  paging, its own mapping of review comments to `parley.ForgeThread`, writing the user's comments as `You` and no
-  reviewer as `You` or `Claude` (`Format.OWN_AUTHORS`, `Format.is_own`), since `apply` settles a post by its `You`
-  comment and the tool prints those two authors' comments as they are where it quotes a reviewer's, and of a
-  `parley.ForgeDraft` to its payload),
-  its name in `builtin`, and a paragraph of the README. Nothing in `threads`, `store`, `format`, `carry`, the view,
-  the tool, `apply`, `diff`, `post`, `resolve`, the flow or the fetch changes. GitLab's own `line_code` (a range end's
-  `sha1(path)_<old>_<new>`) is in `lua/parley/forge/gitlab/line_code.lua`, a pure-Lua SHA-1 on LuaJIT's `bit`
-  adapted from atlas's; folke has none. `Http.request` takes any of `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, and
+  and `words`, its `pending_general` and `events`, the read and write calls made through `Http.request` with the
+  forge's own authorisation header and paging, a stand-in id for a pending new review thread only where the forge
+  has no id for it, its own mapping of review comments to `parley.ForgeThread`, writing the user's comments as `You`
+  and no reviewer as `You` or `Claude` (`Format.OWN_AUTHORS`, `Format.is_own`), since `apply` settles a post by its
+  `You` comment and the tool prints those two authors' comments as they are where it quotes a reviewer's, and of a
+  `parley.ForgeDraft` to its payload), its name in `builtin`, and a paragraph of the README. Nothing in `threads`,
+  `store`, `format`, `carry`, the view, the tool, `apply`, `diff`, `post`, `resolve`, `pending`, `submit`, the flow
+  or the fetch changes. GitLab's own `line_code` (a range end's `sha1(path)_<old>_<new>`) is in
+  `lua/parley/forge/gitlab/line_code.lua`, a pure-Lua SHA-1 on LuaJIT's `bit` adapted from atlas's; folke has none.
+  `Http.request` takes any of `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, and
   a table `body`, sent as JSON in the config text on standard input as `data-raw` (never `data`, which would read a
   leading `@` as a file name), with a `Content-Type: application/json` header unless the request sets one. A 2xx
   answer with an empty body is no data, not an error. A result's `unsent` is set only when the request certainly
@@ -248,10 +284,11 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   refreshes in the order they arrive and deletes nothing. A fetch deletes the thread files of review threads gone
   from the forge, so `lua/parley/forge/flow.lua` keeps one rule per thread folder: a list of review threads is
   applied only if no write to the folder was in flight at any moment since the list was asked for. Writes (a post, a
-  reply, a resolve) queue, one at a time in the order started, and are never dropped, as a cut-off write's outcome
-  is unknown. So that a write whose forge call never answers cannot hold the queue, each forge call of a write waits
-  at most two minutes (`flow:call`): the write call itself then ends the write as outcome unknown, and a `request`
-  or `diff` call as failed, nothing sent; either way the next write runs. A write drops
+  reply, an edit or a delete of a pending comment, a resolve, a submit) queue, one at a time in the order started,
+  and are never dropped, as a cut-off write's outcome is unknown. So that a write whose forge call never answers
+  cannot hold the queue, each forge call of a write waits at most two minutes (`flow:call`): the write call itself
+  then ends the write as outcome unknown, and a `request`, `diff` or `pending` call as failed, nothing sent; either
+  way the next write runs. A write drops
   a running fetch: its late answers are ignored and its `curl` is left to finish, and it runs again from the start
   once the folder's writes are done, its `done` called once, when that run ends. A fetch started while writes are
   queued waits for them. An explicit fetch replaces a running or waiting one, which ends silently with "replaced by
@@ -259,7 +296,11 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   `flow:fresh()` (no write started since its run began) before it applies a list, so the rule is written where it
   is enforced. A write that may have reached the forge (done, or outcome unknown: `Write.reached`) fetches the folder
   from its `done` (`Write.fetch_after`, which runs `Fetch.dir(dir, { after_write = true })`), so the claim orders that
-  fetch after it.
+  fetch after it. A delete of a pending comment the forge answered with a 404, and a submit that sent a summary, run
+  `Fetch.dir` from their `done` themselves, as they fetch even when the write call failed. A submit also fetches before
+  its write: it starts its write flow from the `done` of a `Fetch.dir`, whatever that fetch's result, so a post of
+  unknown outcome settles before the pending comments are listed, and the claim's rules hold for that fetch as for
+  any other.
 - **Reading a diff.** folke has none: snacks' `gh/render` draws diffs, it does not pair lines.
   `lua/parley/forge/diff.lua` is a module of pure functions, as `carry` and `format` are, after gitsigns'
   `lua/gitsigns/hunks.lua` (`parse_diff_line`) and gitlab.nvim's `lua/gitlab/hunks.lua`: `Diff.hunks` reads a
@@ -276,25 +317,48 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   count as a change), and a commit not in the repo.
 - **A post whose outcome is unknown.** folke has none, nor has any other plugin looked at. A post must never be
   posted twice nor lost, so the draft's file is marked before anything is sent: `posting` (`parley.Posting`,
-  `{ lines, at, number?, paths?, general? }`: the exact lines to post, when, the request, for a new review thread
-  the paths it is sent at, and whether it went as a general comment), written through `Store.update` when the key is
-  pressed; if it cannot be written, nothing is sent. While it is set the reply is not modifiable, the post commands
-  refuse the draft and the tool's `draft` refuses it, so what is posted is the text at the key press. The header
-  says `posting` while the write runs in this Neovim (`rt.post_running`), else `may have been posted`; the header, the
-  post commands and delete read that state from `Format.post_state`, and the tool, which cannot know whether a post
-  runs, says both in one flag. Every post rewrites `at` just before its send, as it may wait behind another write. A
-  failed write removes the mark; an unknown one keeps it, and rewrites `at` to the moment the outcome became unknown,
-  as a write call can end a minute or more after it was made. The next fetch settles it, in `Apply.apply` (its local
-  `settle`), before files are matched, for each file of the request's forge, host and repo whose mark is set: a reply is
-  found as a comment of `You`'s with the mark's lines that the file does not hold yet (one with a forge id the file
-  lacks, or one more such comment than the file holds), and its reply is cleared; a new review thread is found, only for
-  the request its mark names (a mark naming none is never settled as a new review thread), as a review thread no file
-  holds whose first comment is `You`'s with the mark's lines, on one of its paths, a draft on that review thread's side
-  and lines taking it first, and the draft's file takes its `thread_id`. Side and lines are not otherwise compared, as a
-  provider reads a position back its own way. Lines compare without trailing blank lines and with `\r\n` as `\n`. A
-  miss removes the mark only from a fetch that started at least a minute after `at` (a proxy's 502 can come while
-  the forge is still acting), and a general comment's mark is never settled, as a fetch does not see general
-  comments; delete discards it. The mark is in the file, so it survives a restart.
+  `{ lines, at, number?, paths?, general?, pending?, comment_id? }`: the exact lines to post, when, the request, for
+  a new review thread the paths it is sent at, whether it went as a general comment, whether it went to the pending
+  review, and for an edit of a pending comment that comment's forge id), written through `Store.update` when the key
+  is pressed; if it cannot be written, nothing is sent. While it is set the reply is not modifiable, the post
+  commands refuse the draft and the tool's `draft` refuses it, so what is posted is the text at the key press. The
+  header says `posting` while the write runs in this Neovim (`rt.post_running`), else `may have been posted`; the
+  header, the post commands and delete read that state from `Format.post_state`, and the tool, which cannot know
+  whether a post runs, says both in one flag. Every post rewrites `at` just before its send, as it may wait behind
+  another write. A failed write removes the mark; an unknown one keeps it, and rewrites `at` to the moment the
+  outcome became unknown, as a write call can end a minute or more after it was made. A pending post is marked and
+  settled as a live one is, as what it adds is a `You` comment with the posted text.
+
+  An edit of a pending comment is the thread's reply: `:Parley edit` (`Threads.take_back`) makes the comment's text
+  the reply, saves `thread.editing = { comment_id }`, and takes the comment out of the file's comments, so the file
+  holds no copy of it while it is edited; a fetch leaves it out too, as its text is in the reply. The comment taken
+  back is kept in memory (`rt.taken_back`), so discarding the edit puts it back; one taken back before a restart comes
+  back only with a fetch, which the discard runs (`Pending.discard`). Posting the edit calls `edit_pending` in either
+  mode, as an edit reaches no one, and done, `Threads.posted` adds the comment back with the new text and clears the
+  reply, mark and `editing`. A 404 on it (the comment was submitted, or deleted on the forge) keeps the reply as an
+  edit of none (`Threads.set_editing(thread, nil)`), so posting again adds a new comment; when the comment was a
+  pending new review thread's, the file is made a draft again (`Threads.make_draft`: its forge ref back to the
+  forge, host and repo, `editing` cleared), so posting again adds a new review thread on its lines.
+
+  The next fetch settles a post of unknown outcome, in `Apply.apply` (its local `settle`), before files are matched,
+  for each file of the request's forge, host and repo whose mark is set: a reply is found as a comment of `You`'s
+  with the mark's lines that the file does not hold yet (one with a forge id the file lacks, or one more such comment
+  than the file holds), and its reply is cleared; an edit is found when the comment with the mark's `comment_id`
+  holds the mark's lines, and its reply, mark and `editing` are cleared; a new review thread is found, only for the
+  request its mark names (a mark naming none is never settled as a new review thread), as a review thread no file
+  holds whose first comment is `You`'s with the mark's lines, on one of its paths, a draft on that review thread's
+  side and lines taking it first, and the draft's file takes its `thread_id`. Side and lines are not otherwise
+  compared, as a provider reads a position back its own way. Lines compare without trailing blank lines and with
+  `\r\n` as `\n`. A miss removes the mark only from a fetch that started at least a minute after `at` (a proxy's 502
+  can come while the forge is still acting), and a general comment's mark is never settled, as a fetch does not see
+  general comments; delete discards it. The mark is in the file, so it survives a restart.
+
+  Before `settle`, `Apply.apply`'s local `carry` carries each pending new review thread over the submit of its review,
+  where the forge then gives it another id: a file whose review thread is a pending one (`forge.pending`) that is no
+  longer given takes the first review thread given that no file holds whose first comment is `You`'s with the text of
+  the file's first comment, on the file's path. Files are carried in id order, each put under the id of the review
+  thread it takes, so no two files take one; nothing is carried when an entry given names no review thread, as the
+  pending one may then be among them. Not found, the file is gone as any other is.
 - **Which processes may block.** Local `git` is run and waited for (`run_git` in `lua/parley/store.lua`,
   `Remote.of` in `lua/parley/forge/remote.lua`), as sidekick's `Util.exec` (`lua/sidekick/util.lua`) and snacks'
   `lua/snacks/gitbrowse.lua` wait on local commands, without a time limit. A request to a forge (`Http.request`)
@@ -366,19 +430,24 @@ written into thread files, the posts whose outcome was unknown settled, and the 
 (`parley.ForgeFlow`, a flow on a forge run as a coroutine, the claim on each thread folder, and the way from a thread
 folder to a forge), `forge/fetch.lua` (the fetch, by thread folder or by buffer, and the fetch when a branch's first
 file is opened), `forge/write.lua` (the steps every write flow shares), `forge/post.lua` (posting a draft, a reply or
-a general comment, and post all), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
+a general comment, to the pending review or as a comment, an edit of a pending comment, and post all),
+`forge/pending.lua` (deleting a pending comment on its forge, and discarding a reply, which for an edit of a pending
+comment may fetch the comment back; taking one back to edit is in `actions` and `threads`), `forge/submit.lua`
+(submitting the pending review), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
 forge's unified diff read to pair a line's old and new numbers), `forge/http.lua` (a request through `curl`),
 `forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
 `forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/` (`init.lua`, the provider and its write payloads;
 `api.lua`, its requests and paging; `map.lua`, its review threads as thread fields; `line_code.lua`, GitLab's code for a
 line of a diff). A module outside `forge/` reaches a forge feature by requiring `parley.forge.<module>` inside the
 function that uses it, as flash `commands.lua` returns `require("flash.plugins.treesitter").jump(opts)`: `actions` so
-requires `parley.forge.post` and `parley.forge.resolve`, and `health` `parley.forge.remote` and `parley.forge.token`.
+requires `parley.forge.post`, `parley.forge.pending`, `parley.forge.submit` and `parley.forge.resolve`, and `health`
+`parley.forge.remote` and `parley.forge.token`.
 `forge/init.lua` keeps four forwards: `fetch`, for `:Parley fetch`; `setup`, called by parley's `setup`; `refetched`,
 which `actions` asks before deleting a review thread; and `apply`, which only tests call. The steps every write flow
-shares (asking for the request and refusing one not open, reading a write call's answer and whether it may have reached
-the forge, the fetch after a write, refusing a thread of another repo) live in `forge/write.lua`, which `forge/post.lua`
-and `forge/resolve.lua` use; a range of lines in words is `Format.span`. Outside `lua/`, `claude/` is the Claude Code
+shares (where it writes, asking for the request and refusing one not open, reading a write call's answer and whether
+it may have reached the forge, the fetch after a write, refusing a thread of another repo or a pending new review
+thread) live in `forge/write.lua`, which `forge/post.lua`, `forge/pending.lua`, `forge/submit.lua` and
+`forge/resolve.lua` use; a range of lines in words is `Format.span`. Outside `lua/`, `claude/` is the Claude Code
 plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's entry script,
 `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 
@@ -900,7 +969,8 @@ prefix there, as flash has no title wrapper).
 
 **Parley's ruling:** parley's messages start with `parley: ` as well as carrying the title `parley.nvim`, as plain
 `vim.notify` drops the title and only a notifier plugin draws it. `lua/parley/util.lua` has `notify`, `warn`,
-`error` and `error_once`, and `ask`, a blocking yes or no; every user-facing message goes through it.
+`error` and `error_once`, `ask`, a blocking yes or no, and `choose`, a blocking question with buttons; every
+user-facing message goes through it.
 
 Checklist:
 - [ ] One notify helper; `title` is the plugin name.
@@ -1218,10 +1288,11 @@ parley:
   sidekick's `status.lua` keeps it: `forge/flow.lua` holds each thread folder's claim (the fetch running, the fetch
   waiting, the writes queued and the count of writes started) and who the user is on each host, and
   `forge/fetch.lua` the thread folders looked at for a first-open fetch this session, whatever the answer, with
-  when a failed one ended, so it is tried again after five minutes. `forge/write.lua`, `forge/post.lua` and
-  `forge/resolve.lua` keep no state of their own: each write's job (`parley.PostJob`, `parley.ResolveJob`, each a
-  `parley.WriteJob`) lives in its flow's `run` and `done`, and what must outlast Neovim, the posting mark, is in the
-  thread file.
+  when a failed one ended, so it is tried again after five minutes. `forge/write.lua`, `forge/post.lua`,
+  `forge/pending.lua`, `forge/submit.lua` and `forge/resolve.lua` keep no state of their own: each write's job
+  (`parley.PostJob`, `parley.DeleteJob`, `parley.SubmitJob`, `parley.ResolveJob`, each a `parley.WriteJob`) lives in
+  its flow's `run` and `done`, and what must outlast Neovim, the posting mark and the edit of a pending comment
+  (`editing`), is in the thread file.
 - `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
   connection, the folder's count of writes started when its run began, the timer of the write call it waits for
   (the write limit), and the last picker it opened with `flow:select`, whose answer outlives a dropped run, so the
@@ -1290,8 +1361,15 @@ Where parley departs from folke on purpose. Each is also stated where it applies
 - **Forge flows are coroutines run by `parley.ForgeFlow`** (`lua/parley/forge/flow.lua`), where folke has no single
   way: snacks waits in a coroutine only inside a picker's finder, and sidekick has no coroutine ("A sequence of
   asynchronous calls").
-- **A blocking yes or no (`Util.ask`) before post all**, its list in the question, No by default, where snacks'
-  `M._run` opens `Snacks.picker.util.confirm` ("Writing to a forge").
+- **A blocking yes or no (`Util.ask`) before post all as comments**, its list in the question, No by default, where
+  snacks' `M._run` opens `Snacks.picker.util.confirm` ("Writing to a forge"). Post all to the pending review does not
+  ask, as nothing it posts reaches anyone.
+- **Posting is pending by default, chosen by `forge.post`** (`"pending"` or `"comment"`, and once by the command),
+  where snacks' `gh_diff_comment` posts pending only once a review was started with `gh_start_review`: a forge's
+  pending review may have no start, its pending comments being the review ("Writing to a forge").
+- **Submit lists the pending comments in a `confirm()` question with the forge's events as buttons**
+  (`Util.choose`), as post all asks with `Util.ask`, not with a picker as snacks' `gh_submit_review` does: a
+  picker's prompt is cut to one line, and a submit must never publish what was not shown ("Writing to a forge").
 - **A transport notifies nothing; the flow decides what the user hears.** `Http.request` and `Token.get` give a
   failure back to their caller, where snacks' `lua/snacks/gh/api.lua` and sidekick's `Util.exec` notify ("Forges").
 - **`Forge.register` replaces a forge registered before under the name**, where trouble's `M.register`

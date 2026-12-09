@@ -92,17 +92,23 @@ local M = {}
 
 ---@alias parley.ForgeEvent "comment"|"approve"|"request_changes"
 
---- What a provider module returns. `threads` gives every inline review thread or nil: never a part of them, the user's
---- pending comments among them; `pending` every pending comment of the user's on the request, inline and general; and
---- `diff` every file the request changes. Every `cb` runs on the main loop, and gives the HTTP status with an error
---- that has one. The write calls also give `unsent` with an error when the request certainly never reached the forge,
---- and on success: `post`, a new review thread, `{ thread_id, comment_id }`, pending, the thread id a stand-in where
---- the forge gives none; `reply`, a comment in a review thread, and `comment`, a comment on the request not on a line,
---- `{ comment_id }`; `resolve`, resolving or reopening a review thread, `edit_pending`, new text for a pending
---- comment, and `delete_pending`, `{}`; `submit`, publishing the pending comments listed and setting the event,
---- `{}`, or `{ approved = false, why }` when they were published but an approval made as a second call failed. A
---- submit whose publish was refused or never sent after it added the summary as a pending comment says so at the end
---- of its error.
+--- What a provider module returns. Every `cb` runs on the main loop, and gives the HTTP status with an error that has
+--- one. The read calls give, or nil:
+--- - `threads`: every inline review thread, never a part of them, the user's pending comments among them;
+--- - `pending`: every pending comment of the user's on the request, inline and general;
+--- - `diff`: every file the request changes.
+--- The write calls also give `unsent` with an error when the request certainly never reached the forge, and on
+--- success:
+--- - `post`, a new review thread: `{ thread_id, comment_id }`; pending, the thread id is a stand-in where the forge
+---   gives none;
+--- - `reply`, a comment in a review thread, and `comment`, a comment on the request not on a line: `{ comment_id }`;
+--- - `resolve`, resolving or reopening a review thread; `edit_pending`, new text for a pending comment;
+---   `delete_pending`: `{}`;
+--- - `submit`, publishing the pending comments listed and setting the event: `{}`, or `{ approved = false, why }`
+---   when they were published but an approval made as a second call failed. Its `unsent` also covers a submit that
+---   never sent its publish, as the forge answered the summary's pending comment with no id: nothing was published.
+---   A submit whose publish was refused or never sent after it added the summary as a pending comment says so at the
+---   end of its error.
 ---@class parley.Forge
 ---@field name string its key in `M.forges` and in thread files, set by `M.register`
 ---@field title string the forge's name for messages

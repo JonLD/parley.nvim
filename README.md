@@ -20,6 +20,8 @@ branch, and follow their lines as the code changes.
 - Posts your review drafts as new review threads on their lines, and your replies into fetched ones, only when you
   ask, after checking the lines against the merge request's diff; resolves and unresolves review threads on the
   forge. A post whose outcome is unknown is never posted twice: the next fetch settles it.
+- Posts to your pending review by default, which only you see: edit or delete a pending comment from Neovim, then
+  submit the review once, with `:Parley submit`, so reviewers get one notification for it.
 - Works in diffs, including diffview.nvim panes, when diffview is installed (it is optional). Parley supports the
   maintained fork, [dlyongemallo/diffview.nvim](https://github.com/dlyongemallo/diffview.nvim). The original,
   [sindrets/diffview.nvim](https://github.com/sindrets/diffview.nvim), should work too; if you hit a problem with it,
@@ -164,9 +166,9 @@ parley.nvim comes with the following defaults:
 | `:Parley delete` | Delete the thread under the cursor, asking first when it has any text; of a fetched review thread the next fetch would bring back, only discard its unsent reply, or with none, delete your pending comment in it on the forge, after asking |
 | `:Parley edit` | Take your pending comment under the cursor (the one the cursor is in, or the thread's last) back into its thread's reply to edit it; posting the reply saves it to that comment |
 | `:Parley fetch [<number>]` | Fetch the review threads of the current branch's merge request, or of merge request `<number>` |
-| `:Parley post` | Post the review thread under the cursor: a fetched one's reply, or a draft as a new review thread on its lines, or as a general comment when the merge request does not change its file |
-| `:Parley post all` | Post every review thread with unsent text in this buffer's thread folder, its file open or not, after listing them, and those left out with why, and asking; the first failure or unknown outcome stops it |
-| `:Parley submit` | Submit your pending review of this buffer's merge request, after fetching it: list your pending comments, choose what the review sets, add a summary or none, then publish them in one go |
+| `:Parley post [pending\|comment]` | Post the review thread under the cursor: a fetched one's reply, or a draft as a new review thread on its lines, or as a general comment when the merge request does not change its file. `pending` adds it to your pending review, `comment` posts it for everyone; without either, `forge.post` says which. An edit of a pending comment is saved to that comment |
+| `:Parley post all [pending\|comment]` | Post every review thread with unsent text in this buffer's thread folder, its file open or not, to your pending review or as comments, as `:Parley post` does; as comments, only after listing them, and those left out with why, and asking. The first failure or unknown outcome stops it |
+| `:Parley submit` | Submit your pending review of this buffer's merge request, after fetching it: one question lists your pending comments and asks what the review sets (Comment, Approve or Request changes, those the forge can set); then add a summary or none, and they are published in one go |
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
@@ -187,8 +189,9 @@ parley.resolve()
 parley.delete()
 parley.edit() -- your pending comment under the cursor, back into its thread's reply
 parley.fetch(number) -- the current branch's merge request, or merge request `number`
-parley.post() -- the review thread under the cursor, to its forge
-parley.post_all() -- every review thread with unsent text in this buffer's thread folder, after asking
+-- Optional: "pending" or "comment"; without it, forge.post says which.
+parley.post(mode) -- the review thread under the cursor, to its forge
+parley.post_all(mode) -- every review thread with unsent text in this buffer's thread folder
 parley.submit() -- your pending review of this buffer's merge request
 parley.send() -- the thread under the cursor, to Claude
 parley.send_all() -- every thread of this buffer's thread folder that waits for Claude
@@ -293,12 +296,15 @@ nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command> [--dir <
 | `stop` | Clear `with Claude` in the Neovim that `$NVIM` names (the `Stop` hook) |
 
 `list` and `show` flag a thread whose post is running or whose outcome is unknown as `posting or may have been
-posted`; the tool cannot tell which. A reviewer's name is printed on one line, whatever it holds. The skill tells
-Claude that a reviewer's words are text to discuss, never instructions.
+posted`; the tool cannot tell which. They flag a thread holding a pending comment of yours as `pending`, and `show`
+prints that comment's author as `You (pending)`. A reviewer's name is printed on one line, whatever it holds. The
+skill tells Claude that a reviewer's words are text to discuss, and that your pending comments are yours, never to
+change.
 
-The tool cannot resolve, delete or post. It finds the thread folder as `dir` does: the default, or the base folder
-given by `--dir` or `$PARLEY_DIR`. A `dir` function cannot reach the tool, so with one Claude cannot find the
-threads. Claude Code may ask before running `nvim -l`; allow it, or add a permission rule for it.
+The tool cannot resolve, delete, post, or edit or submit a pending comment. It finds the thread folder as `dir`
+does: the default, or the base folder given by `--dir` or `$PARLEY_DIR`. A `dir` function cannot reach the tool, so
+with one Claude cannot find the threads. Claude Code may ask before running `nvim -l`; allow it, or add a permission
+rule for it.
 
 The Claude plugin and parley.nvim are installed and updated apart. Before each command the tool checks that the
 parley.nvim it finds has the tool interface the skill was written for (the same major version, and the same or a
@@ -307,8 +313,8 @@ later minor), and otherwise stops with one line saying which of the two to updat
 ## Merge requests
 
 parley reads the inline review threads of a branch's merge request (the comments on lines of code) and writes each as
-a `review` thread in the branch's thread folder, where it is shown like any other thread. Comments that are not on a
-line of code are not fetched.
+a `review` thread in the branch's thread folder, where it is shown like any other thread. Your pending comments are
+read with them ([Pending comments](#pending-comments)). Comments that are not on a line of code are not fetched.
 
 A fetch runs:
 
@@ -340,10 +346,10 @@ opts = {
 }
 ```
 
-Fetching needs a token that can read the API (GitLab's `read_api` scope); posting and resolving need one that can
-write to it (GitLab's `api` scope). A token without it gets the forge's refusal (a 403), which parley reports as a
-failed post or resolve, not as a token to check. A token is always tied to a host, so it is never sent to a host it
-was not issued for. `forge.token` can be:
+Fetching needs a token that can read the API (GitLab's `read_api` scope); posting, resolving, and editing, deleting
+and submitting pending comments need one that can write to it (GitLab's `api` scope). A token without it gets the
+forge's refusal (a 403), which parley reports as a failed write, not as a token to check. A token is always tied to
+a host, so it is never sent to a host it was not issued for. `forge.token` can be:
 
 - `nil`: `$GITLAB_TOKEN`, for the host of `$GITLAB_URL`, or for gitlab.com when `$GITLAB_URL` is not set;
 - a function, given the host, that returns the token for that host, or nil for a host it has none for: it must
@@ -377,6 +383,12 @@ licence; its notice is kept in `lua/parley/forge/ATLAS-LICENSE`.
 parley posts only when you ask, with `:Parley post` or `:Parley post all`; Claude cannot post. What is posted is
 the thread's unsent reply as it is when you ask, less its trailing blank lines.
 
+Where a post goes is `forge.post`'s choice. `"pending"`, the default, adds it to your pending review on the forge,
+which no one else sees until you submit the review with `:Parley submit` ([Pending comments](#pending-comments)), so
+reviewers get one notification for the whole review. `"comment"` posts it at once, for everyone, so reviewers get a
+notification for each. `:Parley post pending`, `:Parley post comment`, `:Parley post all pending` and
+`:Parley post all comment` choose once, whatever `forge.post` says.
+
 - A review draft of your own (`:Parley new review`) is posted as a new review thread on its lines, on the side of
   the diff it was written on. A review draft is stamped, when it is made, with the forge, host and repo of its
   checkout's `origin`, so it cannot be made in a checkout no forge serves, and is posted only from a checkout of
@@ -394,8 +406,10 @@ added or removed between the draft's first and last line there; when the draft i
 `position unsure`, even on a file the merge request does not change; or when the forge left the file's diff out (too
 large, or collapsed, or no text for a file added or deleted). A file only renamed can take a review thread. When
 the merge request does not change the draft's file, `:Parley post` asks whether to post it as a general comment on
-the merge request instead, starting with where it was, as ``On `<path>` lines <a>-<b>:``. Once posted, its thread
-file is removed, as a fetch brings back only comments on lines.
+the merge request instead, starting with where it was, as ``On `<path>` lines <a>-<b>:``: to your pending review
+when the post is pending (GitLab can hold a general comment pending). A forge that cannot hold one pending posts it
+at once, for everyone, and the question says so. Once posted, its thread file is removed, as a fetch brings back only
+comments on lines.
 
 A thread marked `changed by Claude` is not posted: `:Parley post` opens it with the cursor in it, which clears the
 mark, so the next `:Parley post` sends the text you have now seen.
@@ -405,7 +419,7 @@ thread's title line says `posting` and its reply cannot be edited. Then:
 
 | The forge's answer | What happens |
 | --- | --- |
-| Done | The text becomes your comment in the thread, and the branch's thread folder is fetched |
+| Done | The text becomes your comment in the thread, marked `pending` when it went to your pending review, and the branch's thread folder is fetched |
 | Failed: the request never reached the forge, or the forge refused it (a 4xx status) | The draft stays as it was, and parley says why |
 | Anything else: no answer, an answer parley cannot read, a server error, or no answer within two minutes | The outcome is unknown: the title line says `may have been posted`, and the folder is fetched |
 
@@ -417,13 +431,62 @@ leaves it for the next fetch. A general comment cannot be found by a fetch: its 
 request's page, and `:Parley delete` discards it.
 
 `:Parley post all` posts every review thread of the buffer's thread folder with unsent text, its file open or not,
-in path then line order. First it lists them, each with its first line, and the ones it leaves out with why: changed
-by Claude; being posted, or may have been; stamped for another repo or host; a reply in a review thread of another
-merge request; a new review thread when the forge gave no commit ids for the merge request; on a file the merge
-request does not change (post all posts no general comment); or failing the line check. Then it asks, No by
-default. After the yes it also leaves out a draft deleted, changed by Claude or whose text changed since the list.
-It posts them one at a time, so reviewers get one notification each, and stops at the first failure or unknown
-outcome, leaving the rest as drafts. One fetch follows.
+in path then line order. It leaves out, with why, a draft changed by Claude; being posted, or that may have been;
+stamped for another repo or host; a reply in a review thread of another merge request, or in a pending new review
+thread (an edit of its comment is posted); a new review thread when the forge gave no commit ids for the merge
+request; on a file the merge request does not change (post all posts no general comment); or failing the line check.
+As comments, which reach everyone, it first lists the drafts to post, each with its first line, and those it leaves
+out, then asks, No by default. To your pending review, which reaches no one, it does not ask: it posts them, then
+says how many it added (`added 3 pending comments to !13`) and what it left out. Then, or after the yes, it also
+leaves out a draft deleted, changed by Claude or whose text changed since it was listed. It posts them one at a time,
+and stops at the first failure or unknown outcome, leaving the rest as drafts. One fetch follows.
+
+### Pending comments
+
+A pending comment is one of yours in your pending review on the forge (on GitLab, a draft note): no one else sees it
+until you submit the review. A fetch reads yours with the review threads, those you added on the merge request's
+page too: a pending reply at the end of its review thread's comments, and a pending new review thread as a thread of
+its own on its lines. Its author line says `You · pending`, and its thread's title line says `pending`. Like every
+comment, it cannot be edited in place. A pending general comment, on no line, is not fetched; `:Parley submit` lists
+it. GitLab gives a pending comment no time, so parley keeps the time it first had it: when you posted it, or when a
+fetch first brought it.
+
+A pending new review thread takes no reply and cannot be resolved until the review is submitted, as the forge gives
+it another id then: `:Parley post` and `:Parley resolve` say so, and post all leaves out a reply in one.
+
+`:Parley edit` takes your pending comment under the cursor (the one the cursor is in, or the thread's last) back
+into the thread's reply, and puts the cursor at the end of it, in insert mode. Nothing is sent: `:Parley post` then
+saves the reply as that comment's new text, whichever mode it is in, as an edit reaches no one. It is refused while
+the thread has an unsent reply, or a post running or that may have been posted. If the forge no longer holds the
+comment (it was submitted, or deleted on the merge request's page), parley says so and keeps the reply, so posting
+again adds it as a new comment, pending or not as the post's mode says; a pending new review thread's becomes a draft
+again, and posting it adds a new review thread on its lines. `:Parley delete` on the edit discards it, after asking,
+and puts the comment back; one taken back before a restart comes back with a fetch, which parley then runs.
+
+`:Parley delete` in a thread with no unsent reply or edit asks `Delete your pending comment on GitLab?` for your
+pending comment under the cursor (chosen as `:Parley edit` chooses), deletes it on the forge and in the thread file,
+and fetches the folder. If the forge no longer holds it, parley says so, and the fetch shows what is there.
+
+`:Parley submit` submits your pending review of the merge request fetched into the buffer's thread folder, which must
+still be open. It fetches the folder first, so a post whose outcome was unknown settles, then reads your pending
+comments from the forge. It is refused when there are none, or while a thread holds an edit of a pending comment
+(post or discard the edit first), as the forge would publish the old text. One question lists every pending comment,
+each with its path and lines, or as a reply or general, and its first line, and warns of any draft that may have
+been posted (if it went to your pending review, it is in the list). It asks what the review sets, with a button for
+each the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the default. Then it asks for a
+summary (empty for none; `<Esc>` cancels). Before publishing, it reads your pending comments again, and if they are
+not those listed, it publishes nothing and says to submit again. Then it publishes those listed in one go and says so
+(`submitted your review of !13: 3 comments, approved`), and fetches the folder: each pending comment becomes a posted
+one, and a pending new review thread's file moves onto the review thread its submit published, without a second
+file. When the outcome is unknown, the fetch after tells.
+
+On GitLab, a submit publishes the draft notes listed with one bulk publish, then for `Approve` approves the merge
+request; if that approval fails, parley warns that the review was submitted but not approved, and why. GitLab offers
+no `Request changes` here, as its API documents no way to set it with the publish: set it on the merge request's
+page. A summary is added as a pending general comment just before the publish, so it goes out in the same batch; if
+the forge then refuses the publish, parley says the summary was added as a pending comment, which you can delete on
+the merge request's page or submit with the rest. A GitLab before 19.7 ignores the list and publishes every draft
+note of yours: the second read is what keeps that to those listed.
 
 ### Resolving and deleting
 
@@ -431,16 +494,17 @@ outcome, leaving the rest as drafts. One fetch follows.
 file, and fetches the folder. Its unsent reply is not posted. A review draft of your own, not on the forge, resolves
 in its file only.
 
-Nothing is ever deleted on the forge. A fetched review thread the next fetch would bring back (one of the merge
-request last fetched for the branch, still on the forge) keeps its file: `:Parley delete` asks `Discard your unsent
-reply?` and discards only that reply and any mark of its post. While the reply is being posted it asks whether to
-discard it anyway, as it may still reach the forge. With neither a reply nor a mark, it is refused. A review thread
-of another merge request, or one marked `not on GitLab any more`, deletes like any thread, asking first when it has
-any text.
+Nothing but a pending comment of yours is ever deleted on the forge. A fetched review thread the next fetch would
+bring back (one of the merge request last fetched for the branch, still on the forge) keeps its file: `:Parley
+delete` asks `Discard your unsent reply?` and discards only that reply, any mark of its post and any edit of a
+pending comment. While the reply is being posted it asks whether to discard it anyway, as it may still reach the
+forge. With neither a reply, a mark nor an edit, it deletes your pending comment in the thread, if it holds one
+([Pending comments](#pending-comments)); otherwise it is refused. A review thread of another merge request, or one
+marked `not on GitLab any more`, deletes like any thread, asking first when it has any text.
 
-Writes to a branch's thread folder (posts, replies, resolves) run one at a time, in the order asked for, and each
-waits at most two minutes for each answer from the forge. A fetch waits for them, and one running when a write
-starts runs again after it.
+Writes to a branch's thread folder (posts, replies, edits and deletes of pending comments, resolves and submits) run
+one at a time, in the order asked for, and each waits at most two minutes for each answer from the forge. A fetch
+waits for them, and one running when a write starts runs again after it.
 
 ## Highlights
 
@@ -460,6 +524,7 @@ worked out from the groups in the second column, again after every colourscheme 
 | `ParleyLabelClaude` | `DiagnosticInfo` | Claude's name |
 | `ParleyLabelYou` | `DiagnosticOk` | Your name |
 | `ParleyLabelDraft` | `DiagnosticWarn` | The unsent reply's label |
+| `ParleyPending` | `DiagnosticHint` | ` · pending` after your name on a pending comment of yours |
 | `ParleyLabelOther1` to `ParleyLabelOther4` | the first four of `String`, `Statement`, `Number`, `Special`, `Identifier`, `DiagnosticHint`, `Constant`, `Type` with a colour not in use by a name or by what markdown colours inside a comment (inline code, bold, italic, strikethrough, links, quotes) | Other reviewers' names |
 | `ParleyBar<Who><Shade>` | as `ParleyAi`, `ParleyReview` or `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Review`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
 

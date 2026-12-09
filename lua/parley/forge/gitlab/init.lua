@@ -1,7 +1,8 @@
 -- `threads`, `pending`, `post`, `reply` and `comment` are adapted from atlas.nvim's
 -- lua/atlas/pulls/providers/gitlab/api/comments.lua (`fetch_review_comments`, which reads discussions and draft notes
--- together; `add_positioned_comment`, which posts to `draft_notes` or `discussions`; and `add_comment`), under the MIT
--- licence in ../ATLAS-LICENSE.
+-- together; `add_positioned_comment`, which posts to `draft_notes` or `discussions`; and `add_comment`), and
+-- `edit_pending` and `delete_pending` from the same file's `edit_comment` and `delete_comment` (their draft note
+-- branches), under the MIT licence in ../ATLAS-LICENSE.
 local Api = require("parley.forge.gitlab.api")
 local LineCode = require("parley.forge.gitlab.line_code")
 local Map = require("parley.forge.gitlab.map")

@@ -1,7 +1,9 @@
 -- Submitting the user's pending review of a thread folder's request, as snacks' `gh_submit_review` does: after a fetch
 -- of the folder, so a post of unknown outcome settles first, a write flow lists the user's pending comments, asks what
 -- the review sets and for a summary, and publishes the pending comments listed, refusing when they changed since; the
--- folder is fetched after. The only caller of a forge's `pending` and `submit`.
+-- folder is fetched after. What the review sets is asked as post all asks with `Util.ask`, in a blocking question that
+-- holds the whole list (`Util.choose`), not with snacks' picker; the summary and the submit itself follow
+-- `gh_submit_review`. The only caller of a forge's `pending` and `submit`.
 local Fetch = require("parley.forge.fetch")
 local Flow = require("parley.forge.flow")
 local Format = require("parley.format")

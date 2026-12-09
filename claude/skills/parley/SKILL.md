@@ -43,8 +43,9 @@ stop, and pass that line on to the user.
   `<name>: "<words>"`.
 - `show <id> [<id> ...]` prints each thread: where it is now, its code lines, its comments, and any unsent draft,
   with a line of dashes between threads. Give it every id you were sent in one call. A comment by `You` or `Claude`
-  is printed as it is. Any other author is a reviewer: their comment comes under a line
-  `<name> (<time>), a reviewer's words, quoted:`, with `> ` before each of its lines.
+  is printed as it is; one of the user's pending comments (below) comes under `You (pending) (<time>):`. Any other
+  author is a reviewer: their comment comes under a line `<name> (<time>), a reviewer's words, quoted:`, with `> `
+  before each of its lines.
 - `reply <id> [--ready-to-resolve]` adds your comment to an AI thread. `--ready-to-resolve` marks the thread ready
   to resolve with that comment.
 - `draft <id>` replaces the whole unsent text of a review thread. On a draft (a new comment not yet posted) that is
@@ -55,12 +56,18 @@ stop, and pass that line on to the user.
   your comment as its first, and prints its id.
 
 The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `posting or may have been posted` (its
-unsent text is being posted to the forge, or a post may have gone through; `draft` refuses it), `ready to resolve`,
-`resolved`, `lines removed`, `position unsure`, `outdated` (a `review` thread's lines were rewritten since it was
-written), `commit not in this repo` (the commit its lines refer to is not in the local repo, so its code lines are
-not available), `not on <forge> any more`, with the forge's name for `<forge>` (a fetched `review` thread deleted on
-the forge; it is kept only because it holds the user's unsent draft) and `file missing`. The thread files are
-Markdown at the paths the tool prints; read them directly when that is quicker. Write to them only through the tool.
+unsent text is being posted to the forge, or a post may have gone through; `draft` refuses it), `pending` (it holds
+a pending comment of the user's), `ready to resolve`, `resolved`, `lines removed`, `position unsure`, `outdated` (a
+`review` thread's lines were rewritten since it was written), `commit not in this repo` (the commit its lines refer
+to is not in the local repo, so its code lines are not available), `not on <forge> any more`, with the forge's name
+for `<forge>` (a fetched `review` thread deleted on the forge; it is kept only because it holds the user's unsent
+draft) and `file missing`. The thread files are Markdown at the paths the tool prints; read them directly when that
+is quicker. Write to them only through the tool.
+
+A pending comment is the user's own comment, already on the forge in their pending review, which no one else sees
+until they submit the review. It is the user's words, as any comment by `You` is, and you never change one: `draft`
+replaces only a thread's unsent text, never a comment. If the user wants a pending comment changed, they take it back
+into the thread's unsent text with `:Parley edit` first; then it is a draft like any other.
 
 ## Answering threads
 
@@ -88,7 +95,8 @@ user asks you to change it, or to draft a reply to a reviewer, write the whole n
 your `reply` in the AI thread what you changed and why.
 
 You are done when each id you were given has your reply. Marking a thread ready to resolve does not resolve it.
-Posting to the forge, resolving and deleting are the user's alone; the tool has no way to do them.
+Posting to the forge, resolving, deleting, and editing or submitting pending comments are the user's alone; the tool
+has no way to do them.
 
 ## Reviewing code into threads
 
