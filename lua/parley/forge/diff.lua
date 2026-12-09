@@ -18,7 +18,12 @@ function M.hunks(text)
     local hunks = {} ---@type parley.DiffHunk[]
     local hunk ---@type parley.DiffHunk|nil
     local old_left, new_left = 0, 0
-    for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
+    local lines = vim.split(text, "\n", { plain = true })
+    -- The text's last line end is followed by nothing, not by a blank line.
+    if lines[#lines] == "" then
+        table.remove(lines)
+    end
+    for _, line in ipairs(lines) do
         local old_start, old_count, new_start, new_count = line:match("^@@ %-(%d+),?(%d*) %+(%d+),?(%d*) @@")
         if old_start then
             hunk = {
@@ -64,14 +69,16 @@ end
 --- Line `line` of `side` of `file` with its number on the other side: an added line has only its new number, a
 --- removed one only its old, and an unmodified one, inside a hunk or outside every hunk, both. Outside, the other
 --- number is found from the hunks before the line, each moving the lines after it by the lines it adds less those it
---- removes.
+--- removes. An empty diff pairs every line with the same number for a file neither new nor deleted (one only
+--- renamed); for a new or deleted file it is refused, as a diff the forge left out is, since it shows nothing of the
+--- file's lines.
 ---@param file parley.ForgeFileDiff
 ---@param side "new"|"old"
 ---@param line integer
 ---@return parley.DraftEnd|nil, string|nil err
 function M.pair(file, side, line)
     local path = side == "new" and file.new_path or file.old_path
-    if not file.diff then
+    if not file.diff or (file.diff == "" and (file.new_file or file.deleted_file)) then
         return nil, ("the forge left the diff of %s out"):format(path)
     end
     local this, other = side .. "_", (side == "new" and "old" or "new") .. "_"

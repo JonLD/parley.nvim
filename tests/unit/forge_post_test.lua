@@ -520,6 +520,36 @@ return {
         end,
     },
     {
+        "a draft saved as outdated on a file outside the diff is refused, not offered as a general comment",
+        function()
+            with_post({}, function(p)
+                local t = draft(p, { path = "src/b.lua", first = 3, outdated = "lines removed" })
+                local asked = false
+                vim.ui.select = function(_, _, cb)
+                    asked = true
+                    cb(nil, nil)
+                end
+                post(p, t)
+                H.eq(asked, false)
+                H.eq(call_names(), { "request", "diff" })
+                local note = note_with("the draft on line 3 of src/b.lua is marked 'lines removed'")
+                H.eq(note[2], vim.log.levels.WARN)
+                kept(p, t)
+            end)
+            with_post({}, function(p)
+                local t = draft(p, { path = "src/b.lua", first = 3, outdated = "lines removed" })
+                local asked = confirm(true)
+                post_all(p)
+                wait_idle(p)
+                H.eq({ call_names(), asked.question }, { { "request", "diff" }, nil })
+                local msg = "parley: nothing to post to #7; left out:\n  src/b.lua line 3: the draft on line 3 of "
+                    .. "src/b.lua is marked 'lines removed': its lines are not the ones it was written on"
+                H.eq(notes, { { msg, vim.log.levels.WARN } })
+                kept(p, t)
+            end)
+        end,
+    },
+    {
         "a draft whose line differs from the request's head is refused",
         function()
             with_post({}, function(p)
@@ -529,6 +559,22 @@ return {
                 post(p, t)
                 H.eq(call_names(), { "request", "diff" })
                 local note = note_with("line 6 of a.lua differs from the head of #7")
+                H.eq(note[2], vim.log.levels.WARN)
+                kept(p, t)
+            end)
+        end,
+    },
+    {
+        "a draft whose range has a line added inside it at the request's head is refused",
+        function()
+            with_post({}, function(p)
+                -- Written before "new A" was added between its two lines.
+                local text = vim.deepcopy(p.lines)
+                table.remove(text, 6)
+                local t = draft(p, { first = 5, last = 6, text = text })
+                post(p, t)
+                H.eq(call_names(), { "request", "diff" })
+                local note = note_with("lines were added inside lines 5-6 of a.lua in the head of #7")
                 H.eq(note[2], vim.log.levels.WARN)
                 kept(p, t)
             end)

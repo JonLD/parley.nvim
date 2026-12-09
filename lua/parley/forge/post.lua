@@ -145,9 +145,9 @@ end
 
 --- Where on the forge `thread`, a draft not posted yet, goes in `request`, whose changed files are `files`: its lines
 --- carried from its own base to the file at the request's head commit (new side) or base commit (old side), read from
---- the local repo, then paired with the diff. Refuses, nil and why, a draft saved as outdated, a range that is
---- outdated, unsure or changed there, naming the lines, and a commit not in the repo; with `off_diff` true when the
---- request does not change its file.
+--- the local repo, then paired with the diff. Refuses, nil and why, a draft saved as outdated (before anything else), a
+--- range that is outdated, unsure, changed or of another size there, naming the lines, and a commit not in the repo;
+--- with `off_diff` true when the request does not change its file.
 ---@param dir string
 ---@param thread parley.Thread
 ---@param request parley.ForgeRequest
@@ -157,6 +157,14 @@ function M.locate(dir, thread, request, files)
     local forge = forge_of(thread)
     local ref = forge and forge.ref(request.number) or ("request %d"):format(request.number)
     local side, path = thread.side, thread.path
+    local lines = span(thread.first, thread.last)
+    -- A save moves a draft whose lines went to where they were and bases it on the text saved, so carrying it from
+    -- that base finds nothing changed: only the word it was saved with tells. Checked first, so such a draft is
+    -- never offered as a general comment on lines it is known not to be on.
+    if thread.outdated then
+        local msg = "the draft on %s of %s is marked '%s': its lines are not the ones it was written on"
+        return nil, msg:format(lines, path, thread.outdated)
+    end
     local file = Diff.file(files, side, path)
     if not file then
         return nil, ("%s is not among the files %s changes"):format(path, ref), true
@@ -171,13 +179,6 @@ function M.locate(dir, thread, request, files)
     if not theirs then
         local msg = "the %s commit %s of %s is not in this repo (git fetch may bring it)"
         return nil, msg:format(which, commit:sub(1, 12), ref)
-    end
-    local lines = span(thread.first, thread.last)
-    -- A save moves a draft whose lines went to where they were and bases it on the text saved, so carrying it from
-    -- that base finds nothing changed: only the word it was saved with tells.
-    if thread.outdated then
-        local msg = "the draft on %s of %s is marked '%s': its lines are not the ones it was written on"
-        return nil, msg:format(lines, path, thread.outdated)
     end
     local mine = Store.base_text(dir, thread.base)
     local placed = Carry.place(thread.base, mine, theirs, thread.first, thread.last)
@@ -195,6 +196,11 @@ function M.locate(dir, thread, request, files)
         local verb = #differ == 1 and "differs" or "differ"
         local msg = "%s of %s %s from the %s of %s: the checkout differs from %s there"
         return nil, msg:format(line_list(differ), path, verb, which, ref, forge and forge.title or "the forge")
+    elseif placed.last - placed.first ~= thread.last - thread.first then
+        -- Lines only added between the range's ends leave every line of it unchanged, but the range grows.
+        local how = placed.last - placed.first > thread.last - thread.first and "added" or "removed"
+        local msg = "lines were %s inside %s of %s in the %s of %s: the checkout differs from %s there"
+        return nil, msg:format(how, lines, path, which, ref, forge and forge.title or "the forge")
     end
     local first, first_err = Diff.pair(file, side, placed.first)
     if not first then

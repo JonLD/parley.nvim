@@ -28,7 +28,9 @@ local M = {}
 
 --- One comment of an inline review thread.
 ---@class parley.ForgeComment
----@field author string "You" for the user, else the reviewer's name
+---@field author string "You" for the user, else the reviewer's name, never "You" or "Claude": a reviewer named so is
+--- written another way (as by username), since `apply` settles a post by its "You" comment and the tool prints those
+--- two authors' comments as they are
 ---@field lines string[]
 ---@field time? string as the forge wrote it; `apply` reads it as UTC, keeps one it cannot read as it is, and takes
 --- now for one that is not a string, a missing one included
@@ -41,8 +43,9 @@ local M = {}
 ---@field new_file boolean
 ---@field deleted_file boolean
 ---@field renamed_file boolean
----@field diff string|nil its unified diff, "" when no line changed (only renamed), nil when the forge left it out (too
---- large, collapsed)
+---@field diff string|nil its unified diff; nil when the forge left it out (too large, collapsed); "" when it shows no
+--- line, which for a file neither new nor deleted means no line changed (only renamed), and for a new or deleted file
+--- (an empty or binary one) is refused as a diff left out is
 
 --- One end of a draft's range in a request's diff: an added line has only its new number, a removed one only its old,
 --- and an unmodified one both.

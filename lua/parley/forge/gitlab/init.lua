@@ -40,7 +40,8 @@ local function body(lines)
 end
 
 --- A changed file of a merge request's diffs, or nil when it names no paths. Its diff text is nil when GitLab left it
---- out (too large, collapsed, or no text at all); an empty text, a file only renamed, stays "".
+--- out (too large, collapsed, or no `diff` field); an empty text stays "": a file only renamed, or a new or deleted
+--- file with no text to show (empty, binary), which `Diff.pair` refuses.
 ---@param item any
 ---@return parley.ForgeFileDiff|nil
 local function file_diff(item)

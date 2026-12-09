@@ -380,12 +380,13 @@ that one, which must still be open.
 Before a new review thread is posted, its lines are checked against the merge request's own diff, as the forge gives
 it: the draft's lines are carried to the file at the merge request's head commit (for the new side) or base commit
 (for the old side), which must be in the local repo (`git fetch` may bring it). Nothing is posted, and parley says
-why, when a line has changed there (naming the lines that differ), is gone, or cannot be checked; when the draft is
-marked `lines removed` or `position unsure`; or when the forge left the file's diff out (too large, or collapsed). A
-file only renamed can take a review thread. When the merge request does not change the draft's file, `:Parley post`
-asks whether to post it as a general comment on the merge request instead, starting with where it was, as
-``On `<path>` lines <a>-<b>:``. Once posted, its thread file is removed, as a fetch brings back only comments on
-lines.
+why, when a line has changed there (naming the lines that differ), is gone, or cannot be checked; when lines were
+added or removed between the draft's first and last line there; when the draft is marked `lines removed` or
+`position unsure`, even on a file the merge request does not change; or when the forge left the file's diff out (too
+large, or collapsed, or no text for a file added or deleted). A file only renamed can take a review thread. When
+the merge request does not change the draft's file, `:Parley post` asks whether to post it as a general comment on
+the merge request instead, starting with where it was, as ``On `<path>` lines <a>-<b>:``. Once posted, its thread
+file is removed, as a fetch brings back only comments on lines.
 
 A thread marked `changed by Claude` is not posted: `:Parley post` opens it with the cursor in it, which clears the
 mark, so the next `:Parley post` sends the text you have now seen.

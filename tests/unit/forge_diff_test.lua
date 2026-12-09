@@ -188,6 +188,26 @@ return {
         end,
     },
     {
+        "an empty diff of a new or deleted file refuses, as one left out",
+        function()
+            local added = file("", { old_path = "src/n.lua", new_path = "src/n.lua", new_file = true })
+            local found, err = Diff.pair(added, "new", 3)
+            H.eq({ found, err }, { nil, "the forge left the diff of src/n.lua out" })
+            local gone = file("", { old_path = "src/d.lua", new_path = "src/d.lua", deleted_file = true })
+            found, err = Diff.pair(gone, "old", 3)
+            H.eq({ found, err }, { nil, "the forge left the diff of src/d.lua out" })
+        end,
+    },
+    {
+        "a hunk cut short refuses, its text's last line end being no blank line",
+        function()
+            local diff = "@@ -1,3 +1,3 @@\n l1\n-l2\n+L2\n"
+            H.eq(Diff.hunks(diff)[1].lines, { " l1", "-l2", "+L2" })
+            local found, err = pair(diff, "new", 3)
+            H.eq({ found, err }, { nil, "the diff of src/a.lua is cut short in its hunk at new line 1" })
+        end,
+    },
+    {
         "file finds a renamed file by either side's path",
         function()
             local renamed = file(CHANGE, { old_path = "src/old.lua", new_path = "src/new.lua", renamed_file = true })

@@ -187,8 +187,9 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   `serves` and `env_token` for a host; the read calls `user`, `open_requests`, `request` and `threads`, the last
   giving each inline review thread as a `parley.ForgeThread`, whose comments carry their time as the forge wrote it
   (`apply` reads it, keeps one it cannot read as it is, and takes now for a missing one, so no provider can make it
-  throw); `diff`, each file a request changes as a `parley.ForgeFileDiff`, its unified diff text `""` for a file
-  only renamed and nil when the forge left it out (too large, collapsed); and the write calls `post` (a new review
+  throw); `diff`, each file a request changes as a `parley.ForgeFileDiff`, its unified diff text nil when the forge
+  left it out (too large, collapsed) and `""` when it shows no line: a file only renamed, or a new or deleted file
+  with no text to show, which is refused as one left out; and the write calls `post` (a new review
   thread at a `parley.ForgeDraft`), `reply` (a comment in a review thread), `comment` (a general comment on the
   request) and `resolve` (resolving or reopening a review thread). `lua/parley/forge/post.lua` holds the only calls
   of `post`, `reply` and `comment`, and `lua/parley/forge/resolve.lua` the only call of `resolve`. A write call's
@@ -207,7 +208,9 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   for. Adding a forge, GitHub say, takes a folder `lua/parley/forge/github/` whose `init.lua` returns a
   `parley.Forge` (`serves` taking `github.com`, `env_token` reading the forge's own environment variable, its `label`
   and `words`, the read and write calls made through `Http.request` with the forge's own authorisation header and
-  paging, its own mapping of review comments to `parley.ForgeThread` and of a `parley.ForgeDraft` to its payload),
+  paging, its own mapping of review comments to `parley.ForgeThread`, writing the user's comments as `You` and no
+  reviewer as `You` or `Claude`, since `apply` settles a post by its `You` comment and the tool prints those two
+  authors' comments as they are where it quotes a reviewer's, and of a `parley.ForgeDraft` to its payload),
   its name in `builtin`, and a paragraph of the README. Nothing in `threads`, `store`, `format`, `carry`, the view,
   the tool, `apply`, `diff`, `post`, `resolve`, the flow or the fetch changes. GitLab's own `line_code` (a range end's
   `sha1(path)_<old>_<new>`) is in `lua/parley/forge/gitlab/line_code.lua`, a pure-Lua SHA-1 on LuaJIT's `bit`
@@ -249,12 +252,15 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   `lua/gitsigns/hunks.lua` (`parse_diff_line`) and gitlab.nvim's `lua/gitlab/hunks.lua`: `Diff.hunks` reads a
   unified diff's hunks, `Diff.file` finds the changed file a draft is on by its path on its side, and `Diff.pair`
   gives a line of one side its number on the other: an added line only its new number, a removed one only its old,
-  an unmodified one, inside a hunk or outside every hunk, both, the other found from the hunks before it. A file
-  only renamed (an empty diff) pairs every line as unmodified at the same number; a diff the forge left out is
-  refused. The diff is the forge's own, from the provider's `diff`, never a local `git diff`, so the pairing matches
-  the forge's. Before pairing, `Post.locate` carries the draft's lines from its own base to the file at the
-  request's head (new side) or base (old side) commit with `Carry.place`, and refuses a draft saved as outdated
-  ("lines removed", "position unsure"), a range outdated, unsure or changed there, and a commit not in the repo.
+  an unmodified one, inside a hunk or outside every hunk, both, the other found from the hunks before it. An empty
+  diff pairs every line as unmodified at the same number for a file neither new nor deleted (one only renamed); for
+  a new or deleted file it is refused, as a diff the forge left out is, since it shows none of the file's lines. The
+  diff is the forge's own, from the provider's `diff`, never a local `git diff`, so the pairing matches the forge's.
+  Before pairing, `Post.locate` refuses a draft saved as outdated ("lines removed", "position unsure"), first, so it
+  is never offered as a general comment; then carries the draft's lines from its own base to the file at the
+  request's head (new side) or base (old side) commit with `Carry.place`, and refuses a range outdated, unsure or
+  changed there, one that grew or shrank there (lines added or removed between its ends, which `Carry` does not
+  count as a change), and a commit not in the repo.
 - **A post whose outcome is unknown.** folke has none, nor has any other plugin looked at. A post must never be
   posted twice nor lost, so the draft's file is marked before anything is sent: `posting` (`parley.Posting`,
   `{ lines, at, number?, paths?, general? }`: the exact lines to post, when, the request, for a new review thread
