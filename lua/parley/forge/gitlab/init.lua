@@ -417,7 +417,10 @@ function M.submit(conn, request, review, cb)
         local path = draft_notes(conn, request) .. "/bulk_publish"
         Api.request(conn, "POST", path, { ids = ids }, function(_, err, status, unsent)
             if err then
-                local left = summary_added and "; your summary was added as a pending comment" or ""
+                -- Only a publish refused or never sent certainly left the summary pending: after any other failure
+                -- it may have been published with the rest.
+                local refused = unsent or (status and status >= 400 and status <= 499)
+                local left = summary_added and refused and "; your summary was added as a pending comment" or ""
                 return cb(nil, err .. left, status, unsent)
             elseif review.event == "approve" then
                 return approve()
@@ -435,7 +438,9 @@ function M.submit(conn, request, review, cb)
         end
         local id = note_id(note)
         if not id then
-            return cb(nil, "the answer named no pending comment for the summary, so nothing was published")
+            local msg = "the answer named no pending comment for the summary, so nothing was published; your summary "
+                .. "may have been added as a pending comment"
+            return cb(nil, msg)
         end
         table.insert(ids, id)
         publish(true)

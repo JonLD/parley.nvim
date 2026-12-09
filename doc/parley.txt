@@ -208,6 +208,12 @@ merged over its default. The defaults:
                         failure or unknown outcome stops it. See
                         |parley-posting|.
 
+:Parley submit                                                *:Parley-submit*
+                        Submit your pending review of the current buffer's
+                        merge request, after fetching it: list your pending
+                        comments, choose what the review sets, add a summary
+                        or none, then publish them in one go.
+
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
                         reply as a comment, waiting or not. See
@@ -254,6 +260,9 @@ require("parley").fetch({number})                             *parley.fetch()*
 require("parley").post()                                       *parley.post()*
 require("parley").post_all()                               *parley.post_all()*
     As `:Parley post` and `:Parley post all`.
+
+require("parley").submit()                                   *parley.submit()*
+    As `:Parley submit`.
 
 require("parley").send()                                       *parley.send()*
 require("parley").send_all()                               *parley.send_all()*

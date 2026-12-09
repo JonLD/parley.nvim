@@ -1,0 +1,267 @@
+-- Submitting the user's pending review of a thread folder's request, as snacks' `gh_submit_review` does: after a fetch
+-- of the folder, so a post of unknown outcome settles first, a write flow lists the user's pending comments, asks what
+-- the review sets and for a summary, and publishes the pending comments listed, refusing when they changed since; the
+-- folder is fetched after. The only caller of a forge's `pending` and `submit`.
+local Fetch = require("parley.forge.fetch")
+local Flow = require("parley.forge.flow")
+local Format = require("parley.format")
+local Threads = require("parley.threads")
+local Util = require("parley.util")
+local Write = require("parley.forge.write")
+
+local M = {}
+
+-- Each event a submit can set, in the order offered: the picker's item for it, and what the message says it did.
+local EVENTS = {
+    { event = "comment", item = "Comment", done = "commented" },
+    { event = "approve", item = "Approve", done = "approved" },
+    { event = "request_changes", item = "Request changes", done = "changes requested" },
+}
+
+-- Why nothing is submitted while a pending comment is being edited: the forge would publish its old text.
+local EDITING = "you are editing a pending comment: post or discard the edit first (:Parley post / :Parley delete)"
+
+--- One submit running: where it goes, and how far it got.
+---@class parley.SubmitJob: parley.WriteJob
+---@field target parley.ForgeTarget
+---@field number integer the request whose pending review is submitted
+
+--- The first line of `lines` with text, trimmed, or "".
+---@param lines string[]
+---@return string
+local function first_line(lines)
+    for _, line in ipairs(lines) do
+        if line:find("%S") then
+            return vim.trim(line)
+        end
+    end
+    return ""
+end
+
+--- Whether thread `a` comes before `b` in path then line order.
+---@param a { path: string, first: integer, index: integer }
+---@param b { path: string, first: integer, index: integer }
+---@return boolean
+local function before(a, b)
+    if a.path ~= b.path then
+        return a.path < b.path
+    elseif a.first ~= b.first then
+        return a.first < b.first
+    end
+    return a.index < b.index
+end
+
+--- The thread of folder `dir` on the forge's review thread `thread_id`, or nil.
+---@param dir string
+---@param thread_id string
+---@return parley.Thread|nil
+local function on_thread(dir, thread_id)
+    return vim.iter(Threads.all(dir)):find(function(thread)
+        return Format.is_fetched(thread) and thread.forge.thread_id == thread_id
+    end)
+end
+
+--- A line of the list for each of `pending`: one on lines, or in a review thread of the folder, as its path and lines,
+--- in path then line order; then one in a review thread the folder does not hold as a reply, and one on neither as
+--- general, each in the forge's order; each with its first line.
+---@param dir string
+---@param pending parley.ForgePending[]
+---@return string[]
+local function entries(dir, pending)
+    local placed, replies, general = {}, {}, {}
+    for index, comment in ipairs(pending) do
+        local text = first_line(comment.lines)
+        local path, first, last = comment.path, comment.first, comment.last
+        if not path and comment.thread_id then
+            local thread = on_thread(dir, comment.thread_id)
+            if thread then
+                path, first, last = thread.path, thread.first, thread.last
+            end
+        end
+        if path and type(first) == "number" then
+            local line = ("  %s %s: %s"):format(path, Format.span(first, last or first), text)
+            table.insert(placed, { path = path, first = first, index = index, line = line })
+        elseif comment.thread_id then
+            table.insert(replies, ("  reply: %s"):format(text))
+        else
+            table.insert(general, ("  general: %s"):format(text))
+        end
+    end
+    table.sort(placed, before)
+    local lines = vim.tbl_map(function(entry)
+        return entry.line
+    end, placed)
+    return vim.list_extend(vim.list_extend(lines, replies), general)
+end
+
+--- A warning for each draft of folder `dir` whose post may have been made, in path then line order: if it went to the
+--- pending review, the list holds it.
+---@param dir string
+---@return string[]
+local function unsettled(dir)
+    local drafts = {}
+    for index, thread in ipairs(Threads.all(dir)) do
+        local state = Format.post_state(thread)
+        if state == "unknown" or state == "general" then
+            table.insert(drafts, { path = thread.path, first = thread.first, index = index, thread = thread })
+        end
+    end
+    table.sort(drafts, before)
+    return vim.tbl_map(function(draft)
+        local thread = draft.thread
+        local what = Format.is_fetched(thread) and "reply" or "draft"
+        local how = thread.posting.general and "may have been posted as a general comment" or "may have been posted"
+        local msg = "warning: the %s on %s of %s %s; if it went to your pending review, it is listed above"
+        return msg:format(what, Format.span(thread.first, thread.last), thread.path, how)
+    end, drafts)
+end
+
+--- The picker's prompt: the pending comments on `ref`, the warnings of folder `dir`'s drafts, then the question.
+---@param dir string
+---@param ref string
+---@param pending parley.ForgePending[]
+---@return string
+local function prompt(dir, ref, pending)
+    local noun = #pending == 1 and "pending comment" or "pending comments"
+    local lines = { ("%d %s on %s:"):format(#pending, noun, ref) }
+    vim.list_extend(lines, entries(dir, pending))
+    vim.list_extend(lines, unsettled(dir))
+    table.insert(lines, ("Submit your review of %s as:"):format(ref))
+    return table.concat(lines, "\n")
+end
+
+--- Every pending comment of the user's on `request`, or the flow fails.
+---@async
+---@param flow parley.ForgeFlow
+---@param request parley.ForgeRequest
+---@param me string
+---@param ref string
+---@return parley.ForgePending[]
+local function pending_of(flow, request, me, ref)
+    local list, err, status = flow:call("pending", request, me)
+    if type(list) ~= "table" then
+        flow:fail(("could not read your pending comments on %s: %s"):format(ref, err or "no answer"), status)
+    end
+    return list
+end
+
+--- The forge ids of `pending`, in its order.
+---@param pending parley.ForgePending[]
+---@return (integer|string)[]
+local function ids_of(pending)
+    return vim.tbl_map(function(comment)
+        return comment.comment_id
+    end, pending)
+end
+
+--- Whether `a` and `b` hold the same forge ids, in any order.
+---@param a parley.ForgePending[]
+---@param b parley.ForgePending[]
+---@return boolean
+local function same_ids(a, b)
+    local function set(pending)
+        local out = {}
+        for _, id in ipairs(ids_of(pending)) do
+            out[("%s:%s"):format(type(id), tostring(id))] = true
+        end
+        return out
+    end
+    return #a == #b and vim.deep_equal(set(a), set(b))
+end
+
+--- The submit's body: asks for the request as it is now; refuses while a pending comment of the folder is being edited
+--- or nothing is pending; lists the pending comments and asks what the review sets, then for a summary; reads the
+--- pending comments again and refuses when they are not those listed; then submits those listed. Done, it says what
+--- it submitted, as a warning when the approval failed; failed, the flow fails; unknown, the flow ends saying so, and
+--- the fetch after tells.
+---@async
+---@param flow parley.ForgeFlow
+---@param job parley.SubmitJob
+---@return nil, parley.FlowNote[]
+local function run(flow, job)
+    local request, ref = Write.open_request(flow, job.target, job.number, "submitted")
+    local editing = vim.iter(Threads.all(job.dir)):any(function(thread)
+        return thread.editing ~= nil
+    end)
+    if editing then
+        flow:refuse(EDITING)
+    end
+    local me = flow:user()
+    local listed = pending_of(flow, request, me, ref)
+    if #listed == 0 then
+        flow:refuse(("nothing pending to submit on %s"):format(ref))
+    end
+    local offered = vim.tbl_filter(function(event)
+        return vim.list_contains(job.target.forge.events, event.event)
+    end, EVENTS)
+    local items = vim.tbl_map(function(event)
+        return event.item
+    end, offered)
+    table.insert(items, "Cancel")
+    local index = flow:select(items, { prompt = prompt(job.dir, ref, listed) })
+    local chosen = index and offered[index]
+    if not chosen then
+        flow:stop("not submitted")
+    end
+    local summary = flow:input({ prompt = "Summary (empty for none): " })
+    if summary == nil then
+        flow:stop("not submitted")
+    end
+    if not same_ids(listed, pending_of(flow, request, me, ref)) then
+        flow:refuse("your pending comments changed since they were listed: submit again")
+    end
+    ---@type parley.ForgeReview
+    local review = { event = chosen.event, ids = ids_of(listed) }
+    if summary:find("%S") then
+        review.summary = vim.split(summary, "\n", { plain = true })
+    end
+    job.sent = true
+    local result, err, status, unsent = flow:call("submit", request, review)
+    job.outcome = Write.outcome(err, status, unsent)
+    if job.outcome == "failed" then
+        flow:fail(("could not submit your review of %s: %s"):format(ref, err), status)
+    elseif job.outcome == "unknown" then
+        local msg = "your review of %s may have been submitted: %s; the fetch after will tell"
+        return nil, { { msg:format(ref, err), vim.log.levels.WARN } }
+    end
+    result = type(result) == "table" and result or {}
+    local msg = ("submitted your review of %s: %d %s"):format(ref, #listed, #listed == 1 and "comment" or "comments")
+    if result.approved == false then
+        local why = ("%s, but could not approve it: %s"):format(msg, result.why or "no reason given")
+        return nil, { { why, vim.log.levels.WARN } }
+    end
+    return nil, { { ("%s, %s"):format(msg, chosen.done), vim.log.levels.INFO } }
+end
+
+--- Submits the user's pending review of thread folder `dir`'s request: fetches the folder first, so a post of unknown
+--- outcome settles, then, whatever the fetch's result, lists the user's pending comments, asks Comment, Approve or
+--- Request changes, those the forge can set, or Cancel, and for a summary, and publishes the pending comments listed,
+--- refusing when they changed since; the folder is fetched after. The target is the forge of the checkout at
+--- `opts.toplevel`, else of the folder's request; the folder's request must have been fetched. Says what it did.
+---@param dir string
+---@param opts? { toplevel?: string }
+function M.run(dir, opts)
+    opts = opts or {}
+    local target, number, why = Write.target(dir, { toplevel = opts.toplevel })
+    if not target then
+        return Util.warn(assert(why))
+    end
+    ---@type parley.SubmitJob
+    local job = { dir = dir, target = target, number = assert(number) }
+    Fetch.dir(dir, {
+        after_write = true,
+        done = function()
+            Flow.start(dir, {
+                kind = "write",
+                run = function(flow)
+                    return run(flow, job)
+                end,
+                done = function()
+                    Write.fetch_after(dir, { job })
+                end,
+            })
+        end,
+    })
+end
+
+return M

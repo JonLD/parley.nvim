@@ -513,15 +513,6 @@ local function finished(job)
     Write.fetch_after(job.dir, { job })
 end
 
---- What to say when the thread folder holds no request fetched from the target, `why` being why, as `Flow.target`
---- gives it.
----@param why string
----@return string
-local function unfetched(why)
-    local msg = "fetch the request first: :Parley fetch"
-    return why == Flow.NO_REQUEST and msg or ("%s: %s"):format(why, msg)
-end
-
 --- A post of `thread`, the live draft, to request `number` on `target`, in `mode`, with the mark it starts with: its
 --- text as it is now. A reply that is an edit of a pending comment goes to that comment, in either mode, as an edit
 --- reaches no one.
@@ -632,7 +623,7 @@ function M.one(thread, opts)
     if other then
         return Util.warn(other)
     elseif not stored then
-        return Util.warn(unfetched(assert(why_none)))
+        return Util.warn(Write.unfetched(assert(why_none)))
     end
     local job = new_job(thread, target, Format.is_fetched(thread) and thread.forge.number or stored.number, mode)
     local failed, why_not = begin(job)
@@ -944,18 +935,17 @@ function M.all(dir, opts)
     if #drafts(dir) == 0 then
         return Util.notify("no review draft in this thread folder has text to post")
     end
-    local target, stored, why_none = Flow.target(dir, opts.toplevel)
+    local target, number, why = Write.target(dir, { toplevel = opts.toplevel })
     if not target then
-        return Util.warn(assert(why_none))
-    elseif not stored then
-        return Util.warn(unfetched(assert(why_none)))
+        return Util.warn(assert(why))
     end
+    ---@cast number integer
     ---@type parley.PostAll
     local state = {
         dir = dir,
         target = target,
-        number = stored.number,
-        ref = target.forge.ref(stored.number),
+        number = number,
+        ref = target.forge.ref(number),
         mode = mode,
         jobs = {},
         left = {},

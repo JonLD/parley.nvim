@@ -63,18 +63,16 @@ function M.delete(thread, comment_id, opts)
     opts = opts or {}
     thread = Threads.get(thread.rt.dir, thread.id) or thread
     local dir = thread.rt.dir
-    local target, _, err = Flow.target(dir, opts.toplevel)
+    local target, number, why = Write.target(dir, {
+        toplevel = opts.toplevel,
+        thread = thread,
+        what = "review thread",
+        verb = "delete your pending comment in",
+    })
     if not target then
-        return Util.warn(assert(err))
+        return Util.warn(assert(why))
     end
-    local other = Write.foreign(thread, target, "review thread", "delete your pending comment in")
-    if other then
-        return Util.warn(other)
-    end
-    local number = type(thread.forge) == "table" and thread.forge.number or nil
-    if type(number) ~= "number" then
-        return Util.warn("this review thread names no request: fetch it again: :Parley fetch")
-    end
+    ---@cast number integer
     if not Util.ask(("Delete your pending comment on %s?"):format(target.forge.title)) then
         return
     end

@@ -61,6 +61,9 @@ M.commands = {
             require("parley.actions").post(mode)
         end
     end,
+    submit = function()
+        require("parley.actions").submit()
+    end,
     fetch = function(cmd)
         local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
         if what == "" then

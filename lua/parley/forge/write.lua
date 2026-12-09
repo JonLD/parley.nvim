@@ -1,7 +1,9 @@
--- The steps every write flow on a forge shares: asking for the request it writes to, reading its write call's answer,
--- the fetch after it, and refusing a thread stamped for another forge, host or repo or on a pending new review thread.
--- Each write flow's module (post, resolve) makes its own write call and says what it did.
+-- The steps every write flow on a forge shares: finding where it writes, asking for the request it writes to, reading
+-- its write call's answer, the fetch after it, and refusing a thread stamped for another forge, host or repo or on a
+-- pending new review thread. Each write flow's module (post, resolve, pending, submit) makes its own write call and says
+-- what it did.
 local Fetch = require("parley.forge.fetch")
+local Flow = require("parley.forge.flow")
 local Forge = require("parley.forge")
 
 local M = {}
@@ -94,6 +96,45 @@ function M.foreign(thread, target, what, verb)
         local msg = "this %s is for %s on %s, and this checkout's is %s on %s: %s it from a checkout of %s"
         return msg:format(what or "draft", stamp.repo, stamp.host, target.repo, target.host, verb or "post", stamp.repo)
     end
+end
+
+--- What to say when the thread folder holds no request fetched from the target, `why` being why, as `Flow.target`
+--- gives it.
+---@param why string
+---@return string
+function M.unfetched(why)
+    local msg = "fetch the request first: :Parley fetch"
+    return why == Flow.NO_REQUEST and msg or ("%s: %s"):format(why, msg)
+end
+
+--- Where a write on thread folder `dir` goes: the forge of the checkout at `opts.toplevel`, else of the folder's
+--- request, and the request it writes to. With `opts.thread`, the request is the one its review thread is on, and a
+--- thread stamped for another forge, host or repo is refused as `M.foreign` says, with `opts.what` and `opts.verb`;
+--- without, it is the request fetched into the folder. Nil and why when there is no target or no request.
+---@param dir string
+---@param opts { toplevel?: string, thread?: parley.Thread, what?: string, verb?: string }
+---@return parley.ForgeTarget|nil, integer|nil number, string|nil why
+function M.target(dir, opts)
+    local target, stored, why = Flow.target(dir, opts.toplevel)
+    if not target then
+        return nil, nil, why
+    end
+    local thread = opts.thread
+    if not thread then
+        if not stored then
+            return nil, nil, M.unfetched(assert(why))
+        end
+        return target, stored.number
+    end
+    local other = M.foreign(thread, target, opts.what, opts.verb)
+    if other then
+        return nil, nil, other
+    end
+    local number = type(thread.forge) == "table" and thread.forge.number or nil
+    if type(number) ~= "number" then
+        return nil, nil, "this review thread names no request: fetch it again: :Parley fetch"
+    end
+    return target, number
 end
 
 --- Why nothing but an edit of its comment may be written to `thread`'s review thread, or nil: it is a pending new one,

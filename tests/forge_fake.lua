@@ -14,6 +14,7 @@ local Fake = {}
 ---none by default
 ---@field pending_general? boolean whether a general comment can be held pending, true by default
 ---@field events? parley.ForgeEvent[] what `submit` can set, all three by default
+---@field not_approved? string `submit` answers `{ approved = false, why = <this> }`, as when its approval failed
 ---@field diffs? parley.ForgeFileDiff[] the files `diff` gives, none by default
 ---@field fail? { call: string, err: string, status?: integer, unsent?: boolean, nth?: integer } the call named fails
 ---with these: every call of that name, or only the `nth`
@@ -31,7 +32,7 @@ Fake.held = {}
 --- Registers the made-up forge and returns it. Its write calls `post`, `reply`, `comment` and `resolve` each answer
 --- `{ thread_id = "thread-<n>", comment_id = <n> }`, `n` counting those calls made since `install`, but a pending `post`
 --- `{ thread_id = "pending-<n>", comment_id = <n> }` and a pending `reply` or `comment` `{ comment_id = <n> }`;
---- `edit_pending`, `delete_pending` and `submit` answer `{}`.
+--- `edit_pending`, `delete_pending` and `submit` answer `{}`, but `submit` as `not_approved` says when set.
 ---@param spec? parley.FakeForgeSpec
 ---@return parley.Forge
 function Fake.install(spec)
@@ -150,7 +151,8 @@ function Fake.install(spec)
             answer("delete_pending", { conn, request, comment_id }, cb, {})
         end,
         submit = function(conn, request, review, cb)
-            answer("submit", { conn, request, review }, cb, {})
+            local why = spec.not_approved
+            answer("submit", { conn, request, review }, cb, why and { approved = false, why = why } or {})
         end,
     }
 

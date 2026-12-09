@@ -714,29 +714,36 @@ return {
                 end)
                 H.eq(#requests, 1)
             end
-            with_routes({ ["POST " .. DRAFT_NOTES] = { status = 201, json = {} } }, function()
+            -- Added, but the answer names no draft note: the summary may be pending.
+            local requests = with_routes({ ["POST " .. DRAFT_NOTES] = { status = 201, json = {} } }, function()
                 local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
-                H.eq({ got.n, got[1], type(got[2]) }, { 2, nil, "string" })
+                local msg = "the answer named no pending comment for the summary, so nothing was published; your "
+                    .. "summary may have been added as a pending comment"
+                H.eq(got, { n = 2, nil, msg })
             end)
+            H.eq(#requests, 1)
         end,
     },
     {
-        "a publish that fails after the summary was added says the summary is pending",
+        "a publish refused or not sent after the summary was added says the summary is pending; one unknown does not",
         function()
             local url = DRAFT_NOTES .. "/bulk_publish"
             local review = { event = "approve", summary = { "s" }, ids = { 901 } }
             local added = { status = 201, json = draft_note(910, "s") }
+            local left = "; your summary was added as a pending comment"
             for _, case in ipairs({
-                { res = { status = 500, err = "HTTP 500" }, want = { n = 4, nil, "HTTP 500", 500 } },
+                { res = { status = 422, err = "HTTP 422" }, want = { n = 4, nil, "HTTP 422" .. left, 422 } },
                 {
                     res = { err = "curl failed (7)", unsent = true },
-                    want = { n = 4, nil, "curl failed (7)", nil, true },
+                    want = { n = 4, nil, "curl failed (7)" .. left, nil, true },
                 },
+                -- Unknown: the summary may have been published with the rest.
+                { res = { status = 500, err = "HTTP 500" }, want = { n = 4, nil, "HTTP 500", 500 } },
+                { res = { err = "curl failed (28)" }, want = { n = 4, nil, "curl failed (28)" } },
             }) do
                 local routes = { ["POST " .. DRAFT_NOTES] = added, ["POST " .. url] = case.res }
                 local requests = with_routes(routes, function()
                     local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
-                    case.want[2] = case.want[2] .. "; your summary was added as a pending comment"
                     H.eq(got, case.want)
                 end)
                 H.eq(#requests, 2, "nothing is approved")

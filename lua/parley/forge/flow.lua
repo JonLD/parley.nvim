@@ -40,16 +40,17 @@ M._write_limit_ms = 120000
 ---@field private co? thread the coroutine of the body's current run; nil before it runs, once dropped or ended
 ---@field private since? integer the folder's count of writes started when the current run started
 ---@field private timer? uv.uv_timer_t the time limit of the forge call the body waits for
----@field private picker? parley.FlowPicker the last picker opened, whose answer outlives a dropped run
+---@field private picker? parley.FlowPicker the last question asked, whose answer outlives a dropped run
 local Flow = {}
 Flow.__index = Flow
 
---- A picker a flow opened: its items, its answer once given, and the callback of the run waiting for it.
+--- A question a flow asked, with a picker or an input: what was asked, its answer once given, and the callback of the
+--- run waiting for it.
 ---@class parley.FlowPicker
----@field items string[]
+---@field asked table the picker's items, or the input's options, each under its kind
 ---@field answered? true
----@field index? integer
----@field cb? fun(index: integer|nil)
+---@field answer? any
+---@field cb? fun(answer: any)
 
 -- Raised to unwind a body that is stopped, or that runs on after its flow ended or was dropped. Never shown.
 local STOP = {}
@@ -317,6 +318,40 @@ function Flow:call(name, ...)
     return self:await_within(M._write_limit_ms, expired, self.forge[name], self.conn, ...)
 end
 
+--- Asks the user with `open`, given the function to call with the answer, and returns the answer. The answer belongs
+--- to the flow, not the run: a run dropped while the question is open leaves it open, and a later run asking the same,
+--- `asked`, takes that answer instead of asking again. Only the first answer counts, and none given once the flow has
+--- ended or asked something else.
+---@async
+---@private
+---@param asked table
+---@param open fun(answer: fun(value: any))
+---@return any
+function Flow:ask(asked, open)
+    self:check()
+    local picker = self.picker
+    if not (picker and vim.deep_equal(picker.asked, asked)) then
+        picker = { asked = asked } ---@type parley.FlowPicker
+        self.picker = picker
+        open(function(value)
+            if self.ended or self.picker ~= picker or picker.answered then
+                return
+            end
+            picker.answered, picker.answer = true, value
+            if picker.cb then
+                picker.cb(value)
+            end
+        end)
+    end
+    return self:await(function(cb)
+        if picker.answered then
+            cb(picker.answer)
+        else
+            picker.cb = cb
+        end
+    end)
+end
+
 --- Asks the user to choose one of `items` with `vim.ui.select` and returns its index, or nil when none is chosen. The
 --- answer belongs to the flow, not the run: a run dropped while the picker is open leaves it open, and a later run
 --- given the same `items` takes that answer instead of asking again. An answer given once the flow has ended is
@@ -326,27 +361,21 @@ end
 ---@param opts table
 ---@return integer|nil
 function Flow:select(items, opts)
-    self:check()
-    local picker = self.picker
-    if not (picker and vim.deep_equal(picker.items, items)) then
-        picker = { items = items } ---@type parley.FlowPicker
-        self.picker = picker
+    return self:ask({ select = items }, function(answer)
         vim.ui.select(items, opts, function(_, index)
-            if self.ended or self.picker ~= picker or picker.answered then
-                return
-            end
-            picker.answered, picker.index = true, index
-            if picker.cb then
-                picker.cb(index)
-            end
+            answer(index)
         end)
-    end
-    return self:await(function(cb)
-        if picker.answered then
-            cb(picker.index)
-        else
-            picker.cb = cb
-        end
+    end)
+end
+
+--- Asks the user for a line of text with `vim.ui.input` and returns it, "" when none was typed, or nil when the input
+--- was cancelled. Its answer belongs to the flow as `select`'s does: a later run given the same `opts` takes it.
+---@async
+---@param opts table
+---@return string|nil
+function Flow:input(opts)
+    return self:ask({ input = opts }, function(answer)
+        vim.ui.input(opts, answer)
     end)
 end
 

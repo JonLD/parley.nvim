@@ -134,6 +134,19 @@ local function with_pickers(body)
     assert(ok, err)
 end
 
+--- Runs `body` with `vim.ui.input` keeping each input it is asked to open, as `{ opts, cb }`, in the list `body` is
+--- given, then puts `vim.ui.input` back.
+local function with_inputs(body)
+    local inputs = {}
+    local input = vim.ui.input
+    vim.ui.input = function(opts, cb)
+        table.insert(inputs, { opts = opts, cb = cb })
+    end
+    local ok, err = pcall(body, inputs)
+    vim.ui.input = input
+    assert(ok, err)
+end
+
 --- The made-up forge's `user` calls so far.
 ---@return table[]
 local function user_calls()
@@ -763,6 +776,66 @@ return {
                     H.eq({ first.calls, first.result, second.calls }, { 1, nil, 0 })
                     pickers[2].cb(items[2], 2)
                     H.eq({ first.calls, second.calls, second.result }, { 1, 1, 2 })
+                    H.eq(notes, {})
+                end)
+            end)
+        end,
+    },
+    {
+        "an input answered in a dropped run is used by its re-run, once",
+        function()
+            with_inputs(function(inputs)
+                for _, answer_during_write in ipairs({ false, true }) do
+                    local dir = new_dir()
+                    local runs = 0
+                    local _, fetched = start(dir, "fetch", function(flow)
+                        runs = runs + 1
+                        return flow:input({ prompt = "Summary: " })
+                    end)
+                    H.eq({ runs, #inputs, inputs[1].opts }, { 1, 1, { prompt = "Summary: " } })
+                    local write = holder()
+                    start(dir, "write", function(flow)
+                        flow:await(write.fn)
+                    end)
+                    if answer_during_write then
+                        inputs[1].cb("looks good")
+                        inputs[1].cb("a second answer")
+                        H.eq(fetched.calls, 0)
+                        write.cb()
+                    else
+                        write.cb()
+                        H.eq({ runs, #inputs, fetched.calls }, { 2, 1, 0 })
+                        inputs[1].cb("looks good")
+                        inputs[1].cb("a second answer")
+                    end
+                    H.eq({ runs, #inputs, fetched.calls, fetched.result }, { 2, 1, 1, "looks good" })
+                    for i = #inputs, 1, -1 do
+                        inputs[i] = nil
+                    end
+                end
+            end)
+        end,
+    },
+    {
+        "an input cancelled answers nil, and one answered after the flow ended is ignored",
+        function()
+            with_inputs(function(inputs)
+                noting(function()
+                    local dir = new_dir()
+                    local function ask(flow)
+                        local answer = flow:input({ prompt = "Summary: " })
+                        return { answer = answer }
+                    end
+                    local _, first = start(dir, "fetch", ask)
+                    local _, second = start(dir, "fetch", ask)
+                    H.eq({ first.calls, first.err, #inputs }, { 1, "replaced by another fetch", 2 })
+                    inputs[1].cb("late")
+                    H.eq({ first.calls, first.result, second.calls }, { 1, nil, 0 })
+                    inputs[2].cb(nil)
+                    H.eq({ second.calls, second.result }, { 1, {} })
+                    local _, third = start(new_dir(), "fetch", ask)
+                    inputs[3].cb("")
+                    H.eq({ third.calls, third.result }, { 1, { answer = "" } })
                     H.eq(notes, {})
                 end)
             end)

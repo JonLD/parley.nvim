@@ -101,7 +101,8 @@ local M = {}
 --- `{ comment_id }`; `resolve`, resolving or reopening a review thread, `edit_pending`, new text for a pending
 --- comment, and `delete_pending`, `{}`; `submit`, publishing the pending comments listed and setting the event,
 --- `{}`, or `{ approved = false, why }` when they were published but an approval made as a second call failed. A
---- submit whose publish fails after it added the summary as a pending comment says so at the end of its error.
+--- submit whose publish was refused or never sent after it added the summary as a pending comment says so at the end
+--- of its error.
 ---@class parley.Forge
 ---@field name string its key in `M.forges` and in thread files, set by `M.register`
 ---@field title string the forge's name for messages

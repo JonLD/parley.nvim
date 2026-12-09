@@ -1041,6 +1041,45 @@ return {
         end,
     },
     {
+        ":Parley submit fetches, lists your pending comments, and submits them as chosen with the summary typed",
+        function()
+            local pending = {
+                { comment_id = 50, lines = { "first" }, thread_id = "d1" },
+                { comment_id = 51, lines = { "second" }, thread_id = "d1" },
+            }
+            local child = open_posting({ reply = vim.NIL, comments = with_pending() }, { pending = pending })
+            child:lua([[
+                vim.ui.select = function(items, opts, cb)
+                    _G.picked = { items, opts.prompt }
+                    cb(items[1], 1)
+                end
+                vim.ui.input = function(opts, cb)
+                    _G.typed_at = opts.prompt
+                    cb("Thanks")
+                end
+            ]])
+            child:cmd("Parley submit")
+            local fetch = { "request", "threads" }
+            local calls = vim.list_extend({ "user" }, fetch)
+            vim.list_extend(calls, { "request", "pending", "pending", "submit" })
+            wait_calls(child, vim.list_extend(calls, fetch))
+            child:settle()
+            H.eq(child:lua([[return _G.picked]]), {
+                { "Comment", "Approve", "Request changes", "Cancel" },
+                "2 pending comments on #7:\n  a.lua line 5: first\n  a.lua line 5: second\nSubmit your review of #7 as:",
+            })
+            H.eq(child:lua([[return _G.typed_at]]), "Summary (empty for none): ")
+            H.eq(
+                child:lua([[return require("tests.forge_fake").calls[7][4] ]]),
+                { event = "comment", summary = { "Thanks" }, ids = { 50, 51 } }
+            )
+            H.eq(
+                child:lua([[return _G.notes]]),
+                { { "parley: submitted your review of #7: 2 comments, commented", vim.log.levels.INFO } }
+            )
+        end,
+    },
+    {
         ":Parley post takes all, then pending or comment, completes them, and refuses anything else",
         function()
             local child = open_posting({})

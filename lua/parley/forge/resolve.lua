@@ -67,18 +67,16 @@ function M.toggle(thread, opts)
         return Util.warn(pending)
     end
     local dir = thread.rt.dir
-    local target, _, err = Flow.target(dir, opts.toplevel)
+    local target, number, why = Write.target(dir, {
+        toplevel = opts.toplevel,
+        thread = thread,
+        what = "review thread",
+        verb = thread.resolved and "unresolve" or "resolve",
+    })
     if not target then
-        return Util.warn(assert(err))
+        return Util.warn(assert(why))
     end
-    local other = Write.foreign(thread, target, "review thread", thread.resolved and "unresolve" or "resolve")
-    if other then
-        return Util.warn(other)
-    end
-    local number = thread.forge.number
-    if type(number) ~= "number" then
-        return Util.warn("this review thread names no request: fetch it again: :Parley fetch")
-    end
+    ---@cast number integer
     ---@type parley.ResolveJob
     local job = {
         dir = dir,
