@@ -528,47 +528,54 @@ function M.send_reply(thread)
     return true
 end
 
---- Writes `posting` as the thread's mark of a post started, or removes the mark when it is nil, saving at once. False
---- and why when the file cannot be written: the thread is then left as it was.
----@param posting parley.Posting|nil
+--- Sets the live thread's fields `names` to `values`, the value of `names[i]` at `values[i]` (nil clears the field),
+--- writes its file at once and tells the listeners `event`. False and why when the file cannot be written: every
+--- named field is then put back.
+---@param names string[]
+---@param values table
+---@param event "updated"|"sent"
 ---@return boolean, string|nil err
-function M.set_posting(thread, posting)
+local function rewrite(thread, names, values, event)
     thread = live(thread)
     if not thread then
         return false, "the thread is gone"
     end
-    local before = thread.posting
-    thread.posting = posting
+    local before = {}
+    for i, name in ipairs(names) do
+        before[i] = thread[name]
+        thread[name] = values[i]
+    end
     local text, err = write(thread)
     if not text then
-        thread.posting = before
+        for i, name in ipairs(names) do
+            thread[name] = before[i]
+        end
         return false, err or ("%s.md was changed and cannot be read"):format(key(thread))
     end
     cancel(thread)
     failed[key(thread)] = nil
-    emit("updated", thread)
+    emit(event, thread)
     return true
+end
+
+--- Writes `posting` as the thread's mark of a post started, or removes the mark when it is nil, saving at once; with
+--- `stamp`, the thread is stamped with that forge in the same write. False and why when the file cannot be written:
+--- the thread is then left as it was.
+---@param posting parley.Posting|nil
+---@param stamp? parley.ForgeRef
+---@return boolean, string|nil err
+function M.set_posting(thread, posting, stamp)
+    if stamp then
+        return rewrite(thread, { "posting", "forge" }, { posting, stamp }, "updated")
+    end
+    return rewrite(thread, { "posting" }, { posting }, "updated")
 end
 
 --- Discards the thread's unsent reply, its mark of a post, and its changed-by-Claude mark, as no draft is left to read,
 --- saving at once. False and why when the file cannot be written: the thread is then left as it was.
 ---@return boolean, string|nil err
 function M.discard_reply(thread)
-    thread = live(thread)
-    if not thread then
-        return false, "the thread is gone"
-    end
-    local reply, posting, changed = thread.reply, thread.posting, thread.changed_by_claude
-    thread.reply, thread.posting, thread.changed_by_claude = nil, nil, nil
-    local text, err = write(thread)
-    if not text then
-        thread.reply, thread.posting, thread.changed_by_claude = reply, posting, changed
-        return false, err or ("%s.md was changed and cannot be read"):format(key(thread))
-    end
-    cancel(thread)
-    failed[key(thread)] = nil
-    emit("sent", thread)
-    return true
+    return rewrite(thread, { "reply", "posting", "changed_by_claude" }, {}, "sent")
 end
 
 --- Marks the thread's post as running in this Neovim (`rt.posting`), or no longer running.

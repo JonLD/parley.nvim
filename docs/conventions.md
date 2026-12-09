@@ -1242,9 +1242,8 @@ Who may change what:
   with records (flash's `lua/flash/labeler.lua` sets `m.label = label` on a match, which-key's
   `lua/which-key/view.lua` sets `state.filter.expand = true`). A live thread's saved fields, those written to its
   file, are set by `threads.lua`'s setters (`Threads.set_reply`, `Threads.set_posting`, ...), which write the file;
-  the view and every other module set only `rt`. The one exception is a draft's forge stamp: `forge/post.lua` sets
-  `thread.forge` just before `Threads.set_posting` writes it with the posting mark, and puts it back when that write
-  fails. A fetch and the tool change a thread read from its file inside `Store.update`'s `change`, never a live one.
+  the view and every other module set only `rt`. A draft's forge stamp too: `forge/post.lua` hands it to
+  `Threads.set_posting`, which writes it with the posting mark and puts both back when that write fails. A fetch and the tool change a thread read from its file inside `Store.update`'s `change`, never a live one.
 
 Per-window namespaces have no folke pattern: folke's plugins use one namespace per plugin or feature, shown in
 every window. A `CodeWin` needs extmarks shown in its own window only, so one buffer in two windows of different

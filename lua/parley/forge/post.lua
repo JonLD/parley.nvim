@@ -547,14 +547,13 @@ end
 ---@return "unmarked"|"changed"|nil failed, string|nil why
 local function begin(job)
     local thread = job.thread
-    local stamp = thread.forge
-    if not stamp then
-        thread.forge = { name = job.target.forge.name, host = job.target.host, repo = job.target.repo }
+    local stamp ---@type parley.ForgeRef|nil
+    if not thread.forge then
+        stamp = { name = job.target.forge.name, host = job.target.host, repo = job.target.repo }
     end
     Threads.set_post_running(thread, true)
-    local ok, err = Threads.set_posting(thread, job.posting)
+    local ok, err = Threads.set_posting(thread, job.posting, stamp)
     if not ok then
-        thread.forge = stamp
         Threads.set_post_running(thread, false)
         local msg = "could not mark %s before posting it, so nothing was posted: %s"
         return "unmarked", msg:format(job.label or "the draft", err)

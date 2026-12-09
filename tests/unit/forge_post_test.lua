@@ -875,6 +875,67 @@ return {
         end,
     },
     {
+        "a failed mark write leaves the forge stamp unset",
+        function()
+            with_post({}, function(p)
+                local t = draft(p, { first = 6, forge = false })
+                local update = Store.update
+                Store.update = function()
+                    return nil, "the disk is full"
+                end
+                local ok, err = pcall(Post.one, t, { toplevel = p.root })
+                Store.update = update
+                assert(ok, err)
+                wait_idle(p)
+                H.eq(Fake.calls, {})
+                kept(p, t)
+                H.eq({ assert(Threads.get(p.dir, t.id)).forge, assert(on_disk(p, t.id)).forge }, { nil, nil })
+            end)
+        end,
+    },
+    {
+        "a mark written with a forge stamp writes both, and a failed write puts both back",
+        function()
+            with_post({}, function(p)
+                local t = draft(p, { first = 6, forge = false })
+                local mark = { lines = { "hello" }, at = Format.now(), number = 7 }
+                local update = Store.update
+                Store.update = function()
+                    return nil, "the disk is full"
+                end
+                local failed = { Threads.set_posting(t, mark, STAMP) }
+                Store.update = update
+                H.eq(failed, { false, "the disk is full" })
+                H.eq({ t.posting, t.forge }, { nil, nil })
+                H.ok(Threads.set_posting(t, mark, STAMP))
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.posting and file.posting.lines, file.forge }, { { "hello" }, STAMP })
+                H.eq({ t.posting and t.posting.lines, t.forge }, { { "hello" }, STAMP })
+            end)
+        end,
+    },
+    {
+        "removing a mark that cannot be written answers false and keeps the mark",
+        function()
+            with_post({}, function(p)
+                local t = draft(p, { first = 6 })
+                local mark = { lines = { "hello" }, at = Format.now(), number = 7 }
+                H.ok(Threads.set_posting(t, mark))
+                local update = Store.update
+                Store.update = function()
+                    return nil, "the disk is full"
+                end
+                local unmarked = { Threads.set_posting(t, nil) }
+                local discarded = { Threads.discard_reply(t) }
+                Store.update = update
+                H.eq({ unmarked, discarded }, { { false, "the disk is full" }, { false, "the disk is full" } })
+                H.eq({ t.posting, t.reply }, { mark, { "hello" } })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.posting and file.posting.lines, file.reply }, { { "hello" }, { "hello" } })
+            end)
+        end,
+    },
+    {
         "a stamped draft for another repo is refused",
         function()
             with_post({}, function(p)
