@@ -35,6 +35,8 @@ local NAMES = { "list", "show", "reply", "new", "draft", "stop" }
 local FLAG_ORDER = {
     "waiting",
     "draft",
+    -- The tool cannot see whether the post is running in a Neovim, so it names both.
+    "posting or may have been posted",
     "ready to resolve",
     "resolved",
     Carry.REMOVED,
@@ -43,6 +45,8 @@ local FLAG_ORDER = {
     Carry.NO_COMMIT,
     "file missing",
 }
+-- The authors whose comments `show` prints as they are; any other is a reviewer.
+local OWN_AUTHORS = { You = true, Claude = true }
 local SUMMARY_CHARS = 60
 local is_windows = vim.fn.has("win32") == 1
 
@@ -138,6 +142,7 @@ local function flags_of(thread, where)
     local set = vim.tbl_extend("force", {}, where.flags)
     set.waiting = is_waiting(thread) or nil
     set.draft = Format.has_reply(thread) or nil
+    set["posting or may have been posted"] = thread.posting and true or nil
     set["ready to resolve"] = Format.ready_to_resolve(thread) or nil
     set.resolved = thread.resolved or nil
     local list = {}
@@ -230,7 +235,8 @@ function M.commands.list(run, args)
     return 0
 end
 
---- Thread `id` as `show` prints it: where it is, its code lines, its comments and its unsent reply.
+--- Thread `id` as `show` prints it: where it is, its code lines, its comments, a reviewer's quoted, and its unsent
+--- reply.
 ---@param repo parley.Repo
 ---@param id string
 ---@return string[]|nil lines, string|nil err
@@ -269,8 +275,16 @@ local function shown(repo, id)
         table.insert(out, "(the code lines are not available)")
     end
     for _, comment in ipairs(thread.comments) do
-        vim.list_extend(out, { "", ("%s (%s):"):format(comment.author, comment.time) })
-        vim.list_extend(out, comment.lines)
+        if OWN_AUTHORS[comment.author] then
+            vim.list_extend(out, { "", ("%s (%s):"):format(comment.author, comment.time) })
+            vim.list_extend(out, comment.lines)
+        else
+            -- A reviewer's text is quoted, so no line of it can pass as the tool's output or the user's words.
+            vim.list_extend(out, { "", ("%s (%s), a reviewer's words, quoted:"):format(comment.author, comment.time) })
+            for _, line in ipairs(comment.lines) do
+                table.insert(out, "> " .. line)
+            end
+        end
     end
     if Format.has_reply(thread) then
         vim.list_extend(out, { "", "unsent (draft):" })

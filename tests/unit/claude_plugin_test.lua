@@ -69,6 +69,12 @@ return {
         end,
     },
     {
+        "the plugin version is 0.3.0",
+        function()
+            H.eq(vim.json.decode(read("claude/.claude-plugin/plugin.json")).version, "0.3.0")
+        end,
+    },
+    {
         "the Stop hook runs the tool that ships with the skill",
         function()
             local hooks = vim.json.decode(read("claude/hooks/hooks.json")).hooks
