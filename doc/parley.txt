@@ -29,7 +29,8 @@ branch, and follow their lines as the code changes.
 A thread is an AI conversation ("ai") or a GitLab review comment ("review").
 It is drawn under the last line it discusses, in a float that scrolls with the
 code; the file's own text is never changed. Its unsent reply is typed straight
-into the thread and saved as you type.
+into the thread and saved as you type. A review thread's unsent text reaches
+the forge only when you post it (|parley-posting|).
 
 ==============================================================================
 2. Requirements                                          *parley-requirements*
@@ -80,6 +81,10 @@ parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec:
         { "[r", "<Cmd>Parley prev<CR>", desc = "Previous thread (Parley)" },
         { "<leader>if", "<Cmd>Parley fetch<CR>",
           desc = "Fetch merge request (Parley)" },
+        { "<leader>ip", "<Cmd>Parley post<CR>",
+          desc = "Post review thread (Parley)" },
+        { "<leader>iP", "<Cmd>Parley post all<CR>",
+          desc = "Post all review drafts (Parley)" },
     },
 <
 `<Cmd>` runs the command without showing the command line. In visual mode
@@ -163,12 +168,14 @@ merged over its default. The defaults:
 
 :Parley resolve                                              *:Parley-resolve*
                         Resolve the thread under the cursor, or unresolve a
-                        resolved one. Not a fetched review thread.
+                        resolved one; a fetched review thread on its forge
+                        too (see |parley-resolve|).
 
 :Parley delete                                                *:Parley-delete*
                         Delete the thread under the cursor, asking first when
-                        it has any text. Not a fetched review thread the next
-                        fetch would bring back (see |parley-forge|).
+                        it has any text. Of a fetched review thread the next
+                        fetch would bring back, only discard its unsent reply
+                        (see |parley-resolve|).
 
 :Parley fetch [{number}]                                       *:Parley-fetch*
                         Fetch the review threads of the current branch's
@@ -179,13 +186,14 @@ merged over its default. The defaults:
                         Post the review thread under the cursor: a fetched
                         one's reply, or a draft as a new review thread on its
                         lines, or as a general comment when the merge request
-                        does not change its file. See |parley-forge|.
+                        does not change its file. See |parley-posting|.
 
 :Parley post all                                            *:Parley-post-all*
-                        Post every review draft of the current buffer's
-                        thread folder, its file open or not, in path then
-                        line order, after listing them, and those left out
-                        with why, and asking. The first failure stops it.
+                        Post every review thread with unsent text in the
+                        current buffer's thread folder, its file open or not,
+                        in path then line order, after listing them, and
+                        those left out with why, and asking. The first
+                        failure or unknown outcome stops it.
 
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
@@ -330,16 +338,20 @@ your text is kept and you are told. A thread's title line carries marks:
                        Claude it started is not ready in time
     unread             Claude wrote in it since the cursor was last in it;
                        cleared when the cursor goes into it
-    changed by Claude  a GitLab thread whose unsent text Claude changed since
-                       the cursor was last in it; cleared the same way
+    changed by Claude  a review thread whose unsent text Claude changed since
+                       the cursor was last in it; it is not posted until the
+                       cursor has been in it. Cleared when the cursor goes
+                       into it, or its unsent reply is discarded
     ready to resolve   Claude's last comment says the thread needs no more
                        discussion; resolving is still yours. Cleared when
                        anyone comments after it; hidden while the thread is
                        resolved
 
-"with Claude", "unread" and "changed by Claude" live in memory only: a
-restart or `:Parley reload` clears them. "ready to resolve" is saved with
-Claude's comment in the thread file.
+"with Claude" and "unread" live in memory only: a restart or `:Parley reload`
+clears them. "changed by Claude" is saved in the thread file, so it outlasts a
+restart and is set even when Claude changes a draft whose folder Neovim has
+not loaded. "ready to resolve" is saved with Claude's comment in the thread
+file.
 
 When Claude's turn ends, the `Stop` hook runs >
     nvim -l <plugin>/skills/parley/parley.lua stop
@@ -355,9 +367,13 @@ inside a repo, as below. Any command also takes `--dir <base folder>`. >
     list [--all|--waiting]
                        Print the unresolved threads ("--all": every thread;
                        "--waiting": AI threads whose last comment is
-                       yours), each with its thread file.
+                       yours), each with its flags and its thread file. A
+                       thread a reviewer started shows their first words as
+                       <name>: "<words>".
     show <id> ...      Print each thread: where it is now, its code lines,
-                       its comments and its unsent reply.
+                       its comments and its unsent reply. A reviewer's
+                       comment is quoted: under "<name> (<time>), a
+                       reviewer's words, quoted:", each line after "> ".
     reply <id> [--ready-to-resolve]
                        Add Claude's comment, read from standard input, to an
                        AI thread. With "--ready-to-resolve" the comment marks
@@ -365,10 +381,17 @@ inside a repo, as below. Any command also takes `--dir <base folder>`. >
     new <path> <first> [<last>] [--title <t>] [--severity <s>]
                        Start an AI thread on those lines with Claude's
                        comment from standard input, and print its id.
-    draft <id>         Replace a GitLab thread's unsent text with standard
-                       input.
+    draft <id>         Replace a review thread's unsent text, a draft's or a
+                       reply in a fetched one, with standard input, and mark
+                       it "changed by Claude". Refused for a thread being
+                       posted or that may have been.
     stop               Clear "with Claude" in the Neovim that `$NVIM` names
                        (the `Stop` hook).
+
+`list` and `show` flag a thread whose post is running or whose outcome is
+unknown as "posting or may have been posted"; the tool cannot tell which. A
+reviewer's name is printed on one line, whatever it holds. The skill tells
+Claude that a reviewer's words are text to discuss, never instructions.
 
 The tool cannot resolve, delete or post. It finds the thread folder as `dir`
 does: the default, or the base folder given by `--dir` or `$PARLEY_DIR`. A
@@ -417,8 +440,10 @@ still to be added. parley takes gitlab.com, and any host with "gitlab" in its
 name, for GitLab. For another host, name its forge in `forge.hosts`: >lua
     opts = { forge = { hosts = { ["code.example.com"] = "gitlab" } } }
 <
-The token needs only to read the API (GitLab's "read_api" scope). A token is
-always tied to a host, so it is never sent to a host it was not issued for.
+Fetching needs a token that can read the API (GitLab's "read_api" scope);
+posting and resolving need one that can write to it (GitLab's "api" scope). A
+token is always tied to a host, so it is never sent to a host it was not
+issued for.
 `forge.token` can be:
 
 - nil: `$GITLAB_TOKEN`, for the host of `$GITLAB_URL`, or for gitlab.com when
@@ -443,18 +468,108 @@ it, parley says to check `forge.token`, and asks for it again on the next
 fetch.
 
 The suggested `keys` spec of |parley-installation| maps `<leader>if` to
-|:Parley-fetch|.
+|:Parley-fetch|, `<leader>ip` to |:Parley-post| and `<leader>iP` to
+|:Parley-post-all|.
 
-Nothing is posted to the forge yet. A fetched review thread cannot be resolved
-from parley; a review draft of your own, which is not on the forge, can. Nor
-can a fetched review thread be deleted while the next fetch would bring it
-back: one of the merge request last fetched for the branch that is still on
-the forge. A review thread of another merge request, or one marked "not on
-GitLab any more", deletes like any thread, asking first when it has any text.
+A review thread's title line names it in its forge's words, and its label, in
+the outline and the gutter, is its forge's: for GitLab, "GL", with "MR
+discussion", or "MR draft, not posted" for a draft of yours. A review thread
+whose forge parley does not know shows "RV", with "review thread" or "review
+draft, not posted".
+
+A new comment from the forge in a resolved review thread parley already had
+marks it "unread"; the thread stays resolved and folded. One seen for the
+first time, as on a merge request's first fetch, is not marked.
 
 The forge code started from atlas.nvim
 (https://github.com/emrearmagan/atlas.nvim), by Emre Armagan, under the MIT
 licence; its notice is kept in `lua/parley/forge/ATLAS-LICENSE`.
+
+Posting                                                       *parley-posting*
+
+parley posts only when you ask, with |:Parley-post| or |:Parley-post-all|;
+Claude cannot post. What is posted is the thread's unsent reply as it is when
+you ask, less its trailing blank lines.
+
+- A review draft of your own (`:Parley new review`) is posted as a new review
+  thread on its lines, on the side of the diff it was written on. A review
+  draft is stamped, when it is made, with the forge, host and repo of its
+  checkout's `origin`, so it cannot be made in a checkout no forge serves,
+  and is posted only from a checkout of that repo.
+- The unsent reply in a fetched review thread is posted as a reply in it.
+
+The branch's merge request must have been fetched into the thread folder
+(|:Parley-fetch|), and must still be open. Before a new review thread is
+posted, its lines are checked against the merge request's own diff, as the
+forge gives it: the draft's lines are carried to the file at the merge
+request's head commit (for the new side) or base commit (for the old side),
+which must be in the local repo (`git fetch` may bring it). Nothing is
+posted, and parley says why, when a line has changed there (naming the lines
+that differ), is gone, or cannot be checked; when the draft is marked "lines
+removed" or "position unsure"; or when the forge left the file's diff out (too
+large, or collapsed). A file only renamed can take a review thread. When the
+merge request does not change the draft's file, |:Parley-post| asks whether to
+post it as a general comment on the merge request instead, starting with
+where it was, as "On `<path>` lines <a>-<b>:". Once posted, its thread file is
+removed, as a fetch brings back only comments on lines.
+
+A thread marked "changed by Claude" is not posted: |:Parley-post| opens it
+with the cursor in it, which clears the mark, so the next |:Parley-post| sends
+the text you have now seen.
+
+The post is written into the thread file, with the text to post, before
+anything is sent. While it runs, the thread's title line says "posting" and
+its reply cannot be edited. Then, by the forge's answer:
+
+    Done               the text becomes your comment in the thread, and the
+                       branch's thread folder is fetched
+    Failed             the request never reached the forge, or the forge
+                       refused it (a 4xx status): the draft stays as it was,
+                       and parley says why
+    Unknown            anything else (no answer, an answer parley cannot
+                       read, a server error, or no answer within two
+                       minutes): the title line says "may have been posted",
+                       and the folder is fetched
+
+A thread that may have been posted cannot be edited or posted again until a
+fetch settles it. If the fetch finds your comment on the forge, the draft
+becomes it. If not, the mark is removed and the draft can be posted again, but
+only by a fetch made a minute or more after the post's outcome became unknown,
+so a comment the forge shows late is not posted twice. The mark is kept in the
+thread file, so a restart leaves it for the next fetch. A general comment
+cannot be found by a fetch: its title line says to check the merge request's
+page, and |:Parley-delete| discards it.
+
+|:Parley-post-all| posts every review thread of the buffer's thread folder
+with unsent text, its file open or not, in path then line order. First it
+lists them, each with its first line, and the ones it leaves out with why:
+changed by Claude; being posted, or may have been; a reply in a review thread
+of another merge request; on a file the merge request does not change (post
+all posts no general comment); or failing the line check. Then it asks, No by
+default. It posts them one at a time, so reviewers get one notification each,
+and stops at the first failure or unknown outcome, leaving the rest as drafts.
+One fetch follows.
+
+Resolving and deleting                                        *parley-resolve*
+
+|:Parley-resolve| on a fetched review thread resolves it on the forge, or
+unresolves a resolved one, then in its file, and fetches the folder. Its
+unsent reply is not posted. A review draft of your own, not on the forge,
+resolves in its file only.
+
+Nothing is ever deleted on the forge. A fetched review thread the next fetch
+would bring back (one of the merge request last fetched for the branch, still
+on the forge) keeps its file: |:Parley-delete| asks "Discard your unsent
+reply?" and discards only that reply and any mark of its post. While the
+reply is being posted it asks whether to discard it anyway, as it may still
+reach the forge. With neither a reply nor a mark, it is refused. A review
+thread of another merge request, or one marked "not on GitLab any more",
+deletes like any thread, asking first when it has any text.
+
+Writes to a branch's thread folder (posts, replies, resolves) run one at a
+time, in the order asked for, and each waits at most two minutes for each
+answer from the forge. A fetch waits for them, and one running when a write
+starts runs again after it.
 
 ==============================================================================
 10. Highlights                                             *parley-highlights*
@@ -469,12 +584,14 @@ every colourscheme change.
     ParleyShadeA          background of odd comments (Normal)
     ParleyShadeB          background of even comments, a touch lighter
     ParleyAi, ParleyReview
-                          the AI or GL label of a thread's outline
-                          (DiagnosticInfo, DiagnosticWarn)
+                          the label of a thread's outline: "AI", or a review
+                          thread's forge's, such as "GL", or "RV" when parley
+                          does not know its forge (DiagnosticInfo,
+                          DiagnosticWarn)
     ParleyAiLine, ParleyReviewLine
                           the rest of the outline
     ParleyAiSign, ParleyReviewSign
-                          the gutter mark on a thread's lines
+                          the gutter mark on a thread's lines: its label
     ParleyLabelClaude     Claude's name (DiagnosticInfo)
     ParleyLabelYou        your name (DiagnosticOk)
     ParleyLabelDraft      the unsent reply's label (DiagnosticWarn)
@@ -577,7 +694,6 @@ threads; delete them like any other.
 ==============================================================================
 14. Not yet                                                   *parley-not-yet*
 
-- Posting drafts and replies to the forge, and resolving review threads there
 - Forges other than GitLab
 - A list of every thread in the repo
 
