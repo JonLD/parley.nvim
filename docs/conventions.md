@@ -140,14 +140,15 @@ the pattern a structural choice follows, or say that folke has none.
   so a long post all is not cut off while every answer comes; a fetch has none, as an explicit fetch replaces a
   stuck one. `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run:
   a run dropped while the picker is open (a fetch a write dropped) leaves it open, and the re-run, given the same
-  items, takes the answer instead of asking again; an answer given once the flow has ended is ignored. A flow's
-  body notifies nothing itself: it returns its messages as `parley.FlowNote`s (`{ msg, level? }`, INFO when no
-  level), or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the level given,
-  else not at all) or `flow:fail` (an error), and the flow says them as it ends, before calling `done`. `done` runs
-  on every ending, whichever way the body ended, so it may say only what must be said then: post all's summary,
-  which counts the drafts posted however post all stopped, and the error of a post whose mark could not be removed
-  after a failed write. A failure before the flow starts (nothing to post, no request fetched) is said by the
-  function that would have started it.
+  items, takes the answer instead of asking again; an answer given once the flow has ended is ignored. A flow's body
+  notifies nothing itself but a failed write of a thread file, said where it happens (a post's mark that cannot be
+  removed, `unmark` in `forge/post.lua`): it returns its messages as `parley.FlowNote`s (`{ msg, level? }`, INFO when no
+  level), or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the level given, else
+  not at all) or `flow:fail` (an error), and the flow says them as it ends, before calling `done`. `done` runs on every
+  ending, whichever way the body ended, so it may say only what must be said then: post all's summary, which counts the
+  drafts posted however post all stopped, and the error of a post whose mark could not be removed after a failed write.
+  A failure before the flow starts (nothing to post, no request fetched) is said by the function that would have started
+  it.
 - **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
@@ -368,13 +369,14 @@ numbers), `forge/http.lua` (a request through `curl`), `forge/remote.lua` (a che
 review threads as thread fields; `line_code.lua`, GitLab's code for a line of a diff). A module outside `forge/` reaches
 a forge feature by requiring `parley.forge.<module>` inside the function that uses it, as flash `commands.lua` returns
 `require("flash.plugins.treesitter").jump(opts)`: `actions` so requires `parley.forge.post` and `parley.forge.resolve`,
-and `health` `parley.forge.remote` and `parley.forge.token`. `forge/init.lua`'s `fetch` forward is the one kept, for
-`:Parley fetch`. A write flow's steps shared with resolve (asking for the open request, reading a write call's answer,
-the fetch after a write, refusing a thread of another repo, a range of lines in words) live in `forge/post.lua`, and
-`forge/resolve.lua` uses them from there, as snacks keeps `M._run` beside its actions in `gh/actions.lua`. Outside
-`lua/`, `claude/` is the Claude Code plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley`
-skill with the tool's entry script, `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a
-marketplace for it.
+and `health` `parley.forge.remote` and `parley.forge.token`. `forge/init.lua` keeps four forwards: `fetch`, for
+`:Parley fetch`; `setup`, called by parley's `setup`; `refetched`, which `actions` asks before deleting a review thread;
+and `apply`, which only tests call. A write flow's steps shared with resolve (asking for the open request, reading a
+write call's answer, the fetch after a write, refusing a thread of another repo, a range of lines in words) live in
+`forge/post.lua`, and `forge/resolve.lua` uses them from there, as snacks keeps `M._run` beside its actions in
+`gh/actions.lua`. Outside `lua/`, `claude/` is the Claude Code plugin (its `.claude-plugin/plugin.json`,
+`hooks/hooks.json`, and the `parley` skill with the tool's entry script, `skills/parley/parley.lua`), and
+`.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 
 No folke plugin has a `.luarc.json`. flash, ts-comments and todo-comments carry a `.neoconf.json` (an older
 mechanism); the newer approach is that lazydev.nvim supplies the workspace libraries *(inference from the absence
