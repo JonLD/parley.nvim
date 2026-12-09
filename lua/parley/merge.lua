@@ -1,3 +1,5 @@
+local Format = require("parley.format")
+
 local M = {}
 
 ---@class parley.MergeResult
@@ -32,7 +34,7 @@ local function merge_comments(base, mine, theirs)
     for _, c in ipairs(theirs) do
         list[#list + 1] = c
         local k = key(c)
-        if not in_base[k] and not in_mine[k] and c.author ~= "You" then
+        if not in_base[k] and not in_mine[k] and c.author ~= Format.OWN_AUTHORS.you then
             answered = true
         end
     end

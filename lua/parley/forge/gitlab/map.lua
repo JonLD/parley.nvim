@@ -7,9 +7,6 @@ local M = {}
 ---@type table<string, "open"|"merged">
 local STATES = { opened = "open", merged = "merged" }
 
--- Display names parley gives its own authors: a reviewer who has one is written by username.
-local OWN_NAMES = { You = true, Claude = true }
-
 ---@param v any
 ---@return boolean
 local function is_line(v)
@@ -39,7 +36,8 @@ local function place(position)
     return { side = side, path = path, commit = commit, first = first, last = last }
 end
 
---- How a note's author is written in a thread: `You` for the user, else the display name, else the username.
+--- How a note's author is written in a thread: `You` for the user, else the display name, else the username. A
+--- display name parley gives its own authors is written as `@` and the username.
 ---@param user any
 ---@param me string the user's username
 ---@return string
@@ -49,7 +47,7 @@ local function author(user, me)
     local name = type(user.name) == "string" and user.name ~= "" and user.name or nil
     if username and username == me then
         return "You"
-    elseif name and OWN_NAMES[name] then
+    elseif name and Format.is_own(name) then
         return "@" .. (username or name)
     end
     return name or username or "unknown"

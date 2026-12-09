@@ -781,7 +781,7 @@ function M.sync_file(dir, id)
     end
     theirs.rt.saved_outdated = theirs.outdated
     for _, comment in ipairs(theirs.comments) do
-        if comment.author ~= "You" and may_be_unread(theirs, false) then
+        if comment.author ~= Format.OWN_AUTHORS.you and may_be_unread(theirs, false) then
             theirs.rt.unread = true
         end
     end

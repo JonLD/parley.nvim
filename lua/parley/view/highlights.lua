@@ -1,3 +1,5 @@
+local Format = require("parley.format")
+
 local M = {}
 
 local api = vim.api
@@ -101,9 +103,9 @@ end
 
 ---@return string "claude", "you" or "other1" to "other4"
 function M.author_key(author)
-    if author == "Claude" then
+    if author == Format.OWN_AUTHORS.claude then
         return "claude"
-    elseif author == "You" then
+    elseif author == Format.OWN_AUTHORS.you then
         return "you"
     end
     local sum = 0

@@ -83,6 +83,17 @@ local SIDES = { new = true, old = true }
 --- The fields of a thread that say where it is.
 M.POSITION = { "path", "side", "first", "last", "base" }
 
+--- The authors parley writes itself: the user and Claude. Any other author is a reviewer, and a reviewer named as one
+--- of these is written another way by its forge's provider.
+M.OWN_AUTHORS = { you = "You", claude = "Claude" }
+
+--- Whether a comment's author is the user or Claude, not a reviewer.
+---@param author string
+---@return boolean
+function M.is_own(author)
+    return author == M.OWN_AUTHORS.you or author == M.OWN_AUTHORS.claude
+end
+
 local function is_string(v)
     return type(v) == "string"
 end

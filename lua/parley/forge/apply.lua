@@ -112,7 +112,7 @@ end
 ---@return boolean
 local function is_post(comment, posting)
     return type(comment) == "table"
-        and comment.author == "You"
+        and comment.author == Format.OWN_AUTHORS.you
         and vim.deep_equal(posted_text(comment.lines), posted_text(posting.lines))
 end
 

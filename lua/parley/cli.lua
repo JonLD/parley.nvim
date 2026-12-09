@@ -45,8 +45,6 @@ local FLAG_ORDER = {
     Carry.NO_COMMIT,
     "file missing",
 }
--- The authors whose comments `show` prints as they are; any other is a reviewer.
-local OWN_AUTHORS = { You = true, Claude = true }
 local SUMMARY_CHARS = 60
 local is_windows = vim.fn.has("win32") == 1
 
@@ -132,7 +130,7 @@ end
 ---@param thread parley.Thread
 local function is_waiting(thread)
     local last = thread.comments[#thread.comments]
-    return thread.kind == "ai" and not thread.resolved and last ~= nil and last.author == "You"
+    return thread.kind == "ai" and not thread.resolved and last ~= nil and last.author == Format.OWN_AUTHORS.you
 end
 
 ---@param thread parley.Thread
@@ -173,7 +171,7 @@ end
 ---@param thread parley.Thread
 local function summary_of(thread)
     local first_comment = thread.comments[1]
-    if not thread.title and first_comment and not OWN_AUTHORS[first_comment.author] then
+    if not thread.title and first_comment and not Format.is_own(first_comment.author) then
         local words = vim.fn.strcharpart(flat(first_comment.lines[1] or ""), 0, SUMMARY_CHARS)
         return ('%s: "%s"'):format(author_of(first_comment), words)
     end
@@ -291,7 +289,7 @@ local function shown(repo, id)
         table.insert(out, "(the code lines are not available)")
     end
     for _, comment in ipairs(thread.comments) do
-        if OWN_AUTHORS[comment.author] then
+        if Format.is_own(comment.author) then
             vim.list_extend(out, { "", ("%s (%s):"):format(comment.author, flat(comment.time)) })
             vim.list_extend(out, comment.lines)
         else

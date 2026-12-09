@@ -54,7 +54,7 @@ function M.waiting(thread)
         return true
     end
     local last = thread.comments[#thread.comments]
-    return last ~= nil and last.author == "You"
+    return last ~= nil and last.author == Format.OWN_AUTHORS.you
 end
 
 --- claudecode.nvim's terminal module, when it is loaded.
