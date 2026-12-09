@@ -231,6 +231,33 @@ local function yours(p, n, lines, path)
     return thread
 end
 
+--- A pending comment of yours with forge id `forge_id`, as a provider gives it: with no time.
+---@return parley.ForgeComment
+local function pending_comment(lines, forge_id)
+    return { author = "You", lines = lines, forge_id = forge_id, pending = true }
+end
+
+--- Review thread `n` of request 7 as a pending new one: on line 5n of `path`, holding your pending comment `lines`,
+--- with the stand-in id "pending-<n>".
+---@return parley.ForgeThread
+local function pending_thread(p, n, lines, path)
+    local thread = yours(p, n, lines, path)
+    thread.comments = { pending_comment(lines, 100 * n) }
+    thread.forge.thread_id, thread.forge.pending = "pending-" .. n, true
+    return thread
+end
+
+--- Runs `body` with `Format.now` giving `now`.
+local function at_time(now, body)
+    local real = Format.now
+    Format.now = function()
+        return now
+    end
+    local ok, err = pcall(body)
+    Format.now = real
+    assert(ok, err)
+end
+
 -- The notifications of the test running, as { msg, level }.
 local notes = {}
 
@@ -744,6 +771,251 @@ return {
                 H.eq(on_disk(p, draft.id).posting.number, 9)
                 H.eq(on_disk(p, draft.id).forge, STAMP)
                 H.eq(on_disk(p, unnumbered.id).posting.lines, { "hi" })
+            end)
+        end,
+    },
+    {
+        "a pending comment's time is kept across fetches",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                table.insert(list[1].comments, pending_comment({ "later" }, 901))
+                table.insert(list, pending_thread(p, 7, { "hello" }))
+                at_time("2026-12-08T10:00:00Z", function()
+                    apply(p, list)
+                end)
+                local written = { author = "You", time = "2026-12-08T10:00:00Z", lines = { "later" }, forge_id = 901 }
+                written.pending = true
+                H.eq(on_disk(p, list[1].id).comments[2], written)
+                H.eq(on_disk(p, list[7].id).comments[1].time, "2026-12-08T10:00:00Z")
+                local before = folder(p)
+                local result
+                at_time("2026-12-08T11:00:00Z", function()
+                    result = apply(p, list)
+                end)
+                H.eq({ result.new, result.changed }, { 0, 0 })
+                H.eq(result.names, {})
+                H.eq(folder(p), before)
+                -- A pending comment the file does not hold yet takes now.
+                table.insert(list[1].comments, pending_comment({ "more" }, 902))
+                at_time("2026-12-08T11:00:00Z", function()
+                    result = apply(p, list)
+                end)
+                H.eq(result.changed, 1)
+                local comments = on_disk(p, list[1].id).comments
+                H.eq({ comments[2].time, comments[3].time }, { "2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z" })
+            end)
+        end,
+    },
+    {
+        "a pending comment being edited is left out",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                table.insert(list[1].comments, pending_comment({ "first try" }, 901))
+                table.insert(list[1].comments, pending_comment({ "another" }, 902))
+                apply(p, list)
+                local id = list[1].id
+                -- `:Parley edit` takes comment 901 back into the reply.
+                change(p, id, function(thread)
+                    table.remove(thread.comments, 2)
+                    thread.reply, thread.editing = { "first try" }, { comment_id = 901 }
+                end)
+                local before = folder(p)
+                local result = apply(p, list)
+                H.eq({ result.new, result.changed }, { 0, 0 })
+                H.eq(folder(p), before)
+                local function forge_ids(thread)
+                    return vim.tbl_map(function(comment)
+                        return comment.forge_id
+                    end, thread.comments)
+                end
+                -- A comment the forge adds is written, and the edit is kept.
+                local more =
+                    { author = "Rhea Viewer", time = "2026-12-08T10:00:00Z", lines = { "more" }, forge_id = 903 }
+                table.insert(list[1].comments, more)
+                result = apply(p, list)
+                H.eq(result.changed, 1)
+                local thread = on_disk(p, id)
+                H.eq(forge_ids(thread), { 100, 902, 903 })
+                H.eq({ thread.reply, thread.editing }, { { "first try" }, { comment_id = 901 } })
+            end)
+        end,
+    },
+    {
+        "a pending new review thread is carried over its submit",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local pending = pending_thread(p, 7, { "hello" })
+                table.insert(list, pending)
+                apply(p, list)
+                local id = pending.id
+                H.eq({ on_disk(p, id).forge.thread_id, on_disk(p, id).forge.pending }, { "pending-7", true })
+                -- A reply that may have been posted is settled in the same fetch.
+                mark_posting(p, id, { "and more" }, LONG_AGO)
+                -- Submitted, it is published as review thread d8 on line 40, the reply in it. Your same text on
+                -- another path, given first, is another review thread.
+                list[7] = yours(p, 9, { "hello" }, "b.lua")
+                list[8] = yours(p, 8, { "hello" })
+                table.insert(
+                    list[8].comments,
+                    { author = "You", time = JUST_NOW, lines = { "and more" }, forge_id = 801 }
+                )
+                local before = md_files(p)
+                local result = settle(p, list, STARTED)
+                H.eq(result.errors, {})
+                H.eq({ result.new, result.changed, result.removed, result.kept }, { 1, 1, 0, 0 })
+                H.eq({ result.found, result.not_found }, { 1, 0 })
+                local thread = on_disk(p, id)
+                H.eq({ thread.forge.thread_id, thread.forge.pending }, { "d8", nil })
+                H.eq({ thread.comments, thread.reply, thread.posting }, { list[8].comments, nil, nil })
+                H.eq({ thread.path, thread.first, thread.last, thread.base }, { "a.lua", 40, 40, list[8].base })
+                table.insert(before, list[7].id .. ".md")
+                table.sort(before)
+                H.eq(md_files(p), before)
+                H.eq(on_disk(p, list[7].id).forge.thread_id, "d9")
+                -- The next fetch finds the file by its thread id.
+                result = apply(p, list)
+                H.eq({ result.new, result.changed, result.removed }, { 0, 0, 0 })
+                H.eq(md_files(p), before)
+            end)
+        end,
+    },
+    {
+        "two pending new review threads with the same text never take one review thread",
+        function()
+            -- Both published: each file takes one.
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local first, second = pending_thread(p, 7, { "same" }), pending_thread(p, 8, { "same" })
+                list[7], list[8] = first, second
+                apply(p, list)
+                list[7], list[8] = yours(p, 9, { "same" }), yours(p, 10, { "same" })
+                local result = apply(p, list)
+                H.eq({ result.new, result.changed, result.removed }, { 0, 2, 0 })
+                H.eq({ on_disk(p, first.id).forge.thread_id, on_disk(p, second.id).forge.thread_id }, { "d9", "d10" })
+                H.eq(#md_files(p), 8)
+            end)
+            -- One published: the first by id takes it, and the other is gone.
+            p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local first, second = pending_thread(p, 7, { "same" }), pending_thread(p, 8, { "same" })
+                list[7], list[8] = first, second
+                apply(p, list)
+                list[7], list[8] = yours(p, 9, { "same" }), nil
+                local result = apply(p, list)
+                H.eq({ result.new, result.changed, result.removed }, { 0, 1, 1 })
+                H.eq(on_disk(p, first.id).forge.thread_id, "d9")
+                H.eq(text_of(path_of(p, second.id)), nil)
+                H.eq(#md_files(p), 7)
+            end)
+        end,
+    },
+    {
+        "a pending new review thread gone from the forge is removed",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local pending, kept = pending_thread(p, 7, { "hello" }), pending_thread(p, 8, { "hi" })
+                list[7], list[8] = pending, kept
+                apply(p, list)
+                change(p, kept.id, function(thread)
+                    thread.reply = { "unsent" }
+                end)
+                -- Deleted on the web: your same text on another path is another review thread.
+                list[7], list[8] = yours(p, 9, { "hello" }, "b.lua"), nil
+                local result = apply(p, list)
+                H.eq({ result.new, result.changed, result.removed, result.kept }, { 1, 0, 1, 1 })
+                H.eq(text_of(path_of(p, pending.id)), nil)
+                local thread = on_disk(p, kept.id)
+                H.eq({ thread.forge.thread_id, thread.outdated, thread.reply }, { "pending-8", GONE, { "unsent" } })
+            end)
+        end,
+    },
+    {
+        "an unknown pending post settles against the pending comments",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                apply(p, list)
+                local id = list[1].id
+                mark_posting(p, id, { "hello" }, LONG_AGO, { pending = true })
+                table.insert(list[1].comments, pending_comment({ "hello" }, 900))
+                local draft = posting_draft(p, { first = 12 }, { "hi" }, LONG_AGO)
+                change(p, draft.id, function(thread)
+                    thread.posting.pending = true
+                end)
+                table.insert(list, pending_thread(p, 7, { "hi" }))
+                local before = md_files(p)
+                local result = settle(p, list, STARTED)
+                H.eq(result.errors, {})
+                H.eq({ result.found, result.not_found, result.new, result.changed }, { 2, 0, 0, 2 })
+                H.eq(md_files(p), before)
+                local thread = on_disk(p, id)
+                H.eq({ thread.reply, thread.posting }, { nil, nil })
+                H.eq({ thread.comments[2].forge_id, thread.comments[2].pending }, { 900, true })
+                thread = on_disk(p, draft.id)
+                H.eq({ thread.reply, thread.posting }, { nil, nil })
+                H.eq({ thread.forge.thread_id, thread.forge.pending }, { "pending-7", true })
+                H.eq({ thread.comments[1].lines, thread.comments[1].pending }, { { "hi" }, true })
+            end)
+        end,
+    },
+    {
+        "an unknown edit settles when the comment holds the new text",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                table.insert(list[1].comments, pending_comment({ "old text" }, 901))
+                apply(p, list)
+                local id = list[1].id
+                -- `:Parley edit` took comment 901 into the reply, and its post's outcome is not known.
+                local function edit(at)
+                    change(p, id, function(thread)
+                        thread.comments = vim.tbl_filter(function(comment)
+                            return comment.forge_id ~= 901
+                        end, thread.comments)
+                        thread.reply, thread.editing = { "new text" }, { comment_id = 901 }
+                        thread.posting = { lines = { "new text" }, at = at, pending = true, comment_id = 901 }
+                    end)
+                end
+                -- Within a minute, the comment's old text keeps the mark.
+                edit(JUST_NOW)
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 0, 0 })
+                H.eq(on_disk(p, id).posting.comment_id, 901)
+                -- A minute on, it is missed: the mark goes, the reply and the edit stay, and the comment is left out.
+                edit(LONG_AGO)
+                result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 0, 1 })
+                local thread = on_disk(p, id)
+                H.eq({ thread.posting, thread.reply, thread.editing }, { nil, { "new text" }, { comment_id = 901 } })
+                H.eq(#thread.comments, 1)
+                -- Another comment of yours with the new text is not the edit.
+                edit(LONG_AGO)
+                table.insert(list[1].comments, pending_comment({ "new text" }, 902))
+                result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 0, 1 })
+                H.eq(on_disk(p, id).editing, { comment_id = 901 })
+                table.remove(list[1].comments)
+                -- The comment holding the new text: found, and the mark, the reply and the edit go.
+                edit(LONG_AGO)
+                list[1].comments[2].lines = { "new text" }
+                result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 1, 0 })
+                thread = on_disk(p, id)
+                H.eq({ thread.posting, thread.reply, thread.editing }, { nil, nil, nil })
+                local comment = thread.comments[2]
+                H.eq({ comment.forge_id, comment.lines, comment.pending }, { 901, { "new text" }, true })
             end)
         end,
     },

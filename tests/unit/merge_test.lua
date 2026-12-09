@@ -207,6 +207,25 @@ return {
         end,
     },
     {
+        "a comment whose pending mark the file has lost is taken as the file has it",
+        function()
+            local pending = comment("You", T2, "pending text")
+            pending.forge_id, pending.pending = 9, true
+            local published = vim.deepcopy(pending)
+            published.pending = nil
+            local base = thread({ kind = "review", comments = { comment("Rhea", T1, "q"), pending } })
+            local theirs = with(base, { comments = { base.comments[1], published } })
+            local result = Merge.merge(base, vim.deepcopy(base), theirs)
+            H.eq(result.thread.comments, { comment("Rhea", T1, "q"), published })
+            H.eq(result.answered, false)
+            -- So too when the comment came to each side since the last read.
+            local before = thread({ kind = "review", comments = { comment("Rhea", T1, "q") } })
+            local mine = with(before, { comments = { before.comments[1], pending } })
+            result = Merge.merge(before, mine, with(before, { comments = { before.comments[1], published } }))
+            H.eq(result.thread.comments, { comment("Rhea", T1, "q"), published })
+        end,
+    },
+    {
         "a mark cleared in Neovim does not hide a newer draft from the file, which comes in marked",
         function()
             local base = thread({ kind = "review", reply = { "a" }, changed_by_claude = true })

@@ -35,8 +35,9 @@ local M = {}
 --- written another way (as by username), since `apply` settles a post by its "You" comment and the tool prints those
 --- two authors' comments as they are
 ---@field lines string[]
----@field time? string as the forge wrote it; `apply` reads it as UTC, keeps one it cannot read as it is, and takes
---- now for one that is not a string, a missing one included
+---@field time? string as the forge wrote it; `apply` reads it as UTC, keeps one it cannot read as it is, and for one
+--- that is not a string, a missing one included, takes the time the thread file holds for the comment's forge id, else
+--- now
 ---@field forge_id? integer|string the forge's id for the comment
 ---@field pending? true the user's own comment in their pending review, which only the user sees
 

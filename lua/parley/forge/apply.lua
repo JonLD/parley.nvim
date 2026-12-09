@@ -106,14 +106,14 @@ local function posted_text(lines)
     return out
 end
 
---- Whether `comment`, a comment the forge gave, is yours with the text `posting` was started with.
+--- Whether `comment`, a comment the forge gave, is yours with the text of `posted`, the mark of a post or a comment.
 ---@param comment any
----@param posting parley.Posting
+---@param posted parley.Posting|parley.Comment
 ---@return boolean
-local function is_post(comment, posting)
+local function is_post(comment, posted)
     return type(comment) == "table"
         and comment.author == Format.OWN_AUTHORS.you
-        and vim.deep_equal(posted_text(comment.lines), posted_text(posting.lines))
+        and vim.deep_equal(posted_text(comment.lines), posted_text(posted.lines))
 end
 
 --- Whether review thread `given` holds the reply `file`'s mark is of: a comment of yours with its text that `file`
@@ -141,6 +141,20 @@ local function holds_reply(given, file)
         end
     end
     return count > held
+end
+
+--- Whether review thread `given` holds the edit `file`'s mark is of: its comment with the forge id the mark names has
+--- the text posted.
+---@param given parley.ForgeThread
+---@param file parley.Thread
+---@return boolean
+local function holds_edit(given, file)
+    for _, comment in ipairs(type(given.comments) == "table" and given.comments or {}) do
+        if type(comment) == "table" and comment.forge_id == file.posting.comment_id then
+            return is_post(comment, file.posting)
+        end
+    end
+    return false
 end
 
 --- Whether review thread `given` is the new review thread `draft`'s mark is of: its first comment is yours with the
@@ -182,10 +196,12 @@ local function on_its_lines(given, draft)
 end
 
 --- The thread `given` makes of its file as it is, `theirs`: the file's id, its reply and the reply's marks (a post
---- started, changed by Claude) are kept, and so are where it is and how it is outdated while the forge's position is
---- the same, unless it was marked `gone`. A post `settled` loses its mark, and its reply too when it was found. Each
---- comment's time is read as `comment_time` reads it. Nil and why not when `given` holds fields a thread file cannot
---- hold, as one that would not read back.
+--- started, an edit of a pending comment, changed by Claude) are kept, and so are where it is and how it is outdated
+--- while the forge's position is the same, unless it was marked `gone`. A post `settled` loses its mark, and when it
+--- was found, its reply too, and the edit the post was of. The pending comment the reply is an edit of is left out, as
+--- its text is in the reply. A comment with no time takes the time the file holds for its forge id, and each other
+--- comment's is read as `comment_time` reads it. Nil and why not when `given` holds fields a thread file cannot hold,
+--- as one that would not read back.
 ---@param given parley.ForgeThread
 ---@param theirs parley.Thread|nil
 ---@param gone string
@@ -194,12 +210,17 @@ end
 local function build(given, theirs, gone, settled)
     local fields = vim.deepcopy(given)
     fields.kind = "review"
+    -- The times the file holds, by forge id: a pending comment has none on the forge.
+    local times = {} ---@type table<integer|string, string>
     if theirs then
-        fields.id, fields.reply = theirs.id, theirs.reply
+        fields.id, fields.reply, fields.editing = theirs.id, theirs.reply, theirs.editing
         fields.posting, fields.changed_by_claude = theirs.posting, theirs.changed_by_claude
         if settled then
             fields.posting = nil
             fields.reply = settled == "missed" and theirs.reply or nil
+            if settled == "found" and theirs.posting.comment_id ~= nil then
+                fields.editing = nil
+            end
         end
         if Format.is_fetched(theirs) and vim.deep_equal(theirs.forge.position, given.forge.position) then
             for _, key in ipairs(Format.POSITION) do
@@ -207,12 +228,24 @@ local function build(given, theirs, gone, settled)
             end
             fields.outdated = theirs.outdated ~= gone and theirs.outdated or false
         end
+        for _, comment in ipairs(theirs.comments) do
+            if comment.forge_id ~= nil then
+                times[comment.forge_id] = comment.time
+            end
+        end
+    end
+    local editing = fields.editing
+    if editing and type(fields.comments) == "table" then
+        fields.comments = vim.tbl_filter(function(comment)
+            return not (type(comment) == "table" and comment.pending == true and comment.forge_id == editing.comment_id)
+        end, fields.comments)
     end
     local ok, thread, err = pcall(function()
         if type(fields.comments) == "table" then
             for _, comment in ipairs(fields.comments) do
                 if type(comment) == "table" then
-                    comment.time = comment_time(comment.time)
+                    local kept = type(comment.time) ~= "string" and comment.forge_id ~= nil and times[comment.forge_id]
+                    comment.time = kept or comment_time(comment.time)
                 end
             end
         end
@@ -266,17 +299,61 @@ local function unmark(dir, id, posting, result)
     end
 end
 
+--- Carries each pending new review thread over the submit of its review, which may give it another id: a file of
+--- `files`, the folder's files by review thread id, whose review thread is a pending new one not among those `given`,
+--- takes the first review thread of `threads` that no file holds whose first comment is yours with the text of the
+--- file's first comment, on the file's path. Changes `files` in place, the files taken in id order: a file carried is
+--- put under the id of the review thread it takes, so no two files take one. Nothing is carried when an entry given
+--- names no review thread (`given` is false), as the pending one may then be among them.
+---@param files table<string, parley.Thread>
+---@param given table<string, true>|false the review threads given, or false when an entry names none
+---@param threads parley.ForgeThread[]
+---@param request parley.RequestFile
+---@return table<string, string> carried the id of the pending review thread each file carried was on, by file id
+local function carry(files, given, threads, request)
+    local carried = {} ---@type table<string, string>
+    if not given then
+        return carried
+    end
+    local pending = {} ---@type parley.Thread[]
+    for thread_id, file in pairs(files) do
+        if file.forge.pending and not given[thread_id] and file.comments[1] then
+            table.insert(pending, file)
+        end
+    end
+    table.sort(pending, function(a, b)
+        return a.id < b.id
+    end)
+    for _, file in ipairs(pending) do
+        local found = vim.iter(threads):find(function(fields)
+            return not not_a_review_thread(fields, request)
+                and not files[fields.forge.thread_id]
+                and type(fields.comments) == "table"
+                and is_post(fields.comments[1], file.comments[1])
+                and fields.path == file.path
+        end)
+        if found then
+            local was = file.forge.thread_id
+            files[was], files[found.forge.thread_id] = nil, file
+            carried[file.id] = was
+        end
+    end
+    return carried
+end
+
 ---@class parley.Settled a post whose outcome was not known, settled by a fetch
 ---@field posting parley.Posting the mark it was settled for: each file settled is changed only while it still holds
 --- this mark
 ---@field how "found"|"missed"
 
 --- Settles each post to `request`'s forge, host and repo whose outcome is not known, among the folder's threads
---- `loaded`, against the review threads given, `threads`: a reply is found when its review thread holds it, and a new
---- review thread's draft when a review thread no file holds is its, those on the draft's own side and lines first. A
---- miss counts only when `started` is at least a minute after the mark's time, and every entry given names a review
---- thread (`given` is not false). Changes `files`, the folder's files by review thread id, in place: a draft found is
---- put under the id of the review thread it was found on.
+--- `loaded`, against the review threads given, `threads`: a reply is found when its review thread holds it, an edit of
+--- a pending comment when the comment holds the text posted, and a new review thread's draft when a review thread no
+--- file holds is its, those on the draft's own side and lines first. A miss counts only when `started` is at least a
+--- minute after the mark's time, and every entry given names a review thread (`given` is not false). Changes `files`,
+--- the folder's files by review thread id, in place: a draft found is put under the id of the review thread it was
+--- found on. A file is settled against the review thread it is under in `files`, which for one carried is not yet the
+--- one it holds.
 ---@param loaded parley.Thread[]
 ---@param files table<string, parley.Thread>
 ---@param given table<string, true>|false the review threads given, or false when an entry names none
@@ -301,13 +378,19 @@ local function settle(loaded, files, given, threads, request, started)
             valid[fields.forge.thread_id] = valid[fields.forge.thread_id] or fields
         end
     end
+    -- The review thread id each file is under.
+    local held = {} ---@type table<parley.Thread, string>
+    for thread_id, file in pairs(files) do
+        held[file] = thread_id
+    end
     local drafts = {} ---@type parley.Thread[]
     for _, thread in ipairs(loaded) do
         if settles(thread, request) and not Format.is_fetched(thread) then
             table.insert(drafts, thread)
-        elseif settles(thread, request) and files[thread.forge.thread_id] == thread then
-            local fields = valid[thread.forge.thread_id]
-            if fields and holds_reply(fields, thread) then
+        elseif settles(thread, request) and held[thread] then
+            local fields = valid[held[thread]]
+            local holds = thread.posting.comment_id ~= nil and holds_edit or holds_reply
+            if fields and holds(fields, thread) then
                 settled[thread.id] = { posting = thread.posting, how = "found" }
             elseif had_time(thread.posting) then
                 settled[thread.id] = { posting = thread.posting, how = "missed" }
@@ -353,11 +436,12 @@ end
 --- Files of anything else are left alone. Every file is changed through `Store.update`, and nothing of Neovim's is
 --- touched.
 ---
---- First, each post to the request's forge, host and repo whose outcome is not known is settled: found, a reply's
---- text is cleared, and a new review thread's draft takes the review thread its comment is in; found or missed, the
---- mark is removed. A new review thread's mark for another request is left alone. A miss counts only when
---- `opts.started` is at least a minute after the mark's time, and every entry of `threads` names a review thread. The
---- flow's claim on `dir` keeps any write to it from running meanwhile.
+--- First, each pending new review thread whose id is no longer given takes the review thread its review's submit
+--- published, when one is found. Then each post to the request's forge, host and repo whose outcome is not known is
+--- settled: found, a reply's text is cleared, with the edit it was of, and a new review thread's draft takes the review
+--- thread its comment is in; found or missed, the mark is removed. A new review thread's mark for another request is
+--- left alone. A miss counts only when `opts.started` is at least a minute after the mark's time, and every entry of
+--- `threads` names a review thread. The flow's claim on `dir` keeps any write to it from running meanwhile.
 ---@param dir string
 ---@param request parley.RequestFile
 ---@param threads parley.ForgeThread[]
@@ -389,6 +473,7 @@ function M.apply(dir, request, threads, opts)
         given[fields.forge.thread_id] = true
     end
 
+    local carried = carry(files, given, threads, request)
     local settled, missed = settle(loaded, files, given, threads, request, opts and opts.started)
 
     -- The commit texts the files and the review threads name, read at once rather than one git process each.
@@ -418,25 +503,23 @@ function M.apply(dir, request, threads, opts)
             local made, new, how
             local written, err = Store.update(dir, id, function(theirs, text, read_err)
                 made, how = nil, nil
-                local settle = theirs and settled[id]
-                if settle and not vim.deep_equal(theirs.posting, settle.posting) then
-                    settle = nil
+                local entry = theirs and settled[id]
+                if entry and not vim.deep_equal(theirs.posting, entry.posting) then
+                    entry = nil
                 end
-                local draft = settle and settle.how == "found" and not Format.is_fetched(theirs)
+                local draft = entry and entry.how == "found" and not Format.is_fetched(theirs)
+                -- The review thread the file is on: this one, or for a file carried, the pending one it was.
+                local on = theirs and of_request(theirs, request) and theirs.forge.thread_id
                 if not theirs and (text or read_err) then
                     return nil, unreadable(dir, id, text, read_err)
-                elseif
-                    theirs
-                    and not draft
-                    and not (of_request(theirs, request) and theirs.forge.thread_id == thread_id)
-                then
+                elseif theirs and not draft and on ~= thread_id and on ~= carried[id] then
                     return nil, ("%s holds another thread"):format(vim.fs.joinpath(dir, id .. ".md"))
                 end
-                local thread, why = build(fields, theirs, gone, settle and settle.how)
+                local thread, why = build(fields, theirs, gone, entry and entry.how)
                 if not thread then
                     return nil, ("review thread %s was not written: %s"):format(thread_id, why)
                 end
-                made, new, how = thread, theirs == nil, settle and settle.how
+                made, new, how = thread, theirs == nil, entry and entry.how
                 -- Compared as written, so a quote that can be read now, as of a commit fetched since, is written.
                 local quote = Store.quote(dir, thread)
                 if text == Format.serialise(thread, quote) then
@@ -476,10 +559,8 @@ function M.apply(dir, request, threads, opts)
                     return nil
                 end
                 keep = Format.has_reply(theirs)
-                local settle = settled[id]
-                local clear = settle ~= nil
-                    and settle.how == "missed"
-                    and vim.deep_equal(theirs.posting, settle.posting)
+                local entry = settled[id]
+                local clear = entry ~= nil and entry.how == "missed" and vim.deep_equal(theirs.posting, entry.posting)
                 if not keep or (theirs.outdated == gone and not clear) then
                     return nil
                 end
