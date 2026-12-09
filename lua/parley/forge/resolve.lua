@@ -1,6 +1,5 @@
 -- Resolving or unresolving a review thread on its forge, through a write flow on its thread folder, with the folder
 -- fetched after; a thread not on a forge is resolved in its file only. No text is sent: an unsent reply stays a draft.
-local Fetch = require("parley.forge.fetch")
 local Flow = require("parley.forge.flow")
 local Format = require("parley.format")
 local Post = require("parley.forge.post")
@@ -51,9 +50,7 @@ end
 --- After the resolve's flow: one that was done or may have been is fetched, so the folder shows what the forge holds.
 ---@param job parley.ResolveJob
 local function finished(job)
-    if job.sent and job.outcome ~= "failed" then
-        Fetch.dir(job.dir, { after_write = true })
-    end
+    Post.fetch_after(job.dir, { job })
 end
 
 --- Resolves `thread`, or unresolves it when it is resolved. A fetched review thread is set so on its forge first, then
@@ -73,7 +70,7 @@ function M.toggle(thread, opts)
     if not target then
         return Util.warn(err --[[@as string]])
     end
-    local other = Post.foreign(thread, target, "review thread", "resolve")
+    local other = Post.foreign(thread, target, "review thread", thread.resolved and "unresolve" or "resolve")
     if other then
         return Util.warn(other)
     end

@@ -220,6 +220,41 @@ function M.locate(dir, thread, request, files)
     }
 end
 
+--- Whether `thread`, the live draft or nil, holds the mark `job` wrote. Only the job that wrote a mark may act on it:
+--- once it is discarded, and maybe written again by a later post, it is not this job's.
+---@param thread parley.Thread|nil
+---@param job parley.PostJob
+---@return boolean
+local function holds(thread, job)
+    return thread ~= nil and vim.deep_equal(thread.posting, job.posting)
+end
+
+--- Removes the mark of `thread`, a draft that was not posted, saying so when it cannot be written.
+---@param thread parley.Thread
+local function unmark(thread)
+    local ok, err = Threads.set_posting(thread, nil)
+    if not ok then
+        Util.error(("could not remove the mark of a draft that was not posted: %s"):format(err))
+    end
+end
+
+--- Whether `job`'s write call may have reached the forge: it was made, and its answer was not read as failed.
+---@param job parley.PostJob|parley.ResolveJob
+---@return boolean
+local function reached(job)
+    return job.sent == true and job.outcome ~= "failed"
+end
+
+--- After a write flow on thread folder `dir`: fetches the folder when any of `jobs` may have reached the forge, so it
+--- shows what the forge holds.
+---@param dir string
+---@param jobs (parley.PostJob|parley.ResolveJob)[]
+function M.fetch_after(dir, jobs)
+    if vim.iter(jobs):any(reached) then
+        Fetch.dir(dir, { after_write = true })
+    end
+end
+
 --- The live draft, still holding the job's mark; else the flow is refused, nothing sent, as the draft was deleted or
 --- its mark discarded while the flow waited for the forge.
 ---@async
@@ -228,7 +263,7 @@ end
 ---@return parley.Thread
 local function marked(flow, job)
     local thread = Threads.get(job.dir, job.id)
-    if not (thread and vim.deep_equal(thread.posting, job.posting)) then
+    if not holds(thread, job) then
         flow:refuse("the draft was deleted or changed before it was sent, so nothing was posted")
     end
     return assert(thread)
@@ -252,7 +287,9 @@ local function mark(flow, job, posting)
 end
 
 --- Calls the forge's write call `name` and reads its answer: done, the draft becomes what was posted; failed, the flow
---- fails and the draft is kept; unknown, the flow ends saying so, the mark kept.
+--- fails and the draft is kept; unknown, the flow ends saying so, the mark kept. The mark's `at` is rewritten just
+--- before the call, so the minute a fetch gives the forge to show the post runs from its send, not from the key press
+--- or post all's yes, after which a post may wait behind another write.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param job parley.PostJob
@@ -261,7 +298,7 @@ end
 ---@param name "post"|"reply"|"comment"
 ---@return parley.PostJob, parley.FlowNote[]
 local function write(flow, job, ref, where, name, ...)
-    marked(flow, job)
+    mark(flow, job, vim.tbl_extend("force", job.posting, { at = Format.now() }))
     job.sent = true
     local result, err, status, unsent = flow:call(name, ...)
     job.outcome = M.outcome(err, status, unsent)
@@ -275,7 +312,8 @@ local function write(flow, job, ref, where, name, ...)
         -- The minute a fetch gives the forge to show the post runs from now, as a write call can end a minute or more
         -- after it was made.
         local thread = Threads.get(job.dir, job.id)
-        if thread and vim.deep_equal(thread.posting, job.posting) then
+        if holds(thread, job) then
+            ---@cast thread parley.Thread
             local posting = vim.tbl_extend("force", job.posting, { at = Format.now() })
             local ok, mark_err = Threads.set_posting(thread, posting)
             if ok then
@@ -425,27 +463,27 @@ local function run(flow, job)
     return post_new(flow, job, ref, request, thread, draft)
 end
 
---- After the post's flow: a draft nothing was sent for, or that failed, loses its mark; one whose post was done or
---- may have been is fetched, so the folder shows what the forge holds. A draft whose mark was discarded and then
---- marked again by a later post is that post's: its mark and running post are left alone.
+--- Ends `job` once its flow has: a draft nothing was sent for, or whose post failed, loses its mark, and its post no
+--- longer runs. A draft whose mark was discarded and then marked again by a later post is that post's: its mark and
+--- running post are left alone.
+---@param job parley.PostJob
+local function close(job)
+    local thread = Threads.get(job.dir, job.id)
+    if not (thread and (thread.posting == nil or holds(thread, job))) then
+        return
+    end
+    ---@cast thread parley.Thread
+    if thread.posting and not reached(job) then
+        unmark(thread)
+    end
+    Threads.set_post_running(job.thread, false)
+end
+
+--- After the post's flow: the job is ended, and the folder fetched when its post was done or may have been.
 ---@param job parley.PostJob
 local function finished(job)
-    local thread = Threads.get(job.dir, job.id)
-    local ours = thread and (thread.posting == nil or vim.deep_equal(thread.posting, job.posting))
-    if not job.sent or job.outcome == "failed" then
-        if ours and thread.posting then
-            local ok, err = Threads.set_posting(thread, nil)
-            if not ok then
-                Util.error(("could not remove the mark of a draft that was not posted: %s"):format(err))
-            end
-        end
-    end
-    if ours then
-        Threads.set_post_running(job.thread, false)
-    end
-    if job.sent and job.outcome ~= "failed" then
-        Fetch.dir(job.dir, { after_write = true })
-    end
+    close(job)
+    M.fetch_after(job.dir, { job })
 end
 
 --- Why `thread`, stamped with a forge, is not for `target`'s forge, host and repo, or nil. The message calls the thread
@@ -524,11 +562,8 @@ local function begin(job)
     -- Writing the mark takes in a change made to the file since Neovim last read it, as Claude's text from the tool.
     local now = Threads.get(job.dir, job.id)
     if now and (now.changed_by_claude or not vim.deep_equal(text(now), job.lines)) then
-        local ok_unmark, unmark_err = Threads.set_posting(now, nil)
+        unmark(now)
         Threads.set_post_running(now, false)
-        if not ok_unmark then
-            Util.error(("could not remove the mark of a draft that was not posted: %s"):format(unmark_err))
-        end
         return false, M.CHANGED, vim.log.levels.WARN
     end
     return true
@@ -689,8 +724,9 @@ local function list_text(ref, listed, left)
 end
 
 --- Post all's body: asks for the request, and for its diff when a new review thread is to be posted; lists the drafts
---- to post and those left out, and asks; on yes, marks each listed draft, then posts them in order, leaving out one
---- Claude changed, deleted or unmarked, or failing the line check by then. A failure or an unknown outcome stops it.
+--- to post and those left out, and asks; on yes, marks each listed draft, then posts them in order, each mark's time
+--- rewritten just before its send, leaving out one Claude changed, deleted or unmarked, or failing the line check by
+--- then. A failure or an unknown outcome stops it.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param state parley.PostAll
@@ -762,7 +798,7 @@ local function run_all(flow, state)
     for _, job in ipairs(state.jobs) do
         local thread = Threads.get(job.dir, job.id)
         local why, draft = nil, nil ---@type string|nil, parley.ForgeDraft|nil
-        if not (thread and vim.deep_equal(thread.posting, job.posting)) then
+        if not holds(thread, job) then
             why = "it was deleted or its mark removed before it was sent"
         elseif thread.changed_by_claude then
             why = M.CHANGED
@@ -773,8 +809,6 @@ local function run_all(flow, state)
             table.insert(state.left, { thread = thread or job.thread, why = why })
         else
             ---@cast thread parley.Thread
-            -- The minute a fetch gives the forge to show a post runs from its send, not from the yes.
-            mark(flow, job, vim.tbl_extend("force", job.posting, { at = Format.now() }))
             local notes ---@type parley.FlowNote[]
             if job.thread_id then
                 notes = select(2, write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines))
@@ -789,25 +823,13 @@ local function run_all(flow, state)
     end
 end
 
---- After post all's flow: what it posted and what it did not, said once; each draft nothing was sent for, or whose
---- post failed, loses its mark; one fetch when any post was done or may have been.
+--- After post all's flow: each job is ended, what it posted and what it did not is said once, and one fetch follows
+--- when any post was done or may have been.
 ---@param state parley.PostAll
 local function finished_all(state)
-    local sent, posted, stopped = false, 0, 0
+    local posted, stopped = 0, 0
     for _, job in ipairs(state.jobs) do
-        local thread = Threads.get(job.dir, job.id)
-        local ours = thread and (thread.posting == nil or vim.deep_equal(thread.posting, job.posting))
-        if job.sent and job.outcome ~= "failed" then
-            sent = true
-        elseif thread and thread.posting and ours then
-            local ok, err = Threads.set_posting(thread, nil)
-            if not ok then
-                Util.error(("could not remove the mark of a draft that was not posted: %s"):format(err))
-            end
-        end
-        if ours then
-            Threads.set_post_running(job.thread, false)
-        end
+        close(job)
         if job.outcome == "done" then
             posted = posted + 1
         elseif job.sent then
@@ -836,16 +858,15 @@ local function finished_all(state)
         end
         Util.notify(msg, posted == count and vim.log.levels.INFO or vim.log.levels.WARN)
     end
-    if sent then
-        Fetch.dir(state.dir, { after_write = true })
-    end
+    M.fetch_after(state.dir, state.jobs)
 end
 
 --- Posts every review thread of thread folder `dir` with unsent text, open in a buffer or not, in path then line
 --- order, each as `M.one` would but in one write flow, so with one request and one diff, and with no general comment.
---- Lists the drafts to post and those left out with why (changed by Claude, being posted or may have been, on a file
---- the request does not change, failing the line check), and asks first. A failure or an unknown outcome stops it,
---- the drafts not reached left as they were; one fetch follows. The target is as `M.one`'s.
+--- Lists the drafts to post and those left out with why (changed by Claude; being posted or may have been; stamped for
+--- another forge, host or repo; a reply in a review thread of another request; a new review thread when the forge gave
+--- no commit ids; on a file the request does not change; failing the line check), and asks first. A failure or an
+--- unknown outcome stops it, the drafts not reached left as they were; one fetch follows. The target is as `M.one`'s.
 ---@param dir string
 ---@param opts? { toplevel?: string }
 function M.all(dir, opts)

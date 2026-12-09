@@ -267,9 +267,10 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   the paths it is sent at, and whether it went as a general comment), written through `Store.update` when the key is
   pressed; if it cannot be written, nothing is sent. While it is set the reply is not modifiable, the post commands
   refuse the draft and the tool's `draft` refuses it, so what is posted is the text at the key press. The header
-  says `posting` while the write runs in this Neovim (`rt.posting`), else `may have been posted`. A failed write
-  removes the mark; an unknown one keeps it, and rewrites `at` to the moment the outcome became unknown, as a write
-  call can end a minute or more after it was made; post all also rewrites `at` just before each send. The next
+  says `posting` while the write runs in this Neovim (`rt.posting`), else `may have been posted`. Every post rewrites
+  `at` just before its send, as it may wait behind another write. A failed write removes the mark; an unknown one
+  keeps it, and rewrites `at` to the moment the outcome became unknown, as a write call can end a minute or more
+  after it was made. The next
   fetch settles it, in `Apply.apply`, before files are matched, for each file of the request's forge, host and repo
   whose mark is set: a reply is found as a comment of `You`'s with the mark's lines that the file does not hold yet
   (one with a forge id the file lacks, or one more such comment than the file holds), and its reply is cleared; a

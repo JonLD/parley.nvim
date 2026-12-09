@@ -22,7 +22,7 @@ local M = {}
 
 ---@class parley.Posting the text of a post that was started and is not known to have ended
 ---@field lines string[] the lines posted
----@field at string when the post was started, or when its outcome became unknown, as `M.now()` writes it
+---@field at string when the post was started, then sent, then when its outcome became unknown, as `M.now()` writes it
 ---@field paths? string[] for a new review thread, its new and old path as sent
 ---@field general? true posted as a general comment
 ---@field number? integer the request posted to
@@ -54,7 +54,7 @@ local M = {}
 ---@field saved_outdated? string|false `outdated` as the file has it, which what a buffer shows can go beyond
 ---@field disk? string the thread file's text as last read or written
 ---@field with_agent? boolean sent to Claude and not answered yet
----@field unread? boolean Claude wrote in it since the cursor was last in it
+---@field unread? boolean Claude or a reviewer wrote in it since the cursor was last in it
 ---@field posting? boolean its post is running in this Neovim
 
 local THREAD_ORDER = {

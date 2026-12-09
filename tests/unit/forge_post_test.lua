@@ -911,6 +911,43 @@ return {
         end,
     },
     {
+        "a request no longer open refuses a new thread, a reply and post all",
+        function()
+            for _, state in ipairs({ "merged", "closed" }) do
+                local refused = { { ("parley: #7 is %s, so nothing was posted"):format(state), vim.log.levels.WARN } }
+                for _, make in ipairs({
+                    function(p)
+                        return draft(p, { first = 6 })
+                    end,
+                    function(p)
+                        return fetched(p, { "hello" })
+                    end,
+                }) do
+                    with_post({}, function(p)
+                        Fake.install(serve(p, { requests = { request(p, { state = state }) } }))
+                        local t = make(p)
+                        post(p, t)
+                        H.eq(call_names(), { "request" })
+                        H.eq(notes, refused)
+                        kept(p, t)
+                    end)
+                end
+                with_post({}, function(p)
+                    Fake.install(serve(p, { requests = { request(p, { state = state }) } }))
+                    local first, second, third = three(p)
+                    local asked = confirm(true)
+                    post_all(p)
+                    wait_idle(p)
+                    H.eq({ call_names(), asked.question }, { { "request" }, nil })
+                    H.eq(notes, refused)
+                    kept(p, first, { "first" })
+                    kept(p, second, { "second" })
+                    kept(p, third, { "third" })
+                end)
+            end
+        end,
+    },
+    {
         "an unstamped draft is stamped when posted",
         function()
             with_post({ spec = { hold = "request" } }, function(p)
@@ -1302,6 +1339,28 @@ return {
         end,
     },
     {
+        "a post's mark is timed from just before its send, not from the key press",
+        function()
+            for _, call in ipairs({ "post", "reply" }) do
+                with_post({ spec = { hold = call } }, function(p)
+                    local clock = frozen_clock()
+                    local t = call == "post" and draft(p, { first = 6 }) or fetched(p, { "hello" })
+                    Post.one(t, { toplevel = p.root })
+                    local function at()
+                        return Format.seconds(assert(on_disk(p, t.id)).posting.at) - clock.base
+                    end
+                    H.eq(at(), 0)
+                    -- The clock moves on before the flow's first answer, as when the post waits behind another write.
+                    clock.shift = 40
+                    wait_held(1)
+                    H.eq({ Fake.calls[#Fake.calls][1], at() }, { call, 40 })
+                    release(p)
+                    H.eq(assert(on_disk(p, t.id)).posting, nil)
+                end)
+            end
+        end,
+    },
+    {
         "a reply whose review thread is on another request is left out",
         function()
             with_post({}, function(p)
@@ -1434,6 +1493,27 @@ return {
                     H.eq(note[2], vim.log.levels.WARN)
                     H.eq(assert(on_disk(p, t.id)).resolved, landed)
                     H.eq(assert(Threads.get(p.dir, t.id)).resolved, landed)
+                end)
+            end
+        end,
+    },
+    {
+        "resolving a review thread of another repo is refused, naming what to do",
+        function()
+            for _, resolved in ipairs({ false, true }) do
+                with_post({}, function(p)
+                    local t = fetched(p)
+                    assert(Store.update(p.dir, t.id, function(thread)
+                        thread.forge.repo, thread.resolved = "group/other", resolved
+                        return thread, Store.quote(p.dir, thread)
+                    end))
+                    Threads.sync_file(p.dir, t.id)
+                    resolve(p, assert(Threads.get(p.dir, t.id)))
+                    H.eq(Fake.calls, {})
+                    local verb = resolved and "unresolve" or "resolve"
+                    local msg = "parley: this review thread is for group/other on forge.example, and this checkout's "
+                        .. ("is group/repo on forge.example: %s it from a checkout of group/other"):format(verb)
+                    H.eq(notes, { { msg, vim.log.levels.WARN } })
                 end)
             end
         end,
