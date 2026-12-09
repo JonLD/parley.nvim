@@ -241,20 +241,34 @@ return {
         end,
     },
     {
-        "after a reload, discarding an edit's reply clears the edit, and the next fetch brings the comment back",
+        "after a reload, discarding an edit's reply clears the edit, says the comment comes back, and fetches it",
         function()
-            with_forge({}, function(p)
+            local spec = {
+                requests = { { number = 7, title = "First", url = "u", state = "open" } },
+                threads = {},
+            }
+            with_forge(spec, function(p)
+                spec.threads = { d1(p, mine()) }
                 local t = fetched(p, d1(p, mine()))
                 H.ok(Threads.take_back(t, t.comments[2]))
                 Threads.reload()
                 Threads.all(p.dir)
                 t = assert(Threads.get(p.dir, t.id))
                 H.eq(t.rt.taken_back, nil)
-                H.eq({ Threads.discard_reply(t) }, { true })
+                H.eq({ Threads.discard_reply(vim.deepcopy(t)) }, { true, nil, true })
                 local file = on_disk(p, t.id)
                 H.eq({ ids(file), file.reply, file.editing }, { { 100, 51 }, nil, nil })
-                fetched(p, d1(p, mine()))
+                -- As the delete key discards it, comment 51 this time.
+                H.ok(Threads.take_back(t, t.comments[2]))
+                Threads.reload()
+                Threads.all(p.dir)
+                t = assert(Threads.get(p.dir, t.id))
+                Pending.discard(t)
+                H.eq(notes, { { "parley: your pending comment comes back with the fetch", INFO } })
+                wait_idle(p)
+                H.eq(call_names(), { "user", "request", "threads" })
                 file = on_disk(p, t.id)
+                H.eq({ file.reply, file.editing }, { nil, nil })
                 H.eq(
                     { ids(file), file.comments[2].lines, file.comments[2].pending },
                     { { 100, 50, 51 }, { "first" }, true }
@@ -263,14 +277,38 @@ return {
         end,
     },
     {
-        "discarding a reply that is no edit leaves the comments as they are",
+        "discarding a reply that is no edit leaves the comments as they are, and fetches nothing",
         function()
             with_forge({}, function(p)
                 local t = fetched(p, d1(p, mine()))
                 Threads.set_reply(t, { "hello" })
-                H.ok(Threads.discard_reply(t))
+                Pending.discard(t)
+                wait_idle(p)
                 local file = on_disk(p, t.id)
                 H.eq({ ids(file), file.reply }, { { 100, 50, 51 }, nil })
+                H.eq({ Fake.calls, notes }, { {}, {} })
+            end)
+        end,
+    },
+    {
+        "the comment kept for a discard goes when the edit does: posted, made an edit of none, or a draft again",
+        function()
+            with_forge({}, function(p)
+                local t = fetched(p, d1(p, mine()))
+                H.ok(Threads.take_back(t, t.comments[2]))
+                H.ok(Threads.set_editing(t, nil))
+                H.eq(t.rt.taken_back, nil)
+                H.ok(Threads.set_editing(t, { comment_id = 50 }))
+                t.rt.taken_back = { comment = { forge_id = 50 }, index = 2 }
+                H.ok(Threads.make_draft(t, STAMP))
+                H.eq(t.rt.taken_back, nil)
+                local mark = { lines = { "first" }, at = "2026-12-08T10:00:00Z", pending = true, comment_id = 50 }
+                H.ok(Threads.set_editing(t, { comment_id = 50 }))
+                H.ok(Threads.set_posting(t, mark))
+                t.rt.taken_back = { comment = { forge_id = 50 }, index = 2 }
+                local comment = { author = "You", time = mark.at, lines = { "first" }, forge_id = 50, pending = true }
+                Threads.posted(t, comment, mark)
+                H.eq({ t.rt.taken_back, t.editing }, { nil, nil })
             end)
         end,
     },
@@ -339,6 +377,28 @@ return {
                 H.eq(call_names(), { "request", "delete_pending" })
                 H.eq(notes, { { "parley: could not delete your pending comment on #7: HTTP 403", ERROR } })
                 H.eq(ids(on_disk(p, t.id)), { 100, 50, 51 })
+            end)
+            -- One the forge no longer holds is said so, and the fetch after shows what it holds.
+            with_forge({}, function(p)
+                local t = fetched(p, d1(p, mine()))
+                local submitted = { author = "You", time = "2026-12-08T10:00:00Z", lines = { "first" }, forge_id = 60 }
+                Fake.install({
+                    requests = requests,
+                    threads = { d1(p, { submitted }) },
+                    fail = { call = "delete_pending", err = "HTTP 404", status = 404 },
+                })
+                answer(true)
+                Pending.delete(t, 50, { toplevel = p.root })
+                wait_idle(p)
+                H.eq(call_names(), { "request", "delete_pending", "user", "request", "threads" })
+                H.eq(notes, {
+                    {
+                        "parley: your pending comment is no longer on Fake (submitted or deleted): the fetch after it "
+                            .. "shows what is there",
+                        WARN,
+                    },
+                })
+                H.eq(ids(on_disk(p, t.id)), { 100, 60 })
             end)
             with_forge({}, function(p)
                 local t = fetched(p, d1(p, mine()))

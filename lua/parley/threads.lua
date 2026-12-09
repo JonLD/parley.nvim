@@ -577,7 +577,12 @@ end
 ---@param editing parley.Editing|nil
 ---@return boolean, string|nil err
 function M.set_editing(thread, editing)
-    return rewrite(thread, { "editing" }, { editing }, "updated")
+    thread = live(thread)
+    local ok, err = rewrite(thread, { "editing" }, { editing }, "updated")
+    if ok and not editing then
+        thread.rt.taken_back = nil
+    end
+    return ok, err
 end
 
 --- Makes the thread a draft not yet posted, as one whose review thread the forge no longer holds: its forge ref becomes
@@ -586,7 +591,12 @@ end
 ---@param stamp parley.ForgeRef
 ---@return boolean, string|nil err
 function M.make_draft(thread, stamp)
-    return rewrite(thread, { "forge", "editing" }, { stamp }, "updated")
+    thread = live(thread)
+    local ok, err = rewrite(thread, { "forge", "editing" }, { stamp }, "updated")
+    if ok then
+        thread.rt.taken_back = nil
+    end
+    return ok, err
 end
 
 --- The index in `thread`'s comments of its pending comment with forge id `id`, or nil.
@@ -628,9 +638,9 @@ end
 
 --- Discards the thread's unsent reply, its mark of a post, its changed-by-Claude mark, as no draft is left to read, and
 --- the edit the reply was, saving at once. The pending comment the reply was an edit of goes back where it was among
---- the comments when it was taken back in this Neovim; else the next fetch brings it back. False and why when the file
---- cannot be written: the thread is then left as it was.
----@return boolean, string|nil err
+--- the comments when it was taken back in this Neovim; else `missing` is true, and only a fetch brings it back. False
+--- and why when the file cannot be written: the thread is then left as it was.
+---@return boolean, string|nil err, boolean|nil missing
 function M.discard_reply(thread)
     thread = live(thread)
     if not thread then
@@ -639,18 +649,19 @@ function M.discard_reply(thread)
     local names = { "reply", "posting", "changed_by_claude", "editing" }
     local values = {}
     local back, editing = thread.rt.taken_back, thread.editing
-    if back and editing and back.comment.forge_id == editing.comment_id then
-        if not pending_index(thread, editing.comment_id) then
-            local comments = vim.list_extend({}, thread.comments)
-            table.insert(comments, math.min(back.index, #comments + 1), back.comment)
-            names[5], values[5] = "comments", comments
-        end
+    local missing = editing ~= nil and not pending_index(thread, editing.comment_id)
+    if missing and back and back.comment.forge_id == editing.comment_id then
+        local comments = vim.list_extend({}, thread.comments)
+        table.insert(comments, math.min(back.index, #comments + 1), back.comment)
+        names[5], values[5] = "comments", comments
+        missing = false
     end
     local ok, err = rewrite(thread, names, values, "sent")
-    if ok then
-        thread.rt.taken_back = nil
+    if not ok then
+        return false, err
     end
-    return ok, err
+    thread.rt.taken_back = nil
+    return true, nil, missing or nil
 end
 
 --- Takes the pending comment with forge id `id` out of the thread, as one deleted on its forge, saving at once. True
@@ -715,6 +726,7 @@ function M.posted(thread, comment, posting, ref)
         thread.reply = nil
         thread.posting = nil
         thread.editing = nil
+        thread.rt.taken_back = nil
     end
     if ref then
         thread.forge = vim.tbl_extend("force", thread.forge or {}, ref)

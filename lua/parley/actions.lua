@@ -191,7 +191,8 @@ function M.edit()
         return Util.warn("this thread's reply is being posted: edit once it is done")
     elseif post then
         return Util.warn("this thread's reply may have been posted: the next fetch will tell")
-    elseif Format.has_reply(thread) then
+    elseif Format.has_reply(thread) or thread.editing then
+        -- An edit whose reply was emptied still holds its pending comment.
         return Util.warn("this thread has an unsent reply: post or discard it first")
     end
     local comment = pending_comment(thread, inside)
@@ -323,8 +324,8 @@ function M.send_all()
 end
 
 --- Deletes the thread under the cursor, asking first when it has any text. A thread the next fetch would bring back is
---- kept: its unsent reply and any mark of its post are discarded, after asking; with neither, a pending comment of
---- yours in it, chosen as `edit` chooses one, is deleted on its forge, after asking.
+--- kept: its unsent reply, any mark of its post and any edit of a pending comment are discarded, after asking; with
+--- none of them, a pending comment of yours in it, chosen as `edit` chooses one, is deleted on its forge, after asking.
 function M.delete()
     local thread, _, buf, inside = under_cursor()
     if not thread then
@@ -333,7 +334,9 @@ function M.delete()
         -- A reply typed but not handed to its thread yet counts.
         ThreadBuf.push_all()
         thread = Threads.get(thread.rt.dir, thread.id) or thread
-        if not (Format.has_reply(thread) or thread.posting) then
+        -- An edit whose reply was emptied still holds its pending comment, which discarding it puts back.
+        local unsent = Format.has_reply(thread) or thread.posting ~= nil or thread.editing ~= nil
+        if not unsent then
             local comment = pending_comment(thread, inside)
             if comment then
                 local info = Pane.of(buf)
@@ -348,13 +351,10 @@ function M.delete()
                 forge and forge.title or "the forge"
             )
         end
-        if not (Format.has_reply(thread) or thread.posting) then
+        if not unsent then
             Util.warn("a posted review thread cannot be deleted from here")
         elseif Util.ask(question) then
-            local ok, err = Threads.discard_reply(thread)
-            if not ok then
-                Util.error(("could not discard the reply: %s"):format(err))
-            end
+            require("parley.forge.pending").discard(thread)
         end
         return
     end

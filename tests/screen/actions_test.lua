@@ -1107,6 +1107,32 @@ return {
         end,
     },
     {
+        "an edit whose reply was emptied is still an edit: delete discards it, putting the comment back",
+        function()
+            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() })
+            child:cmd("Parley edit")
+            child:keys("<Esc>")
+            child:settle()
+            -- The reply's only line deleted leaves no reply.
+            child:keys("dd")
+            child:settle()
+            local t = saved(p)[1]
+            H.eq({ t.reply, t.editing, comment_ids(t) }, { nil, { comment_id = 51 }, { false, 50 } })
+            child:cmd("Parley edit")
+            child:settle()
+            H.eq(child:lua([[return _G.notes]]), {
+                { "parley: this thread has an unsent reply: post or discard it first", vim.log.levels.WARN },
+            })
+            keep_questions(child)
+            child:keys("<leader>ixy")
+            child:settle()
+            H.eq(child:lua([[return _G.question]]), "Discard your unsent reply?")
+            t = saved(p)[1]
+            H.eq({ t.reply, t.editing, comment_ids(t) }, { nil, nil, { false, 50, 51 } })
+            H.eq(fake_calls(child), {})
+        end,
+    },
+    {
         "inside a thread, :Parley edit takes the pending comment the cursor is in",
         function()
             local child, p = open_posting({ reply = vim.NIL, comments = with_pending() })
