@@ -282,9 +282,16 @@ function M.delete()
         -- A reply typed but not handed to its thread yet counts.
         ThreadBuf.push_all()
         thread = Threads.get(thread.rt.dir, thread.id) or thread
+        local question = "Discard your unsent reply?"
+        if thread.rt.posting then
+            local forge = Forge.get(thread.forge.name)
+            question = ("Your reply is being posted and may still reach %s. Discard it here anyway?"):format(
+                forge and forge.title or "the forge"
+            )
+        end
         if not (Format.has_reply(thread) or thread.posting) then
             Util.warn("a posted review thread cannot be deleted from here")
-        elseif Util.ask("Discard your unsent reply?") then
+        elseif Util.ask(question) then
             local ok, err = Threads.discard_reply(thread)
             if not ok then
                 Util.error(("could not discard the reply: %s"):format(err))

@@ -1393,6 +1393,106 @@ return {
         end,
     },
     {
+        "a reply typed after its draft was discarded mid-post survives the post's answer",
+        function()
+            with_post({ spec = { hold = "reply" } }, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root })
+                wait_held(1)
+                H.eq({ Threads.discard_reply(t) }, { true })
+                Threads.set_reply(assert(Threads.get(p.dir, t.id)), { "second thoughts" })
+                release(p)
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting }, { { "second thoughts" }, nil })
+                H.eq(file.comments[#file.comments].lines, { "hello" })
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.reply, live.posting, live.rt.posting }, { { "second thoughts" }, nil, nil })
+            end)
+        end,
+    },
+    {
+        "a reply typed after its draft was discarded mid-post, and posted, is posted after the first",
+        function()
+            with_post({ spec = { hold = "reply" } }, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root })
+                wait_held(1)
+                Threads.discard_reply(t)
+                local live = assert(Threads.get(p.dir, t.id))
+                Threads.set_reply(live, { "second thoughts" })
+                Post.one(live, { toplevel = p.root })
+                release(p)
+                local sent = vim.tbl_filter(function(call)
+                    return call[1] == "reply"
+                end, Fake.calls)
+                H.eq({ sent[1][5], sent[2] and sent[2][5] }, { { "hello" }, { "second thoughts" } })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting }, { nil, nil })
+                local mine = vim.tbl_filter(function(comment)
+                    return comment.author == "You"
+                end, file.comments)
+                H.eq(#mine, 2)
+                H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
+            end)
+        end,
+    },
+    {
+        "an unknown answer to a post whose draft was discarded leaves no mark",
+        function()
+            local spec = { hold = "reply", fail = { call = "reply", err = "HTTP 502", status = 502 } }
+            with_post({ spec = spec }, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root })
+                wait_held(1)
+                Threads.discard_reply(t)
+                release(p)
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting }, { nil, nil })
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.reply, live.posting, live.rt.posting }, { nil, nil, nil })
+            end)
+        end,
+    },
+    {
+        "a post that ends before sending leaves a later post's mark alone",
+        function()
+            with_post({ spec = { hold = "request" } }, function(p)
+                local t = fetched(p, { "hello" })
+                Post.one(t, { toplevel = p.root })
+                wait_held(1)
+                Threads.discard_reply(t)
+                local live = assert(Threads.get(p.dir, t.id))
+                Threads.set_reply(live, { "second thoughts" })
+                Post.one(live, { toplevel = p.root })
+                local mark = assert(Threads.get(p.dir, t.id)).posting
+                H.eq(mark and mark.lines, { "second thoughts" })
+                release(p)
+                local sent = vim.tbl_filter(function(call)
+                    return call[1] == "reply"
+                end, Fake.calls)
+                H.eq(#sent, 1)
+                H.eq(sent[1][5], { "second thoughts" })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.posting }, { nil, nil })
+                H.eq(assert(Threads.get(p.dir, t.id)).rt.posting, nil)
+            end)
+        end,
+    },
+    {
+        "discarding a reply also clears changed by Claude",
+        function()
+            with_post({}, function(p)
+                local t = fetched(p, { "hello" })
+                claude_changed(p, t)
+                H.eq(assert(Threads.get(p.dir, t.id)).changed_by_claude, true)
+                H.eq({ Threads.discard_reply(t) }, { true })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.reply, file.changed_by_claude }, { nil, nil })
+                H.eq(assert(Threads.get(p.dir, t.id)).changed_by_claude, nil)
+            end)
+        end,
+    },
+    {
         "a local draft resolves locally, with no forge call",
         function()
             with_post({}, function(p)

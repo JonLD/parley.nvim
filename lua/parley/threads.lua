@@ -550,19 +550,19 @@ function M.set_posting(thread, posting)
     return true
 end
 
---- Discards the thread's unsent reply and its mark of a post, saving at once. False and why when the file cannot be
---- written: the thread is then left as it was.
+--- Discards the thread's unsent reply, its mark of a post, and its changed-by-Claude mark, as no draft is left to read,
+--- saving at once. False and why when the file cannot be written: the thread is then left as it was.
 ---@return boolean, string|nil err
 function M.discard_reply(thread)
     thread = live(thread)
     if not thread then
         return false, "the thread is gone"
     end
-    local reply, posting = thread.reply, thread.posting
-    thread.reply, thread.posting = nil, nil
+    local reply, posting, changed = thread.reply, thread.posting, thread.changed_by_claude
+    thread.reply, thread.posting, thread.changed_by_claude = nil, nil, nil
     local text, err = write(thread)
     if not text then
-        thread.reply, thread.posting = reply, posting
+        thread.reply, thread.posting, thread.changed_by_claude = reply, posting, changed
         return false, err or ("%s.md was changed and cannot be read"):format(key(thread))
     end
     cancel(thread)
@@ -582,18 +582,22 @@ function M.set_post_running(thread, running)
     emit("updated", thread)
 end
 
---- The thread's post is done: `comment` holds what was posted, the reply and the mark of the post are gone, and
---- `ref`, when given, is merged into its forge ref. Saved at once.
+--- The thread's post, started with the mark `posting`, is done: `comment` holds what was posted, and `ref`, when given,
+--- is merged into its forge ref. The reply and the mark go only while the thread still holds that mark: a reply
+--- discarded during the post, and any typed or marked since, are left alone. Saved at once.
 ---@param comment parley.Comment
+---@param posting parley.Posting
 ---@param ref? table
-function M.posted(thread, comment, ref)
+function M.posted(thread, comment, posting, ref)
     thread = live(thread)
     if not thread then
         return
     end
     table.insert(thread.comments, comment)
-    thread.reply = nil
-    thread.posting = nil
+    if vim.deep_equal(thread.posting, posting) then
+        thread.reply = nil
+        thread.posting = nil
+    end
     if ref then
         thread.forge = vim.tbl_extend("force", thread.forge or {}, ref)
     end

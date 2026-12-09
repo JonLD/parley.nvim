@@ -287,10 +287,10 @@ local function write(flow, job, ref, where, name, ...)
     comment.forge_id = result.comment_id
     local msg
     if name == "reply" then
-        Threads.posted(job.thread, comment)
+        Threads.posted(job.thread, comment, job.posting)
         msg = ("posted your reply to %s"):format(ref)
     elseif name == "post" then
-        Threads.posted(job.thread, comment, { number = job.number, thread_id = result.thread_id })
+        Threads.posted(job.thread, comment, job.posting, { number = job.number, thread_id = result.thread_id })
         msg = ("posted a review thread on %s to %s"):format(where, ref)
     else
         -- The forge does not bring a general comment back on a line, so the draft has nothing left to show.
@@ -420,22 +420,26 @@ local function run(flow, job)
 end
 
 --- After the post's flow: a draft nothing was sent for, or that failed, loses its mark; one whose post was done or
---- may have been is fetched, so the folder shows what the forge holds.
+--- may have been is fetched, so the folder shows what the forge holds. A draft whose mark was discarded and then
+--- marked again by a later post is that post's: its mark and running post are left alone.
 ---@param job parley.PostJob
 local function finished(job)
+    local thread = Threads.get(job.dir, job.id)
+    local ours = thread and (thread.posting == nil or vim.deep_equal(thread.posting, job.posting))
     if not job.sent or job.outcome == "failed" then
-        local thread = Threads.get(job.dir, job.id)
-        if thread and thread.posting then
+        if ours and thread.posting then
             local ok, err = Threads.set_posting(thread, nil)
             if not ok then
                 Util.error(("could not remove the mark of a draft that was not posted: %s"):format(err))
             end
         end
-        Threads.set_post_running(job.thread, false)
-        return
     end
-    Threads.set_post_running(job.thread, false)
-    Fetch.dir(job.dir, { after_write = true })
+    if ours then
+        Threads.set_post_running(job.thread, false)
+    end
+    if job.sent and job.outcome ~= "failed" then
+        Fetch.dir(job.dir, { after_write = true })
+    end
 end
 
 --- Why `thread`, stamped with a forge, is not for `target`'s forge, host and repo, or nil. The message calls the thread
