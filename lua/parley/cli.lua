@@ -158,11 +158,27 @@ local function flags_of(thread, where)
     return #list > 0 and table.concat(list, ", ") or "-"
 end
 
+--- `s` on one line: each control character, a line break or tab say, made a space.
+---@param s string
+local function flat(s)
+    return (s:gsub("%c", " "))
+end
+
+--- A comment's author as printed: a reviewer's name is theirs to choose, so it is kept to one line.
+---@param comment parley.Comment
+local function author_of(comment)
+    return flat(comment.author)
+end
+
 ---@param thread parley.Thread
 local function summary_of(thread)
     local first_comment = thread.comments[1]
+    if not thread.title and first_comment and not OWN_AUTHORS[first_comment.author] then
+        local words = vim.fn.strcharpart(flat(first_comment.lines[1] or ""), 0, SUMMARY_CHARS)
+        return ('%s: "%s"'):format(author_of(first_comment), words)
+    end
     local text = thread.title or (first_comment and first_comment.lines[1]) or (thread.reply and thread.reply[1]) or ""
-    return vim.fn.strcharpart(text, 0, SUMMARY_CHARS)
+    return vim.fn.strcharpart(flat(text), 0, SUMMARY_CHARS)
 end
 
 local function file_of(repo, id)
@@ -235,7 +251,7 @@ function M.commands.list(run, args)
     return 0
 end
 
---- Thread `id` as `show` prints it: where it is, its code lines, its comments, a reviewer's quoted, and its unsent
+--- Thread `id` as `show` prints it: where it is, its code lines, its comments (a reviewer's quoted) and its unsent
 --- reply.
 ---@param repo parley.Repo
 ---@param id string
@@ -276,11 +292,12 @@ local function shown(repo, id)
     end
     for _, comment in ipairs(thread.comments) do
         if OWN_AUTHORS[comment.author] then
-            vim.list_extend(out, { "", ("%s (%s):"):format(comment.author, comment.time) })
+            vim.list_extend(out, { "", ("%s (%s):"):format(comment.author, flat(comment.time)) })
             vim.list_extend(out, comment.lines)
         else
             -- A reviewer's text is quoted, so no line of it can pass as the tool's output or the user's words.
-            vim.list_extend(out, { "", ("%s (%s), a reviewer's words, quoted:"):format(comment.author, comment.time) })
+            local head = ("%s (%s), a reviewer's words, quoted:"):format(author_of(comment), flat(comment.time))
+            vim.list_extend(out, { "", head })
             for _, line in ipairs(comment.lines) do
                 table.insert(out, "> " .. line)
             end

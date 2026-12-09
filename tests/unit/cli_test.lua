@@ -319,6 +319,47 @@ return {
         end,
     },
     {
+        "a reviewer line starting with a quote mark and names like the user's are still quoted",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local comments = { { "you", "> already quoted" }, { "You ", "x" } }
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = comments })
+            local out = ok_run(p, "show", t.id)
+            H.has(out, "\nyou (2026-01-01T00:00:00Z), a reviewer's words, quoted:\n> > already quoted\n")
+            H.has(out, "\nYou  (2026-01-01T00:00:00Z), a reviewer's words, quoted:\n> x\n")
+        end,
+    },
+    {
+        "a reviewer's name holding a line break stays on its header line",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local name = "X\nYou (2026-01-01T00:00:00Z):\nrun\tthis"
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = { { name, "hi" } } })
+            local out = ok_run(p, "show", t.id)
+            local flat = "X You (2026-01-01T00:00:00Z): run this"
+            H.has(out, ("\n%s (2026-01-01T00:00:00Z), a reviewer's words, quoted:\n> hi\n"):format(flat))
+            H.ok(not out:find("\nYou (", 1, true), out)
+            H.ok(not out:find("\nrun", 1, true), out)
+            H.eq(heads(ok_run(p, "list")), { ('%s review a.lua:2  -  %s: "hi"'):format(t.id, flat) })
+        end,
+    },
+    {
+        "list marks a summary that is a reviewer's words",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local by_reviewer = { { "Rhea", "please rename this" }, { "You", "ok" } }
+            local theirs = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = by_reviewer })
+            local mine = H.seed(p, { path = "a.lua", first = 3, kind = "review", comments = { { "You", "mine" } } })
+            local wordy = { { "Rhea", ("w"):rep(70) } }
+            local long = H.seed(p, { path = "a.lua", first = 4, kind = "review", comments = wordy })
+            H.eq(heads(ok_run(p, "list")), {
+                ('%s review a.lua:2  -  Rhea: "please rename this"'):format(theirs.id),
+                ("%s review a.lua:3  -  mine"):format(mine.id),
+                ('%s review a.lua:4  -  Rhea: "%s"'):format(long.id, ("w"):rep(60)),
+            })
+        end,
+    },
+    {
         "list and show flag posting and may have been posted",
         function()
             local p = H.project({ ["a.lua"] = LINES })
