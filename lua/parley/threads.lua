@@ -580,6 +580,15 @@ function M.set_editing(thread, editing)
     return rewrite(thread, { "editing" }, { editing }, "updated")
 end
 
+--- Makes the thread a draft not yet posted, as one whose review thread the forge no longer holds: its forge ref becomes
+--- `stamp` (the forge, host and repo only) and its reply an edit of none, saving at once. False and why when the file
+--- cannot be written: the thread is then left as it was.
+---@param stamp parley.ForgeRef
+---@return boolean, string|nil err
+function M.make_draft(thread, stamp)
+    return rewrite(thread, { "forge", "editing" }, { stamp }, "updated")
+end
+
 --- Discards the thread's unsent reply, its mark of a post, and its changed-by-Claude mark, as no draft is left to read,
 --- saving at once. False and why when the file cannot be written: the thread is then left as it was.
 ---@return boolean, string|nil err

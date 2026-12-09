@@ -2102,32 +2102,39 @@ return {
         "an edit of a gone pending comment keeps the reply",
         function()
             local fail = { call = "edit_pending", err = "HTTP 404", status = 404 }
-            with_post({ mode = false, spec = { fail = fail } }, function(p)
-                local t = editing(p)
-                post(p, t)
-                H.eq(call_names(), { "request", "edit_pending" })
-                H.eq(notes, {
-                    {
-                        "parley: your pending comment is no longer on Fake (submitted or deleted): post again to add it "
-                            .. "as a new pending comment",
-                        vim.log.levels.ERROR,
-                    },
-                })
-                local file = assert(on_disk(p, t.id))
-                H.eq({ file.reply, file.posting, file.editing }, { { "new text" }, nil, nil })
-                local live = assert(Threads.get(p.dir, t.id))
-                H.eq(
-                    { live.reply, live.posting, live.editing, live.rt.post_running },
-                    { { "new text" }, nil, nil, nil }
-                )
-                -- Posted again, it is a new pending comment.
-                post(p, live)
-                H.eq(Fake.calls[3][1], "request")
-                H.eq(
-                    { Fake.calls[4][1], Fake.calls[4][5], Fake.calls[4][6] },
-                    { "reply", { "new text" }, { pending = true } }
-                )
-            end)
+            -- The message says what posting again does in the mode the edit was posted in.
+            for _, case in ipairs({
+                { mode = false, again = "add it as a new pending comment", opts = { pending = true } },
+                { mode = "comment", again = "post it as a new comment", opts = {} },
+            }) do
+                with_post({ mode = case.mode, spec = { fail = fail } }, function(p)
+                    local t = editing(p)
+                    post(p, t)
+                    H.eq(call_names(), { "request", "edit_pending" })
+                    H.eq(notes, {
+                        {
+                            "parley: your pending comment is no longer on Fake (submitted or deleted): post again to "
+                                .. case.again,
+                            vim.log.levels.ERROR,
+                        },
+                    })
+                    local file = assert(on_disk(p, t.id))
+                    H.eq({ file.reply, file.posting, file.editing }, { { "new text" }, nil, nil })
+                    H.eq(file.forge.thread_id, "d1")
+                    local live = assert(Threads.get(p.dir, t.id))
+                    H.eq(
+                        { live.reply, live.posting, live.editing, live.rt.post_running },
+                        { { "new text" }, nil, nil, nil }
+                    )
+                    -- Posted again, it is a new comment in that mode.
+                    post(p, live)
+                    H.eq(Fake.calls[3][1], "request")
+                    H.eq(
+                        { Fake.calls[4][1], Fake.calls[4][5], Fake.calls[4][6] },
+                        { "reply", { "new text" }, case.opts }
+                    )
+                end)
+            end
             -- Any other refusal keeps the edit.
             with_post({ spec = { fail = { call = "edit_pending", err = "HTTP 403", status = 403 } } }, function(p)
                 local t = editing(p)
@@ -2136,6 +2143,57 @@ return {
                 local file = assert(on_disk(p, t.id))
                 H.eq({ file.reply, file.posting, file.editing }, { { "new text" }, nil, { comment_id = 50 } })
             end)
+        end,
+    },
+    {
+        "an edit of a gone pending new review thread's comment makes it a draft again, posted again as a new one",
+        function()
+            local fail = { call = "edit_pending", err = "HTTP 404", status = 404 }
+            for _, case in ipairs({
+                {
+                    mode = false,
+                    again = "add it as a new pending review thread",
+                    opts = { pending = true },
+                    said = "parley: added a pending review thread on line 3 of a.lua to #7: submit with :Parley submit",
+                },
+                {
+                    mode = "comment",
+                    again = "post it as a new review thread",
+                    opts = {},
+                    said = "parley: posted a review thread on line 3 of a.lua to #7",
+                },
+            }) do
+                with_post({ mode = case.mode, spec = { fail = fail } }, function(p)
+                    local t = written(p, pending_new(p), function(thread)
+                        edit(thread, 9, { "edited" })
+                    end)
+                    post(p, t)
+                    H.eq(call_names(), { "request", "edit_pending" })
+                    H.eq(notes, {
+                        {
+                            "parley: your pending review thread is no longer on Fake (submitted or deleted): it is a "
+                                .. "draft again; post again to "
+                                .. case.again,
+                            vim.log.levels.ERROR,
+                        },
+                    })
+                    local file = assert(on_disk(p, t.id))
+                    H.eq({ file.reply, file.posting, file.editing, file.forge }, { { "edited" }, nil, nil, STAMP })
+                    local live = assert(Threads.get(p.dir, t.id))
+                    H.eq(
+                        { live.reply, live.posting, live.editing, live.forge, live.rt.post_running },
+                        { { "edited" }, nil, nil, STAMP, nil }
+                    )
+                    H.eq({ Post.can(live) }, { true })
+                    -- Posted again, its lines are checked against the diff and it is a new review thread there.
+                    notes = {}
+                    post(p, live)
+                    H.eq(vim.list_slice(call_names(), 3, 5), { "request", "diff", "post" })
+                    local sent = Fake.calls[5]
+                    H.eq({ sent[4].first.new_line, sent[4].lines, sent[5] }, { 3, { "edited" }, case.opts })
+                    H.eq(notes[1], { case.said, vim.log.levels.INFO })
+                end)
+            end
         end,
     },
     {

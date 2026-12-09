@@ -32,6 +32,7 @@ local REFS = { "base_sha", "start_sha", "head_sha" }
 ---@field comment_id? integer|string the pending comment the reply is the new text of
 ---@field lines string[] the text to post, as it was when the post started
 ---@field posting parley.Posting the mark in the draft's file
+---@field mode "pending"|"comment" the mode the post was made in, which an edit's `pending` does not tell
 ---@field pending? true posted to the user's pending review
 ---@field general? true posted as a general comment
 ---@field label? string what the messages call the draft, "the draft" when nil
@@ -243,23 +244,37 @@ local function write_opts(job)
 end
 
 --- What to say when the forge no longer holds the pending comment the job's reply is the new text of (submitted, or
---- deleted on its page): the reply is made an edit of none, while its draft still holds the job's mark, so posting it
---- again adds a new pending comment.
+--- deleted on its page), while the draft still holds the job's mark. The reply is made an edit of none, so posting it
+--- again adds a new comment, pending or not as the job's mode says. When the comment was a pending new review thread's,
+--- the thread, which no longer holds it, is made a draft not yet posted, so posting it again adds a new review thread
+--- on its lines.
 ---@param job parley.PostJob
 ---@return string
 local function gone(job)
     local title = job.target.forge.title
-    local msg = "your pending comment is no longer on %s (submitted or deleted): post again to add it as a new "
-        .. "pending comment"
-    msg = msg:format(title)
     local thread = Threads.get(job.dir, job.id)
+    local new_thread = thread ~= nil and thread.forge ~= nil and thread.forge.pending == true
+    local what = new_thread and "pending review thread" or "pending comment"
+    local again = new_thread and "it is a draft again; post again to " or "post again to "
+    if job.mode == "pending" then
+        again = again .. (new_thread and "add it as a new pending review thread" or "add it as a new pending comment")
+    else
+        again = again .. (new_thread and "post it as a new review thread" or "post it as a new comment")
+    end
+    local msg = ("your %s is no longer on %s (submitted or deleted): %s"):format(what, title, again)
     if holds(thread, job) and thread.editing and thread.editing.comment_id == job.comment_id then
         ---@cast thread parley.Thread
-        local ok, err = Threads.set_editing(thread, nil)
+        local ok, err ---@type boolean, string|nil
+        if new_thread then
+            local ref = thread.forge
+            ok, err = Threads.make_draft(thread, { name = ref.name, host = ref.host, repo = ref.repo })
+        else
+            ok, err = Threads.set_editing(thread, nil)
+        end
         if not ok then
-            local why = "your pending comment is no longer on %s (submitted or deleted), and the draft could not be "
-                .. "made a new comment: %s"
-            msg = why:format(title, err)
+            local why = "your %s is no longer on %s (submitted or deleted), and the draft could not be changed to post "
+                .. "it again: %s"
+            msg = why:format(what, title, err)
         end
     end
     return job.label and ("%s: %s"):format(job.label, msg) or msg
@@ -530,6 +545,7 @@ local function new_job(thread, target, number, mode)
         thread_id = thread_id,
         comment_id = comment_id,
         lines = lines,
+        mode = mode,
         pending = pending,
         posting = {
             lines = vim.deepcopy(lines),
