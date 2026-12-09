@@ -187,6 +187,26 @@ return {
         end,
     },
     {
+        "editing merges like a field and a pending comment keeps its mark",
+        function()
+            local pending = comment("You", T2, "pending text")
+            pending.forge_id, pending.pending = 9, true
+            local base = thread({ kind = "review", comments = { comment("Rhea", T1, "q"), pending } })
+            local mine = with(base, { editing = { comment_id = 9 }, reply = { "pending text" } })
+            local added = comment("You", T3, "another")
+            added.forge_id, added.pending = 10, true
+            local theirs = with(base, { comments = { base.comments[1], pending, added } })
+            local merged = Merge.merge(base, mine, theirs).thread
+            H.eq(merged.editing, { comment_id = 9 })
+            H.eq(merged.comments, { comment("Rhea", T1, "q"), pending, added })
+
+            local cleared = vim.deepcopy(mine)
+            cleared.editing = nil
+            H.eq(Merge.merge(mine, cleared, vim.deepcopy(mine)).thread.editing, nil)
+            H.eq(Merge.merge(base, vim.deepcopy(base), mine).thread.editing, { comment_id = 9 })
+        end,
+    },
+    {
         "a mark cleared in Neovim does not hide a newer draft from the file, which comes in marked",
         function()
             local base = thread({ kind = "review", reply = { "a" }, changed_by_claude = true })

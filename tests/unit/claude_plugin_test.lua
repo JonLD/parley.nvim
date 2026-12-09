@@ -69,9 +69,9 @@ return {
         end,
     },
     {
-        "the plugin version is 0.3.0",
+        "the plugin version is 0.4.0",
         function()
-            H.eq(vim.json.decode(read("claude/.claude-plugin/plugin.json")).version, "0.3.0")
+            H.eq(vim.json.decode(read("claude/.claude-plugin/plugin.json")).version, "0.4.0")
         end,
     },
     {

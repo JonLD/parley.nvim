@@ -10,6 +10,8 @@ local M = {}
 ---@field ready_to_resolve? boolean Claude judged, in this comment, that the thread needs no more discussion; written
 --- only when true
 ---@field forge_id? integer|string the forge's id for the comment
+---@field pending? true the user's comment in their pending review on the forge, seen by no one else until the review
+--- is submitted; written only when true
 
 ---@class parley.ForgeRef what a thread remembers of the review thread it is on a forge; a draft not yet posted has
 --- the forge, host and repo only
@@ -26,6 +28,12 @@ local M = {}
 ---@field paths? string[] for a new review thread, its new and old path as sent
 ---@field general? true posted as a general comment
 ---@field number? integer the request posted to
+---@field pending? true posted to the pending review
+---@field comment_id? integer|string an edit of the pending comment with this forge id
+
+--- The pending comment a thread's reply is an edit of.
+---@class parley.Editing
+---@field comment_id integer|string the pending comment's forge id
 
 ---@class parley.Thread
 ---@field id string "20261202T164700Z-3fa2"; the file is <id>.md
@@ -42,6 +50,7 @@ local M = {}
 ---@field severity string|nil
 ---@field forge? parley.ForgeRef
 ---@field posting? parley.Posting set from the moment a post starts until it is known to have ended
+---@field editing? parley.Editing the reply is an edit of one of the user's pending comments
 ---@field changed_by_claude? true Claude changed the unsent text since the cursor was last in the thread; written only
 --- when true
 ---@field comments parley.Comment[]
@@ -71,9 +80,10 @@ local THREAD_ORDER = {
     "severity",
     "forge",
     "posting",
+    "editing",
     "changed_by_claude",
 }
-local COMMENT_ORDER = { "author", "time", "ready_to_resolve", "forge_id" }
+local COMMENT_ORDER = { "author", "time", "ready_to_resolve", "forge_id", "pending" }
 local NOT_IN_THREAD_JSON = { comments = true, reply = true, rt = true }
 local NOT_IN_COMMENT_JSON = { lines = true }
 local MARKER_WORDS = { thread = true, comment = true, reply = true }
@@ -160,6 +170,12 @@ local function is_posting(v)
             and (v.paths == nil or is_strings(v.paths))
             and (v.general == nil or v.general == true)
             and (v.number == nil or type(v.number) == "number" and v.number == math.floor(v.number))
+            and (v.pending == nil or v.pending == true)
+            and is_optional_id(v.comment_id)
+end
+
+local function is_editing(v)
+    return v == nil or type(v) == "table" and v.comment_id ~= nil and is_optional_id(v.comment_id)
 end
 
 local function is_optional_true(v)
@@ -183,9 +199,10 @@ local THREAD_RULES = {
     {
         "posting",
         "an object with lines a list of one or more strings, at a string, and if given, paths a list of strings, "
-            .. "general true and number a whole number",
+            .. "general true, number a whole number, pending true and comment_id a number or a string",
         is_posting,
     },
+    { "editing", "an object with comment_id a number or a string", is_editing },
     { "changed_by_claude", "true, or absent", is_optional_true },
 }
 local COMMENT_RULES = {
@@ -193,6 +210,7 @@ local COMMENT_RULES = {
     { "time", "a string", is_string },
     { "ready_to_resolve", "true or false", is_optional_boolean },
     { "forge_id", "a number or a string", is_optional_id },
+    { "pending", "true, or absent", is_optional_true },
 }
 
 ---@return string|nil err
@@ -320,9 +338,12 @@ function M.serialise(thread, quote)
         end
         table.insert(out, fence)
     end
+    -- A file holds a comment's pending as true or not at all.
+    local not_pending = vim.tbl_extend("force", { pending = true }, NOT_IN_COMMENT_JSON)
     for _, comment in ipairs(thread.comments or {}) do
+        local comment_skip = comment.pending == true and NOT_IN_COMMENT_JSON or not_pending
         table.insert(out, "")
-        table.insert(out, "<!-- comment " .. encode_object(comment, COMMENT_ORDER, NOT_IN_COMMENT_JSON) .. " -->")
+        table.insert(out, "<!-- comment " .. encode_object(comment, COMMENT_ORDER, comment_skip) .. " -->")
         append_block(out, comment.lines)
     end
     if thread.reply then
@@ -544,8 +565,20 @@ function M.has_reply(thread)
     return thread.reply ~= nil and table.concat(thread.reply, "\n"):find("%S") ~= nil
 end
 
---- Where `thread`'s post stands: "running" while it runs in this Neovim, else "general" when it may have been posted
---- as a general comment, "unknown" when it may have been posted, or nil when no post is started.
+--- Whether `thread` holds a pending comment.
+---@param thread parley.Thread
+---@return boolean
+function M.has_pending(thread)
+    for _, comment in ipairs(thread.comments) do
+        if comment.pending == true then
+            return true
+        end
+    end
+    return false
+end
+
+--- Where `thread`'s post stands: "running" while it runs in this Neovim and its mark is set, else "general" when it
+--- may have been posted as a general comment, "unknown" when it may have been posted, or nil when it has no mark.
 ---@param thread parley.Thread
 ---@return "running"|"general"|"unknown"|nil
 function M.post_state(thread)

@@ -342,6 +342,90 @@ return {
         end,
     },
     {
+        "a pending comment and a reply editing one round-trip, written after forge_id and after posting",
+        function()
+            local t = thread({
+                kind = "review",
+                forge = { name = "fake", host = "h", repo = "g/p", number = 7, thread_id = "d" },
+                posting = { lines = { "ok" }, at = "2026-12-08T10:00:00Z", pending = true, comment_id = 9 },
+                editing = { comment_id = 9 },
+                changed_by_claude = true,
+            })
+            t.comments[2].forge_id = 9
+            t.comments[2].pending = true
+            local text = Format.serialise(t, { "local x = 1" })
+            H.has(text, '"forge_id":9,"pending":true}')
+            H.has(text, '"posting":{"at":"2026-12-08T10:00:00Z","comment_id":9,"lines":["ok"],"pending":true},')
+            H.has(text, '"editing":{"comment_id":9},"changed_by_claude":true} -->')
+            H.eq(Format.parse(text), t)
+            local by_name = thread({ editing = { comment_id = "n1" } })
+            by_name.comments[1].pending = true
+            H.eq(Format.parse(Format.serialise(by_name)), by_name)
+        end,
+    },
+    {
+        "a file without pending comments or editing reads as before, and pending false is not written",
+        function()
+            local t = assert(Format.parse(Format.serialise(thread())))
+            H.eq({ t.editing, t.comments[1].pending, t.comments[2].pending }, { nil, nil, nil })
+            local unmarked = thread()
+            unmarked.comments[1].pending = false
+            local text = Format.serialise(unmarked)
+            H.ok(not text:find("pending", 1, true), text)
+            unmarked.comments[1].pending = nil
+            H.eq(Format.parse(text), unmarked)
+        end,
+    },
+    {
+        "a pending that is not true and an editing without a comment id are refused",
+        function()
+            local function marker(json)
+                return '<!-- thread {"id":"a","kind":"review","path":"p","side":"new","first":1,"last":1,'
+                    .. '"base":{"snapshot":"s"},'
+                    .. json
+                    .. "} -->\n"
+            end
+            local function comment(json)
+                return marker('"x":1') .. '\n<!-- comment {"author":"You","time":"t",' .. json .. "} -->\nhi\n"
+            end
+            for _, json in ipairs({ '"pending":false', '"pending":"yes"', '"pending":1' }) do
+                local t, err = Format.parse(comment(json))
+                H.eq(t, nil, json)
+                H.ok(vim.startswith(err, "line 3: comment marker: pending must be "), err)
+            end
+            for _, json in ipairs({ '"editing":{}', '"editing":"9"', '"editing":{"comment_id":true}' }) do
+                local t, err = Format.parse(marker(json))
+                H.eq(t, nil, json)
+                H.ok(vim.startswith(err, "thread marker: editing must be "), err)
+            end
+            for _, json in ipairs({
+                '"posting":{"lines":["a"],"at":"x","pending":false}',
+                '"posting":{"lines":["a"],"at":"x","comment_id":true}',
+            }) do
+                local t, err = Format.parse(marker(json))
+                H.eq(t, nil, json)
+                H.ok(vim.startswith(err, "thread marker: posting must be "), err)
+            end
+            H.eq(Format.parse(marker('"editing":null')).editing, nil)
+            H.eq(Format.parse(marker('"editing":{"comment_id":"n1"}')).editing, { comment_id = "n1" })
+            H.ok(Format.parse(comment('"pending":true')))
+            H.ok(Format.parse(comment('"pending":null')))
+            local fields = { id = "x", kind = "review", path = "a", side = "new", first = 1, last = 1 }
+            fields.base, fields.editing = { snapshot = "s" }, {}
+            H.ok(not pcall(Format.new, fields))
+        end,
+    },
+    {
+        "a thread has a pending comment when any of its comments is pending",
+        function()
+            local t = thread()
+            H.eq(Format.has_pending(t), false)
+            t.comments[2].pending = true
+            H.eq(Format.has_pending(t), true)
+            H.eq(Format.has_pending(thread({ comments = {} })), false)
+        end,
+    },
+    {
         "changed_by_claude false is not written",
         function()
             local t = thread({ changed_by_claude = false })

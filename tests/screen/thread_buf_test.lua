@@ -42,6 +42,26 @@ return {
         end,
     },
     {
+        "a pending comment's name says it is pending, in a colour of its own",
+        function()
+            local comments = { { "Rhea", "first" }, { "You", "soon", { forge_id = 9, pending = true } } }
+            local child = shown({ kind = "review", comments = comments })
+            child:settle()
+            H.has(child:screen()[child:row("soon")], "You · pending  soon")
+            local names = child:lua([[
+                local ns = vim.api.nvim_get_namespaces().parley_names
+                local marks = vim.api.nvim_buf_get_extmarks(0, ns, { 1, 0 }, { 1, 0 }, { details = true })
+                for _, mark in ipairs(marks) do
+                    if mark[4].virt_text then
+                        return mark[4].virt_text
+                    end
+                end
+            ]])
+            H.eq(names, { { "You", "ParleyLabelYou" }, { " · pending", "ParleyPending" }, { "  ", "ParleyLabelYou" } })
+            H.eq(child:lua([[return vim.api.nvim_get_hl(0, { name = "ParleyPending" }).link]]), "DiagnosticHint")
+        end,
+    },
+    {
         "insert on a sent comment starts the reply",
         function()
             local child = shown({ comments = TWO })

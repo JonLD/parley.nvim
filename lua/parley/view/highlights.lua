@@ -76,6 +76,9 @@ function M.shade(shade)
     return "ParleyShade" .. part(shade)
 end
 
+--- The group of the word pending beside a pending comment's author.
+M.PENDING = "ParleyPending"
+
 -- [group] = its definition as parley last set it, read back from Neovim.
 local ours = {}
 
@@ -127,6 +130,7 @@ local function define()
     }
     set("ParleyBody", { fg = normal.fg, bg = body_bg })
     set("ParleyMeta", { fg = fg_of("Comment"), bg = body_bg })
+    set(M.PENDING, { link = "DiagnosticHint" })
     for _, shade in ipairs(SHADES) do
         set(M.shade(shade), { bg = shades[shade] })
     end

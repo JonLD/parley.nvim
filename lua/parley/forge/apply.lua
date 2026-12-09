@@ -267,7 +267,8 @@ local function unmark(dir, id, posting, result)
 end
 
 ---@class parley.Settled a post whose outcome was not known, settled by a fetch
----@field posting parley.Posting the mark it was settled for
+---@field posting parley.Posting the mark it was settled for: each file settled is changed only while it still holds
+--- this mark
 ---@field how "found"|"missed"
 
 --- Settles each post to `request`'s forge, host and repo whose outcome is not known, among the folder's threads
@@ -388,7 +389,6 @@ function M.apply(dir, request, threads, opts)
         given[fields.forge.thread_id] = true
     end
 
-    -- Each file settled is changed only while it still holds the mark it was settled for.
     local settled, missed = settle(loaded, files, given, threads, request, opts and opts.started)
 
     -- The commit texts the files and the review threads name, read at once rather than one git process each.

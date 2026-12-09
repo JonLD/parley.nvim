@@ -83,7 +83,24 @@ function M.title(thread, first, last, outdated)
     elseif post == "unknown" then
         text = text .. SEP .. "may have been posted"
     end
+    if Format.has_pending(thread) then
+        text = text .. SEP .. "pending"
+    end
     return text
+end
+
+--- A comment's name as drawn before its first line: its author in the author's colour, then for a pending comment
+--- the word pending in its own.
+---@param comment parley.Comment
+---@return [string, string][]
+function M.author(comment)
+    local hl = Highlights.label(Highlights.author_key(comment.author))
+    local chunks = { { comment.author, hl } }
+    if comment.pending then
+        table.insert(chunks, { SEP .. "pending", Highlights.PENDING })
+    end
+    table.insert(chunks, { "  ", hl })
+    return chunks
 end
 
 --- The label before a thread's header and beside its last line: the kind's, or for a review thread its forge's.

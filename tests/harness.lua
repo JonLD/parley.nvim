@@ -119,9 +119,10 @@ end
 local seed_count = 0
 
 --- Stores a thread for `project` and returns it with rt set. Seeded ids sort before any id the plugin makes. Its base
---- is a snapshot of `text` (the file as it is, when nil), or `base` when given.
+--- is a snapshot of `text` (the file as it is, when nil), or `base` when given. Each comment is `{ author, text }`, or
+--- `{ author, text, fields }` with more of its fields.
 ---@param spec { path: string, first: integer, last?: integer, kind?: string, side?: string,
----    comments?: string[][], reply?: string[], resolved?: boolean, text?: string[], base?: parley.Base,
+---    comments?: table[], reply?: string[], resolved?: boolean, text?: string[], base?: parley.Base,
 ---    forge?: parley.ForgeRef, outdated?: string }
 function H.seed(project, spec)
     local Config = require("parley.config")
@@ -141,11 +142,14 @@ function H.seed(project, spec)
     seed_count = seed_count + 1
     local comments = {}
     for _, c in ipairs(spec.comments or {}) do
-        table.insert(comments, {
-            author = c[1],
-            time = "2026-01-01T00:00:00Z",
-            lines = vim.split(c[2], "\n", { plain = true }),
-        })
+        table.insert(
+            comments,
+            vim.tbl_extend("force", {
+                author = c[1],
+                time = "2026-01-01T00:00:00Z",
+                lines = vim.split(c[2], "\n", { plain = true }),
+            }, c[3] or {})
+        )
     end
     local thread = {
         id = ("20260101T000000Z-%04d"):format(seed_count),

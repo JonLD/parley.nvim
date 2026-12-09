@@ -90,6 +90,19 @@ return {
         end,
     },
     {
+        "the title says pending, after the post's state, while a comment is pending",
+        function()
+            local pending = { author = "You", time = "t", lines = { "soon" }, forge_id = 9, pending = true }
+            local held = thread({ kind = "review", comments = { pending } })
+            H.eq(Render.title(held, 7, 7), "review thread · pending")
+            held.posting = { lines = { "more" }, at = "2026-12-08T10:00:00Z" }
+            H.eq(Render.title(held, 7, 7), "review thread · may have been posted · pending")
+            held.rt.post_running = true
+            H.eq(Render.title(held, 7, 7), "review thread · posting · pending")
+            H.eq(Render.title(thread({ kind = "review" }), 7, 7), "review thread")
+        end,
+    },
+    {
         "header, joined header and footer fill the width and close the box on the right",
         function()
             H.eq(text(Render.header(thread(), 30, false, 7, 7)), "╭─ AI you and Claude " .. ("─"):rep(8) .. "╮")

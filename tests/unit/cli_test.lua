@@ -373,6 +373,24 @@ return {
         end,
     },
     {
+        "list and show flag a thread holding a pending comment, after posting, and show marks the comment pending",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local forge = { name = "fake", host = "forge.example", repo = "g/r", number = 7, thread_id = "d1" }
+            local comments = { { "Rhea", "q" }, { "You", "soon" } }
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = comments, forge = forge })
+            local thread = on_disk(p, t.id)
+            thread.comments[2].forge_id, thread.comments[2].pending = 9, true
+            thread.posting = { lines = { "more" }, at = "2026-12-08T10:00:00Z", pending = true }
+            assert(require("parley.store").save(t.rt.dir, thread, { "l2" }))
+            local flags = "posting or may have been posted, pending"
+            H.eq(heads(ok_run(p, "list")), { ('%s review a.lua:2  %s  Rhea: "q"'):format(t.id, flags) })
+            local out = ok_run(p, "show", t.id)
+            H.has(out, ("thread %s (review) a.lua lines 2-2  %s\n"):format(t.id, flags))
+            H.has(out, "\nYou (pending) (2026-01-01T00:00:00Z):\nsoon\n")
+        end,
+    },
+    {
         "show prints several threads in the order given, a line of dashes between them",
         function()
             local p = H.project({ ["a.lua"] = LINES })
@@ -791,7 +809,7 @@ return {
             local text = table.concat(H.read(H.root .. "/claude/skills/parley/parley.lua"), "\n")
             local major, minor = text:match("local NEEDS = { (%d+), (%d+) }")
             H.eq({ tonumber(major), tonumber(minor) }, require("parley.cli").INTERFACE)
-            H.eq(require("parley.cli").INTERFACE, { 2, 1 })
+            H.eq(require("parley.cli").INTERFACE, { 2, 2 })
         end,
     },
     {

@@ -284,14 +284,13 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   post commands and delete read that state from `Format.post_state`, and the tool, which cannot know whether a post
   runs, says both in one flag. Every post rewrites `at` just before its send, as it may wait behind another write. A
   failed write removes the mark; an unknown one keeps it, and rewrites `at` to the moment the outcome became unknown,
-  as a write call can end a minute or more after it was made. The next
-  fetch settles it, in `Apply.apply` (its local `settle`), before files are matched, for each file of the request's forge, host and repo
-  whose mark is set: a reply is found as a comment of `You`'s with the mark's lines that the file does not hold yet
-  (one with a forge id the file lacks, or one more such comment than the file holds), and its reply is cleared; a
-  new review thread is found, only for the request its mark names (a mark naming none is never settled as a new
-  review thread), as a review thread no file holds whose first
-  comment is `You`'s with the mark's lines, on one of its paths, a draft on that review thread's side and lines
-  taking it first, and the draft's file takes its `thread_id`. Side and lines are not otherwise compared, as a
+  as a write call can end a minute or more after it was made. The next fetch settles it, in `Apply.apply` (its local
+  `settle`), before files are matched, for each file of the request's forge, host and repo whose mark is set: a reply is
+  found as a comment of `You`'s with the mark's lines that the file does not hold yet (one with a forge id the file
+  lacks, or one more such comment than the file holds), and its reply is cleared; a new review thread is found, only for
+  the request its mark names (a mark naming none is never settled as a new review thread), as a review thread no file
+  holds whose first comment is `You`'s with the mark's lines, on one of its paths, a draft on that review thread's side
+  and lines taking it first, and the draft's file takes its `thread_id`. Side and lines are not otherwise compared, as a
   provider reads a position back its own way. Lines compare without trailing blank lines and with `\r\n` as `\n`. A
   miss removes the mark only from a fetch that started at least a minute after `at` (a proxy's 502 can come while
   the forge is still acting), and a general comment's mark is never settled, as a fetch does not see general
@@ -370,19 +369,18 @@ file is opened), `forge/write.lua` (the steps every write flow shares), `forge/p
 a general comment, and post all), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
 forge's unified diff read to pair a line's old and new numbers), `forge/http.lua` (a request through `curl`),
 `forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
-`forge/ATLAS-LICENSE`, and a folder per provider,
-`forge/gitlab/` (`init.lua`, the provider and its write payloads; `api.lua`, its requests and paging; `map.lua`, its
-review threads as thread fields; `line_code.lua`, GitLab's code for a line of a diff). A module outside `forge/` reaches
-a forge feature by requiring `parley.forge.<module>` inside the function that uses it, as flash `commands.lua` returns
-`require("flash.plugins.treesitter").jump(opts)`: `actions` so requires `parley.forge.post` and `parley.forge.resolve`,
-and `health` `parley.forge.remote` and `parley.forge.token`. `forge/init.lua` keeps four forwards: `fetch`, for
-`:Parley fetch`; `setup`, called by parley's `setup`; `refetched`, which `actions` asks before deleting a review thread;
-and `apply`, which only tests call. The steps every write flow shares (asking for the request and refusing one not
-open, reading a write call's answer and whether it may have reached the forge, the fetch after a write, refusing a
-thread of another repo) live in `forge/write.lua`, which `forge/post.lua` and `forge/resolve.lua` use; a range of lines
-in words is `Format.span`. Outside `lua/`, `claude/` is
-the Claude Code plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's
-entry script, `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
+`forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/` (`init.lua`, the provider and its write payloads;
+`api.lua`, its requests and paging; `map.lua`, its review threads as thread fields; `line_code.lua`, GitLab's code for a
+line of a diff). A module outside `forge/` reaches a forge feature by requiring `parley.forge.<module>` inside the
+function that uses it, as flash `commands.lua` returns `require("flash.plugins.treesitter").jump(opts)`: `actions` so
+requires `parley.forge.post` and `parley.forge.resolve`, and `health` `parley.forge.remote` and `parley.forge.token`.
+`forge/init.lua` keeps four forwards: `fetch`, for `:Parley fetch`; `setup`, called by parley's `setup`; `refetched`,
+which `actions` asks before deleting a review thread; and `apply`, which only tests call. The steps every write flow
+shares (asking for the request and refusing one not open, reading a write call's answer and whether it may have reached
+the forge, the fetch after a write, refusing a thread of another repo) live in `forge/write.lua`, which `forge/post.lua`
+and `forge/resolve.lua` use; a range of lines in words is `Format.span`. Outside `lua/`, `claude/` is the Claude Code
+plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's entry script,
+`skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
 
 No folke plugin has a `.luarc.json`. flash, ts-comments and todo-comments carry a `.neoconf.json` (an older
 mechanism); the newer approach is that lazydev.nvim supplies the workspace libraries *(inference from the absence

@@ -1,5 +1,6 @@
 local Config = require("parley.config")
 local Highlights = require("parley.view.highlights")
+local Render = require("parley.view.render")
 local Threads = require("parley.threads")
 local Util = require("parley.util")
 
@@ -164,9 +165,9 @@ function TB:decorate(thread)
     local buf = self.buf
     api.nvim_buf_clear_namespace(buf, names_ns, 0, -1)
     self.rows = {}
-    local function block(label, key, shade, first, last)
+    local function block(name, key, shade, first, last)
         api.nvim_buf_set_extmark(buf, names_ns, first, 0, {
-            virt_text = { { label .. "  ", Highlights.label(key) } },
+            virt_text = name,
             virt_text_pos = "inline",
             hl_mode = "combine",
             right_gravity = false,
@@ -179,13 +180,14 @@ function TB:decorate(thread)
     local row = 0
     for i, comment in ipairs(thread.comments) do
         local shade = i % 2 == 1 and "a" or "b"
-        block(comment.author, Highlights.author_key(comment.author), shade, row, row + #comment.lines - 1)
+        block(Render.author(comment), Highlights.author_key(comment.author), shade, row, row + #comment.lines - 1)
         row = row + #comment.lines
     end
     local reply = self:reply_pos()
     if reply then
         local shade = #thread.comments % 2 == 0 and "a" or "b"
-        block(DRAFT_LABEL, "draft", shade, reply, api.nvim_buf_line_count(buf) - 1)
+        local name = { { DRAFT_LABEL .. "  ", Highlights.label("draft") } }
+        block(name, "draft", shade, reply, api.nvim_buf_line_count(buf) - 1)
     end
 end
 

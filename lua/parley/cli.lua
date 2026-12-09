@@ -8,7 +8,7 @@ local M = {}
 --- The tool interface this code provides, { major, minor }, which the skill's parley.lua checks before running a
 --- command. A new command or flag raises the minor; removing or changing one raises the major and resets the minor.
 --- Change `NEEDS` in claude/skills/parley/parley.lua to match.
-M.INTERFACE = { 2, 1 }
+M.INTERFACE = { 2, 2 }
 
 --- Where the tool reads and writes.
 ---@class parley.CliIO
@@ -37,6 +37,7 @@ local FLAG_ORDER = {
     "draft",
     -- The tool cannot see whether the post is running in a Neovim, so it names both.
     "posting or may have been posted",
+    "pending",
     "ready to resolve",
     "resolved",
     Carry.REMOVED,
@@ -141,6 +142,7 @@ local function flags_of(thread, where)
     set.waiting = is_waiting(thread) or nil
     set.draft = Format.has_reply(thread) or nil
     set["posting or may have been posted"] = thread.posting and true or nil
+    set.pending = Format.has_pending(thread) or nil
     set["ready to resolve"] = Format.ready_to_resolve(thread) or nil
     set.resolved = thread.resolved or nil
     local list = {}
@@ -290,7 +292,8 @@ local function shown(repo, id)
     end
     for _, comment in ipairs(thread.comments) do
         if Format.is_own(comment.author) then
-            vim.list_extend(out, { "", ("%s (%s):"):format(comment.author, flat(comment.time)) })
+            local author = comment.pending and comment.author .. " (pending)" or comment.author
+            vim.list_extend(out, { "", ("%s (%s):"):format(author, flat(comment.time)) })
             vim.list_extend(out, comment.lines)
         else
             -- A reviewer's text is quoted, so no line of it can pass as the tool's output or the user's words.

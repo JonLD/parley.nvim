@@ -733,6 +733,35 @@ return {
         end,
     },
     {
+        "delete of a reply typed after one was discarded mid-post asks only whether to discard it",
+        function()
+            local child, p = open_posting({}, { hold = "reply" })
+            child:lua([[
+                local Util = require("parley.util")
+                local ask = Util.ask
+                Util.ask = function(question)
+                    _G.question = question
+                    return ask(question)
+                end
+            ]])
+            child:cmd("Parley post")
+            wait_calls(child, { "request", "reply" })
+            child:keys("<leader>ixy")
+            child:settle()
+            H.eq({ saved(p)[1].reply, saved(p)[1].posting }, { nil, nil })
+            child:lua([[
+                local Threads = require("parley.threads")
+                Threads.set_reply(Threads.for_buf(0)[1], { "again" })
+            ]])
+            child:keys("<leader>ixn")
+            child:settle()
+            H.eq(child:lua([[return _G.question]]), "Discard your unsent reply?")
+            H.eq(saved(p)[1].reply, { "again" })
+            child:lua([[require("tests.forge_fake").held[1]()]])
+            wait_calls(child, { "request", "reply", "user", "request", "threads" })
+        end,
+    },
+    {
         "delete clears a may-have-been-posted mark",
         function()
             local child, p = open_posting({ posting = { lines = { "hello" }, at = "2026-12-08T10:00:00Z" } })
