@@ -140,7 +140,14 @@ the pattern a structural choice follows, or say that folke has none.
   so a long post all is not cut off while every answer comes; a fetch has none, as an explicit fetch replaces a
   stuck one. `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run:
   a run dropped while the picker is open (a fetch a write dropped) leaves it open, and the re-run, given the same
-  items, takes the answer instead of asking again; an answer given once the flow has ended is ignored.
+  items, takes the answer instead of asking again; an answer given once the flow has ended is ignored. A flow's
+  body notifies nothing itself: it returns its messages as `parley.FlowNote`s (`{ msg, level? }`, INFO when no
+  level), or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the level given,
+  else not at all) or `flow:fail` (an error), and the flow says them as it ends, before calling `done`. `done` runs
+  on every ending, whichever way the body ended, so it may say only what must be said then: post all's summary,
+  which counts the drafts posted however post all stopped, and the error of a post whose mark could not be removed
+  after a failed write. A failure before the flow starts (nothing to post, no request fetched) is said by the
+  function that would have started it.
 - **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
@@ -209,8 +216,9 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   `parley.Forge` (`serves` taking `github.com`, `env_token` reading the forge's own environment variable, its `label`
   and `words`, the read and write calls made through `Http.request` with the forge's own authorisation header and
   paging, its own mapping of review comments to `parley.ForgeThread`, writing the user's comments as `You` and no
-  reviewer as `You` or `Claude`, since `apply` settles a post by its `You` comment and the tool prints those two
-  authors' comments as they are where it quotes a reviewer's, and of a `parley.ForgeDraft` to its payload),
+  reviewer as `You` or `Claude` (`Format.OWN_AUTHORS`, `Format.is_own`), since `apply` settles a post by its `You`
+  comment and the tool prints those two authors' comments as they are where it quotes a reviewer's, and of a
+  `parley.ForgeDraft` to its payload),
   its name in `builtin`, and a paragraph of the README. Nothing in `threads`, `store`, `format`, `carry`, the view,
   the tool, `apply`, `diff`, `post`, `resolve`, the flow or the fetch changes. GitLab's own `line_code` (a range end's
   `sha1(path)_<old>_<new>`) is in `lua/parley/forge/gitlab/line_code.lua`, a pure-Lua SHA-1 on LuaJIT's `bit`
@@ -357,9 +365,16 @@ file is opened), `forge/post.lua` (posting a draft, a reply or a general comment
 numbers), `forge/http.lua` (a request through `curl`), `forge/remote.lua` (a checkout's host and repo),
 `forge/token.lua` (where a host's token comes from), `forge/ATLAS-LICENSE`, and a folder per provider,
 `forge/gitlab/` (`init.lua`, the provider and its write payloads; `api.lua`, its requests and paging; `map.lua`, its
-review threads as thread fields; `line_code.lua`, GitLab's code for a line of a diff). Outside `lua/`, `claude/` is
-the Claude Code plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley` skill with the tool's
-entry script, `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a marketplace for it.
+review threads as thread fields; `line_code.lua`, GitLab's code for a line of a diff). A module outside `forge/` reaches
+a forge feature by requiring `parley.forge.<module>` inside the function that uses it, as flash `commands.lua` returns
+`require("flash.plugins.treesitter").jump(opts)`: `actions` so requires `parley.forge.post` and `parley.forge.resolve`,
+and `health` `parley.forge.remote` and `parley.forge.token`. `forge/init.lua`'s `fetch` forward is the one kept, for
+`:Parley fetch`. A write flow's steps shared with resolve (asking for the open request, reading a write call's answer,
+the fetch after a write, refusing a thread of another repo, a range of lines in words) live in `forge/post.lua`, and
+`forge/resolve.lua` uses them from there, as snacks keeps `M._run` beside its actions in `gh/actions.lua`. Outside
+`lua/`, `claude/` is the Claude Code plugin (its `.claude-plugin/plugin.json`, `hooks/hooks.json`, and the `parley`
+skill with the tool's entry script, `skills/parley/parley.lua`), and `.claude-plugin/marketplace.json` makes the repo a
+marketplace for it.
 
 No folke plugin has a `.luarc.json`. flash, ts-comments and todo-comments carry a `.neoconf.json` (an older
 mechanism); the newer approach is that lazydev.nvim supplies the workspace libraries *(inference from the absence
@@ -879,7 +894,7 @@ prefix there, as flash has no title wrapper).
 
 **Parley's ruling:** parley's messages start with `parley: ` as well as carrying the title `parley.nvim`, as plain
 `vim.notify` drops the title and only a notifier plugin draws it. `lua/parley/util.lua` has `notify`, `warn`,
-`error` and `error_once`; every user-facing message goes through it.
+`error` and `error_once`, and `ask`, a blocking yes or no; every user-facing message goes through it.
 
 Checklist:
 - [ ] One notify helper; `title` is the plugin name.
@@ -1223,7 +1238,11 @@ Who may change what:
 - **Plain records are writable by their users.** A thread is a plain record that `threads` owns, not a class
   instance, and its users set its fields: `actions` and `threads` write `thread.rt.collapsed`. folke does the same
   with records (flash's `lua/flash/labeler.lua` sets `m.label = label` on a match, which-key's
-  `lua/which-key/view.lua` sets `state.filter.expand = true`).
+  `lua/which-key/view.lua` sets `state.filter.expand = true`). A live thread's saved fields, those written to its
+  file, are set by `threads.lua`'s setters (`Threads.set_reply`, `Threads.set_posting`, ...), which write the file;
+  the view and every other module set only `rt`. The one exception is a draft's forge stamp: `forge/post.lua` sets
+  `thread.forge` just before `Threads.set_posting` writes it with the posting mark, and puts it back when that write
+  fails. A fetch and the tool change a thread read from its file inside `Store.update`'s `change`, never a live one.
 
 Per-window namespaces have no folke pattern: folke's plugins use one namespace per plugin or feature, shown in
 every window. A `CodeWin` needs extmarks shown in its own window only, so one buffer in two windows of different
