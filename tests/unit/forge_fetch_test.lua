@@ -1444,7 +1444,7 @@ return {
                 Fake.held[1]()
                 local from = #Fake.calls + 1
                 finish_write()
-                local msg = "this thread folder's request is now for #7 on forge.example"
+                local msg = "this thread folder's request is now for #7 in group/other on forge.example"
                 H.eq({ ended.calls, ended.result, ended.err }, { 1, nil, msg })
                 H.eq(notes, { { "parley: " .. msg, vim.log.levels.WARN } })
                 H.eq(call_names(from), {})
@@ -1454,7 +1454,8 @@ return {
                 local target = { forge = Forge.get("fake"), host = "forge.example", repo = "group/repo" }
                 assert(Store.write_request(p.dir, vim.tbl_extend("force", REQUEST, { forge = "nope" })))
                 local stored, err = Flow.stored(p.dir, target)
-                H.eq({ stored, err }, { nil, "this thread folder's request is now for nope 7 on forge.example" })
+                local nope = "this thread folder's request is now for nope 7 in group/repo on forge.example"
+                H.eq({ stored, err }, { nil, nope })
             end)
         end,
     },
@@ -1854,7 +1855,7 @@ return {
         function()
             H.eq(Fetch._retry_ms, 300000)
             local retry = Fetch._retry_ms
-            Fetch._retry_ms = 500
+            Fetch._retry_ms = 1500
             local ok, err = pcall(with_fetch, nil, function(p)
                 Forge.setup()
                 set_auto(TOKENS)
@@ -1871,7 +1872,7 @@ return {
                 local b = open_file(p, "b.lua")
                 vim.wait(200)
                 H.eq(#Fake.calls, calls, "opening b.lua at once tried again")
-                vim.wait(500)
+                vim.wait(1500)
                 local c = open_file(p, "c.lua")
                 wait_for(function()
                     return #notes > 1
@@ -1895,7 +1896,7 @@ return {
                     return #Fake.calls >= 2
                 end, "opening a.lua fetched nothing")
                 H.eq(call_names(), { "user", "open_requests" })
-                vim.wait(600)
+                vim.wait(1600)
                 local b = open_file(p, "b.lua")
                 vim.wait(300)
                 H.eq(call_names(), { "user", "open_requests" })

@@ -428,7 +428,7 @@ function M.stored(dir, target)
     elseif stored.forge ~= target.forge.name or stored.host ~= target.host or stored.repo ~= target.repo then
         local forge = require("parley.forge").get(stored.forge)
         local ref = forge and forge.ref(stored.number) or stored.forge .. " " .. stored.number
-        return nil, ("this thread folder's request is now for %s on %s"):format(ref, stored.host)
+        return nil, ("this thread folder's request is now for %s in %s on %s"):format(ref, stored.repo, stored.host)
     end
     return stored
 end

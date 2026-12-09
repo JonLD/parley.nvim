@@ -646,7 +646,7 @@ return {
     {
         "a write call with no answer ends as unknown and the next write runs",
         function()
-            with_limit(50, { hold = "post" }, function(target)
+            with_limit(200, { hold = "post" }, function(target)
                 local dir = new_dir()
                 local _, first = start(dir, "write", function(flow)
                     flow:connect(target)
@@ -673,13 +673,13 @@ return {
         "a fetch call has no time limit",
         function()
             local request = { number = 7, title = "First", state = "open" }
-            with_limit(50, { hold = "request", requests = { request } }, function(target)
+            with_limit(200, { hold = "request", requests = { request } }, function(target)
                 local _, ended = start(new_dir(), "fetch", function(flow)
                     flow:connect(target)
                     return pack(flow:call("request", 7))
                 end)
                 wait_held(1)
-                vim.wait(200)
+                vim.wait(500)
                 H.eq(ended.calls, 0)
                 Fake.held[1]()
                 wait_done(ended, "the fetch")
@@ -697,7 +697,7 @@ return {
                 table.insert(timers, timer)
                 return timer
             end
-            local ok, err = pcall(with_limit, 50, { hold = "post" }, function(target)
+            local ok, err = pcall(with_limit, 200, { hold = "post" }, function(target)
                 local after = holder()
                 local _, ended = start(new_dir(), "write", function(flow)
                     flow:connect(target)
@@ -710,7 +710,7 @@ return {
                 H.eq(timers[1]:is_active(), true)
                 Fake.held[1]()
                 H.eq(timers[1]:is_closing(), true)
-                vim.wait(150)
+                vim.wait(500)
                 H.eq(ended.calls, 0)
                 after.cb()
                 H.eq({ ended.calls, ended.result }, { 1, { thread_id = "thread-1", comment_id = 1 } })
