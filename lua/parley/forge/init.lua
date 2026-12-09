@@ -79,13 +79,29 @@ local M = {}
 ---@field last parley.DraftEnd
 ---@field lines string[] the text to post
 
+--- How a write call writes: `pending` holds it in the user's pending review, which only the user sees until submitted.
+---@class parley.ForgeWriteOpts
+---@field pending? boolean
+
+--- A submit of the user's pending review: what it sets, a summary to publish with it, and the pending comments to
+--- publish, by the forge's ids, as `pending` gave them.
+---@class parley.ForgeReview
+---@field event parley.ForgeEvent
+---@field summary? string[]
+---@field ids (integer|string)[]
+
+---@alias parley.ForgeEvent "comment"|"approve"|"request_changes"
+
 --- What a provider module returns. `threads` gives every inline review thread or nil: never a part of them, the user's
 --- pending comments among them; `pending` every pending comment of the user's on the request, inline and general; and
 --- `diff` every file the request changes. Every `cb` runs on the main loop, and gives the HTTP status with an error
 --- that has one. The write calls also give `unsent` with an error when the request certainly never reached the forge,
---- and on success: `post`, a new review thread, `{ thread_id, comment_id }`; `reply`, a comment in a review thread,
---- and `comment`, a comment on the request not on a line, `{ comment_id }`; `resolve`, resolving or reopening a review
---- thread, `{}`.
+--- and on success: `post`, a new review thread, `{ thread_id, comment_id }`, pending, the thread id a stand-in where
+--- the forge gives none; `reply`, a comment in a review thread, and `comment`, a comment on the request not on a line,
+--- `{ comment_id }`; `resolve`, resolving or reopening a review thread, `edit_pending`, new text for a pending
+--- comment, and `delete_pending`, `{}`; `submit`, publishing the pending comments listed and setting the event,
+--- `{}`, or `{ approved = false, why }` when they were published but an approval made as a second call failed. A
+--- submit whose publish fails after it added the summary as a pending comment says so at the end of its error.
 ---@class parley.Forge
 ---@field name string its key in `M.forges` and in thread files, set by `M.register`
 ---@field title string the forge's name for messages
@@ -96,16 +112,20 @@ local M = {}
 ---@field serves fun(host: string): boolean whether a host is this forge's without being told
 ---@field env_token fun(host: string): string|nil a token for the host from the environment
 ---@field pending_general boolean whether a general comment can be held pending
+---@field events parley.ForgeEvent[] what `submit` can set, the only ones a submit offers
 ---@field user fun(conn: parley.Conn, cb: fun(username: string|nil, err: string|nil, status: integer|nil))
 ---@field open_requests fun(conn: parley.Conn, branch: string, cb: parley.ForgeRequestsCb)
 ---@field request fun(conn: parley.Conn, number: integer, cb: parley.ForgeRequestCb)
 ---@field threads fun(conn: parley.Conn, request: parley.ForgeRequest, me: string, cb: parley.ForgeThreadsCb)
 ---@field pending fun(conn: parley.Conn, request: parley.ForgeRequest, me: string, cb: parley.ForgePendingCb)
 ---@field diff fun(conn: parley.Conn, request: parley.ForgeRequest, cb: parley.ForgeDiffCb)
----@field post fun(conn: parley.Conn, request: parley.ForgeRequest, draft: parley.ForgeDraft, cb: parley.ForgeWriteCb)
----@field reply fun(conn: parley.Conn, request: parley.ForgeRequest, thread_id: string, lines: string[], cb: parley.ForgeWriteCb)
----@field comment fun(conn: parley.Conn, request: parley.ForgeRequest, lines: string[], cb: parley.ForgeWriteCb)
+---@field post fun(conn: parley.Conn, request: parley.ForgeRequest, draft: parley.ForgeDraft, opts: parley.ForgeWriteOpts, cb: parley.ForgeWriteCb)
+---@field reply fun(conn: parley.Conn, request: parley.ForgeRequest, thread_id: string, lines: string[], opts: parley.ForgeWriteOpts, cb: parley.ForgeWriteCb)
+---@field comment fun(conn: parley.Conn, request: parley.ForgeRequest, lines: string[], opts: parley.ForgeWriteOpts, cb: parley.ForgeWriteCb)
 ---@field resolve fun(conn: parley.Conn, request: parley.ForgeRequest, thread_id: string, resolved: boolean, cb: parley.ForgeWriteCb)
+---@field edit_pending fun(conn: parley.Conn, request: parley.ForgeRequest, comment_id: integer|string, lines: string[], cb: parley.ForgeWriteCb)
+---@field delete_pending fun(conn: parley.Conn, request: parley.ForgeRequest, comment_id: integer|string, cb: parley.ForgeWriteCb)
+---@field submit fun(conn: parley.Conn, request: parley.ForgeRequest, review: parley.ForgeReview, cb: parley.ForgeWriteCb)
 
 ---@alias parley.ForgeRequestsCb fun(list: parley.ForgeRequest[]|nil, err: string|nil, status: integer|nil)
 ---@alias parley.ForgeRequestCb fun(request: parley.ForgeRequest|nil, err: string|nil, status: integer|nil)

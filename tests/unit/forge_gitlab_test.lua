@@ -6,6 +6,7 @@ local GitLab = require("parley.forge.gitlab")
 local H = require("tests.harness")
 local LineCode = require("parley.forge.gitlab.line_code")
 local Map = require("parley.forge.gitlab.map")
+local Write = require("parley.forge.write")
 
 -- The provider is registered, as a fetch finds it, so its threads carry the name it is registered as.
 Forge.get("gitlab")
@@ -19,35 +20,16 @@ local REQUEST = { number = 7, title = "A", url = "W", state = "open" }
 local REFS = { base_sha = "b1", start_sha = "s1", head_sha = "h1" }
 local OPEN = { number = 7, title = "A", url = "W", state = "open", refs = REFS }
 local MR = PROJECT .. "/merge_requests/7"
+local DRAFT_NOTES = MR .. "/draft_notes"
 
---- The made-up discussions, decoded as `Http.request` decodes an answer.
----@return table[]
-local function fixture()
-    local f = assert(io.open(H.root .. "/tests/fixtures/gitlab/discussions.json", "rb"))
+--- The made-up discussions, or the fixture `name`, decoded as `Http.request` decodes an answer.
+---@param name? string
+---@return table
+local function fixture(name)
+    local f = assert(io.open(("%s/tests/fixtures/gitlab/%s.json"):format(H.root, name or "discussions"), "rb"))
     local text = f:read("*a")
     f:close()
     return vim.json.decode(text, { luanil = { object = true, array = true } })
-end
-
---- Calls `fn` with `...` and a callback, waits for its answer, which must come once and on the main loop, and returns
---- what the callback was given.
----@param fn function
----@return any ...
-local function call(fn, ...)
-    local results, fast = {}, nil
-    local args = { n = select("#", ...) + 1, ... }
-    args[args.n] = function(...)
-        table.insert(results, { n = select("#", ...), ... })
-        fast = vim.in_fast_event()
-    end
-    fn(unpack(args, 1, args.n))
-    vim.wait(5000, function()
-        return #results > 0
-    end)
-    vim.wait(20)
-    H.eq(#results, 1, "the callback ran " .. #results .. " times")
-    H.eq(fast, false, "the callback ran in a fast event")
-    return unpack(results[1], 1, results[1].n)
 end
 
 --- Runs `body` with `Http.request` answering from `routes`, then puts it back, and returns the requests asked. Every
@@ -69,6 +51,15 @@ end
 local function urls(requests)
     return vim.tbl_map(function(req)
         return req.url
+    end, requests)
+end
+
+--- Each request's method, url and body.
+---@param requests parley.HttpRequest[]
+---@return table[]
+local function sent(requests)
+    return vim.tbl_map(function(req)
+        return { req.method, req.url, req.body }
     end, requests)
 end
 
@@ -152,10 +143,10 @@ end
 local function fails_as_given(method, url, fn, ...)
     local args = { ... }
     with_routes({ [method .. " " .. url] = { status = 403, err = "HTTP 403" } }, function()
-        H.eq({ call(fn, CONN, unpack(args)) }, { nil, "HTTP 403", 403 })
+        H.eq({ H.await(fn, CONN, unpack(args)) }, { nil, "HTTP 403", 403 })
     end)
     with_routes({ [method .. " " .. url] = { err = "curl failed (7)", unsent = true } }, function()
-        H.eq({ call(fn, CONN, unpack(args)) }, { nil, "curl failed (7)", nil, true })
+        H.eq({ H.await(fn, CONN, unpack(args)) }, { nil, "curl failed (7)", nil, true })
     end)
 end
 
@@ -285,7 +276,7 @@ return {
             H.eq(t.forge.name, "other")
             local route = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = { fixture()[1] } } })
             with_routes(route, function()
-                local list = call(GitLab.threads, CONN, REQUEST, "jon")
+                local list = H.await(GitLab.threads, CONN, REQUEST, "jon")
                 H.eq(list[1].forge.name, "gitlab")
             end)
         end,
@@ -356,7 +347,7 @@ return {
                 { iid = 9, title = "B", web_url = "W9", state = "opened" },
             }
             local requests = with_routes({ ["GET " .. url] = { status = 200, json = mrs } }, function()
-                H.eq({ call(GitLab.open_requests, CONN, "feature/x") }, {
+                H.eq({ H.await(GitLab.open_requests, CONN, "feature/x") }, {
                     {
                         { number = 7, title = "A", url = "W7", state = "open", refs = { head_sha = "h7" } },
                         { number = 9, title = "B", url = "W9", state = "open" },
@@ -372,7 +363,7 @@ return {
             local url = PROJECT .. "/merge_requests/7"
             local mr = { iid = 7, title = "A", web_url = "W", state = "merged" }
             local requests = with_routes({ ["GET " .. url] = { status = 200, json = mr } }, function()
-                H.eq({ call(GitLab.request, CONN, 7) }, { { number = 7, title = "A", url = "W", state = "merged" } })
+                H.eq({ H.await(GitLab.request, CONN, 7) }, { { number = 7, title = "A", url = "W", state = "merged" } })
             end)
             H.eq(urls(requests), { url })
         end,
@@ -383,7 +374,7 @@ return {
             local url = "https://gitlab.example.com/api/v4/user"
             local routes = { ["GET " .. url] = { status = 200, json = { id = 12, username = "jon" } } }
             local requests = with_routes(routes, function()
-                H.eq({ call(GitLab.user, CONN) }, { "jon" })
+                H.eq({ H.await(GitLab.user, CONN) }, { "jon" })
             end)
             H.eq(urls(requests), { url })
         end,
@@ -393,7 +384,7 @@ return {
         function()
             local url = "https://gitlab.example.com/api/v4/x"
             local requests = with_routes({ ["POST " .. url] = { status = 201 } }, function()
-                H.eq(pack(call(Api.request, CONN, "POST", "/x", { a = 1 })), { n = 1 })
+                H.eq(pack(H.await(Api.request, CONN, "POST", "/x", { a = 1 })), { n = 1 })
             end)
             H.eq(#requests, 1)
             H.eq({ requests[1].method, requests[1].url, requests[1].body }, { "POST", url, { a = 1 } })
@@ -404,7 +395,7 @@ return {
         function()
             local url = "https://gitlab.example.com/api/v4/x"
             with_routes({ ["POST " .. url] = { err = "x", unsent = true } }, function()
-                H.eq(pack(call(Api.request, CONN, "POST", "/x", { a = 1 })), { n = 4, nil, "x", nil, true })
+                H.eq(pack(H.await(Api.request, CONN, "POST", "/x", { a = 1 })), { n = 4, nil, "x", nil, true })
             end)
         end,
     },
@@ -453,11 +444,14 @@ return {
                         diff = diff,
                     }
                 end
-                H.eq({ call(GitLab.diff, CONN, OPEN) }, { { want(1, files[1].diff), want(2, ""), want(3), want(4) } })
+                H.eq(
+                    { H.await(GitLab.diff, CONN, OPEN) },
+                    { { want(1, files[1].diff), want(2, ""), want(3), want(4) } }
+                )
             end)
             H.eq(urls(requests), { url })
             with_routes({}, function()
-                H.eq({ call(GitLab.diff, CONN, OPEN) }, { nil, "HTTP 404", 404 })
+                H.eq({ H.await(GitLab.diff, CONN, OPEN) }, { nil, "HTTP 404", 404 })
             end)
         end,
     },
@@ -468,7 +462,7 @@ return {
             local answer = { id = "abc123", notes = { { id = 555, body = "a\nb" } } }
             local added = { new_line = 12, kind = "added" }
             local requests = with_routes({ ["POST " .. url] = { status = 201, json = answer } }, function()
-                local result = call(GitLab.post, CONN, OPEN, draft("new", added, added))
+                local result = H.await(GitLab.post, CONN, OPEN, draft("new", added, added), {})
                 H.eq(result, { thread_id = "abc123", comment_id = 555 })
             end)
             H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", url })
@@ -484,7 +478,7 @@ return {
                     new_line = 12,
                 },
             })
-            fails_as_given("POST", url, GitLab.post, OPEN, draft("new", added, added))
+            fails_as_given("POST", url, GitLab.post, OPEN, draft("new", added, added), {})
         end,
     },
     {
@@ -503,8 +497,8 @@ return {
             local removed, context =
                 { old_line = 7, kind = "removed" }, { old_line = 9, new_line = 10, kind = "unmodified" }
             local requests = with_routes({ ["POST " .. url] = { status = 201, json = answer } }, function()
-                call(GitLab.post, CONN, OPEN, draft("new", unmodified, added))
-                call(GitLab.post, CONN, OPEN, draft("old", removed, context))
+                H.await(GitLab.post, CONN, OPEN, draft("new", unmodified, added), {})
+                H.await(GitLab.post, CONN, OPEN, draft("old", removed, context), {})
             end)
             local up = position(requests[1].body)
             H.eq({ up.old_line, up.new_line }, { nil, 8 })
@@ -533,7 +527,7 @@ return {
             local added = { new_line = 12, kind = "added" }
             for _, answer in ipairs({ { notes = { { id = 555 } } }, { id = "abc123", notes = {} } }) do
                 with_routes({ ["POST " .. url] = { status = 201, json = answer } }, function()
-                    local got = pack(call(GitLab.post, CONN, OPEN, draft("new", added, added)))
+                    local got = pack(H.await(GitLab.post, CONN, OPEN, draft("new", added, added), {}))
                     H.eq({ got.n, got[1], type(got[2]) }, { 2, nil, "string" }, vim.inspect(answer))
                 end)
             end
@@ -545,11 +539,14 @@ return {
             local url = MR .. "/discussions/abc123/notes"
             local routes = { ["POST " .. url] = { status = 201, json = { id = 556, body = "a\nb" } } }
             local requests = with_routes(routes, function()
-                H.eq(pack(call(GitLab.reply, CONN, OPEN, "abc123", { "a", "b" })), { n = 1, { comment_id = 556 } })
+                H.eq(
+                    pack(H.await(GitLab.reply, CONN, OPEN, "abc123", { "a", "b" }, {})),
+                    { n = 1, { comment_id = 556 } }
+                )
             end)
             H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", url })
             H.eq(requests[1].body, { body = "a\nb" })
-            fails_as_given("POST", url, GitLab.reply, OPEN, "abc123", { "a" })
+            fails_as_given("POST", url, GitLab.reply, OPEN, "abc123", { "a" }, {})
         end,
     },
     {
@@ -558,11 +555,11 @@ return {
             local url = MR .. "/notes"
             local routes = { ["POST " .. url] = { status = 201, json = { id = 557, body = "c" } } }
             local requests = with_routes(routes, function()
-                H.eq(pack(call(GitLab.comment, CONN, OPEN, { "c", "", "d" })), { n = 1, { comment_id = 557 } })
+                H.eq(pack(H.await(GitLab.comment, CONN, OPEN, { "c", "", "d" }, {})), { n = 1, { comment_id = 557 } })
             end)
             H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", url })
             H.eq(requests[1].body, { body = "c\n\nd" })
-            fails_as_given("POST", url, GitLab.comment, OPEN, { "c" })
+            fails_as_given("POST", url, GitLab.comment, OPEN, { "c" }, {})
         end,
     },
     {
@@ -571,8 +568,8 @@ return {
             local url = MR .. "/discussions/abc123"
             local routes = { ["PUT " .. url] = { status = 200, json = { id = "abc123", resolved = true } } }
             local requests = with_routes(routes, function()
-                H.eq(pack(call(GitLab.resolve, CONN, OPEN, "abc123", true)), { n = 1, {} })
-                H.eq(pack(call(GitLab.resolve, CONN, OPEN, "abc123", false)), { n = 1, {} })
+                H.eq(pack(H.await(GitLab.resolve, CONN, OPEN, "abc123", true)), { n = 1, {} })
+                H.eq(pack(H.await(GitLab.resolve, CONN, OPEN, "abc123", false)), { n = 1, {} })
             end)
             H.eq({ #requests, requests[1].method, requests[1].url }, { 2, "PUT", url })
             H.eq({ requests[1].body, requests[2].body }, { { resolved = true }, { resolved = false } })
@@ -580,14 +577,255 @@ return {
         end,
     },
     {
+        "a pending post adds a draft note at the position a post sends, its review thread the draft note's stand-in",
+        function()
+            local first, last = { old_line = 4, new_line = 5, kind = "unmodified" }, { new_line = 8, kind = "added" }
+            local routes = {
+                ["POST " .. MR .. "/discussions"] = { status = 201, json = { id = "abc123", notes = { { id = 555 } } } },
+                ["POST " .. DRAFT_NOTES] = { status = 201, json = draft_note(905, "a\nb") },
+            }
+            local requests = with_routes(routes, function()
+                H.await(GitLab.post, CONN, OPEN, draft("new", first, last), {})
+                local got = pack(H.await(GitLab.post, CONN, OPEN, draft("new", first, last), { pending = true }))
+                H.eq(got, { n = 1, { thread_id = Map.stand_in(905), comment_id = 905 } })
+            end)
+            H.eq({ #requests, requests[2].method, requests[2].url }, { 2, "POST", DRAFT_NOTES })
+            H.eq(requests[2].body, { note = "a\nb", position = requests[1].body.position })
+            H.ok(requests[2].body.position.line_range, "the range is sent")
+            fails_as_given("POST", DRAFT_NOTES, GitLab.post, OPEN, draft("new", first, first), { pending = true })
+        end,
+    },
+    {
+        "a pending write whose answer names no draft note gives an error with no status",
+        function()
+            local added = { new_line = 12, kind = "added" }
+            with_routes({ ["POST " .. DRAFT_NOTES] = { status = 201, json = { note = "a" } } }, function()
+                for _, args in ipairs({
+                    { GitLab.post, CONN, OPEN, draft("new", added, added), { pending = true } },
+                    { GitLab.reply, CONN, OPEN, "abc123", { "a" }, { pending = true } },
+                    { GitLab.comment, CONN, OPEN, { "a" }, { pending = true } },
+                }) do
+                    local got = pack(H.await(unpack(args)))
+                    H.eq({ got.n, got[1], type(got[2]) }, { 2, nil, "string" })
+                end
+            end)
+        end,
+    },
+    {
+        "a pending reply adds a draft note in its discussion",
+        function()
+            local routes = { ["POST " .. DRAFT_NOTES] = { status = 201, json = draft_note(906, "a\nb") } }
+            local requests = with_routes(routes, function()
+                local got = pack(H.await(GitLab.reply, CONN, OPEN, "abc123", { "a", "b" }, { pending = true }))
+                H.eq(got, { n = 1, { comment_id = 906 } })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", DRAFT_NOTES })
+            H.eq(requests[1].body, { note = "a\nb", in_reply_to_discussion_id = "abc123" })
+            fails_as_given("POST", DRAFT_NOTES, GitLab.reply, OPEN, "abc123", { "a" }, { pending = true })
+        end,
+    },
+    {
+        "a pending general comment adds a draft note with its text alone",
+        function()
+            local routes = { ["POST " .. DRAFT_NOTES] = { status = 201, json = draft_note(907, "c") } }
+            local requests = with_routes(routes, function()
+                local got = pack(H.await(GitLab.comment, CONN, OPEN, { "c", "", "d" }, { pending = true }))
+                H.eq(got, { n = 1, { comment_id = 907 } })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "POST", DRAFT_NOTES })
+            H.eq(requests[1].body, { note = "c\n\nd" })
+            fails_as_given("POST", DRAFT_NOTES, GitLab.comment, OPEN, { "c" }, { pending = true })
+        end,
+    },
+    {
+        "edit_pending puts the draft note's new text",
+        function()
+            local url = DRAFT_NOTES .. "/905"
+            local routes = { ["PUT " .. url] = { status = 200, json = draft_note(905, "x\ny") } }
+            local requests = with_routes(routes, function()
+                H.eq(pack(H.await(GitLab.edit_pending, CONN, OPEN, 905, { "x", "y" })), { n = 1, {} })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url }, { 1, "PUT", url })
+            H.eq(requests[1].body, { note = "x\ny" })
+            fails_as_given("PUT", url, GitLab.edit_pending, OPEN, 905, { "x" })
+        end,
+    },
+    {
+        "delete_pending deletes the draft note, and an empty answer is done",
+        function()
+            local url = DRAFT_NOTES .. "/905"
+            local requests = with_routes({ ["DELETE " .. url] = { status = 204 } }, function()
+                H.eq(pack(H.await(GitLab.delete_pending, CONN, OPEN, 905)), { n = 1, {} })
+            end)
+            H.eq({ #requests, requests[1].method, requests[1].url, requests[1].body }, { 1, "DELETE", url, nil })
+            fails_as_given("DELETE", url, GitLab.delete_pending, OPEN, 905)
+        end,
+    },
+    {
+        "the provider's submit can comment or approve",
+        function()
+            H.eq(GitLab.events, { "comment", "approve" })
+        end,
+    },
+    {
+        "submit publishes the draft notes listed, and sends no note or reviewer state",
+        function()
+            local url = DRAFT_NOTES .. "/bulk_publish"
+            local review = { event = "comment", ids = { 901, 905 } }
+            local requests = with_routes({ ["POST " .. url] = { status = 204 } }, function()
+                H.eq(pack(H.await(GitLab.submit, CONN, OPEN, review)), { n = 1, {} })
+                H.eq(pack(H.await(GitLab.submit, CONN, OPEN, vim.tbl_extend("force", review, { summary = {} }))), {
+                    n = 1,
+                    {},
+                })
+            end)
+            H.eq(#requests, 2)
+            H.eq(sent(requests), { { "POST", url, { ids = { 901, 905 } } }, { "POST", url, { ids = { 901, 905 } } } })
+            fails_as_given("POST", url, GitLab.submit, OPEN, review)
+        end,
+    },
+    {
+        "submit with a summary adds it as a general draft note first, and publishes it with those listed",
+        function()
+            local url = DRAFT_NOTES .. "/bulk_publish"
+            local review = { event = "comment", summary = { "Looks", "good" }, ids = { 901, 905 } }
+            local routes = {
+                ["POST " .. DRAFT_NOTES] = { status = 201, json = draft_note(910, "Looks\ngood") },
+                ["POST " .. url] = { status = 204 },
+            }
+            local requests = with_routes(routes, function()
+                H.eq(pack(H.await(GitLab.submit, CONN, OPEN, review)), { n = 1, {} })
+            end)
+            H.eq(sent(requests), {
+                { "POST", DRAFT_NOTES, { note = "Looks\ngood" } },
+                { "POST", url, { ids = { 901, 905, 910 } } },
+            })
+            H.eq(review.ids, { 901, 905 })
+        end,
+    },
+    {
+        "submit's summary that cannot be added fails the submit, nothing published",
+        function()
+            local review = { event = "approve", summary = { "s" }, ids = { 901 } }
+            for _, res in ipairs({ { status = 403, err = "HTTP 403" }, { err = "curl failed (7)", unsent = true } }) do
+                local requests = with_routes({ ["POST " .. DRAFT_NOTES] = res }, function()
+                    local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
+                    H.eq(got, { n = 4, nil, res.err, res.status, res.unsent })
+                end)
+                H.eq(#requests, 1)
+            end
+            with_routes({ ["POST " .. DRAFT_NOTES] = { status = 201, json = {} } }, function()
+                local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
+                H.eq({ got.n, got[1], type(got[2]) }, { 2, nil, "string" })
+            end)
+        end,
+    },
+    {
+        "a publish that fails after the summary was added says the summary is pending",
+        function()
+            local url = DRAFT_NOTES .. "/bulk_publish"
+            local review = { event = "approve", summary = { "s" }, ids = { 901 } }
+            local added = { status = 201, json = draft_note(910, "s") }
+            for _, case in ipairs({
+                { res = { status = 500, err = "HTTP 500" }, want = { n = 4, nil, "HTTP 500", 500 } },
+                {
+                    res = { err = "curl failed (7)", unsent = true },
+                    want = { n = 4, nil, "curl failed (7)", nil, true },
+                },
+            }) do
+                local routes = { ["POST " .. DRAFT_NOTES] = added, ["POST " .. url] = case.res }
+                local requests = with_routes(routes, function()
+                    local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
+                    case.want[2] = case.want[2] .. "; your summary was added as a pending comment"
+                    H.eq(got, case.want)
+                end)
+                H.eq(#requests, 2, "nothing is approved")
+            end
+            with_routes({ ["POST " .. url] = { status = 500, err = "HTTP 500" } }, function()
+                local got = pack(H.await(GitLab.submit, CONN, OPEN, { event = "comment", ids = { 901 } }))
+                H.eq(got, { n = 4, nil, "HTTP 500", 500 })
+            end)
+        end,
+    },
+    {
+        "submit for Approve publishes, then approves",
+        function()
+            local url = DRAFT_NOTES .. "/bulk_publish"
+            local routes = {
+                ["POST " .. url] = { status = 204 },
+                ["POST " .. MR .. "/approve"] = { status = 201, json = { id = 70 } },
+            }
+            local requests = with_routes(routes, function()
+                H.eq(pack(H.await(GitLab.submit, CONN, OPEN, { event = "approve", ids = { 901 } })), { n = 1, {} })
+            end)
+            H.eq(sent(requests), {
+                { "POST", url, { ids = { 901 } } },
+                { "POST", MR .. "/approve", nil },
+            })
+        end,
+    },
+    {
+        "submit gives approved = false and why when the approval fails after the publish",
+        function()
+            local url = DRAFT_NOTES .. "/bulk_publish"
+            for _, res in ipairs({ { status = 401, err = "HTTP 401" }, { err = "curl failed (7)", unsent = true } }) do
+                local routes = { ["POST " .. url] = { status = 204 }, ["POST " .. MR .. "/approve"] = res }
+                local requests = with_routes(routes, function()
+                    local got = pack(H.await(GitLab.submit, CONN, OPEN, { event = "approve", ids = { 901 } }))
+                    H.eq(got, { n = 1, { approved = false, why = res.err } })
+                end)
+                H.eq(#requests, 2)
+            end
+        end,
+    },
+    {
+        "submit asked to request changes sends nothing, as GitLab's submit cannot",
+        function()
+            local requests = with_routes({}, function()
+                local got = pack(H.await(GitLab.submit, CONN, OPEN, { event = "request_changes", ids = { 901 } }))
+                H.eq({ got.n, got[1], type(got[2]), got[3], got[4] }, { 4, nil, "string", nil, true })
+            end)
+            H.eq(requests, {})
+        end,
+    },
+    {
+        "Write.outcome reads the answers of the pending writes and of submit as it reads the others",
+        function()
+            local added = { new_line = 12, kind = "added" }
+            local pending = { pending = true }
+            local calls = {
+                { "POST", DRAFT_NOTES, GitLab.post, OPEN, draft("new", added, added), pending },
+                { "POST", DRAFT_NOTES, GitLab.reply, OPEN, "abc123", { "a" }, pending },
+                { "POST", DRAFT_NOTES, GitLab.comment, OPEN, { "a" }, pending },
+                { "PUT", DRAFT_NOTES .. "/905", GitLab.edit_pending, OPEN, 905, { "a" } },
+                { "DELETE", DRAFT_NOTES .. "/905", GitLab.delete_pending, OPEN, 905 },
+                { "POST", DRAFT_NOTES .. "/bulk_publish", GitLab.submit, OPEN, { event = "comment", ids = { 905 } } },
+            }
+            local answers = {
+                { { status = 201, json = draft_note(905, "a") }, "done" },
+                { { status = 403, err = "HTTP 403" }, "failed" },
+                { { err = "curl failed (7)", unsent = true }, "failed" },
+                { { status = 502, err = "HTTP 502" }, "unknown" },
+            }
+            for i, c in ipairs(calls) do
+                for _, a in ipairs(answers) do
+                    with_routes({ [c[1] .. " " .. c[2]] = a[1] }, function()
+                        local _, err, status, unsent = H.await(c[3], CONN, unpack(c, 4))
+                        H.eq(Write.outcome(err, status, unsent), a[2], ("call %d, %s"):format(i, vim.inspect(a[1])))
+                    end)
+                end
+            end
+        end,
+    },
+    {
         "a failed call gives the error and its status",
         function()
             with_routes({}, function()
                 local failed = { nil, "HTTP 404", 404 }
-                H.eq({ call(GitLab.user, CONN) }, failed)
-                H.eq({ call(GitLab.request, CONN, 7) }, failed)
-                H.eq({ call(GitLab.open_requests, CONN, "main") }, failed)
-                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, failed)
+                H.eq({ H.await(GitLab.user, CONN) }, failed)
+                H.eq({ H.await(GitLab.request, CONN, 7) }, failed)
+                H.eq({ H.await(GitLab.open_requests, CONN, "main") }, failed)
+                H.eq({ H.await(GitLab.threads, CONN, REQUEST, "jon") }, failed)
             end)
         end,
     },
@@ -597,7 +835,7 @@ return {
             local d = fixture()
             local routes = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } })
             local requests = with_routes(routes, function()
-                local list, err = call(GitLab.threads, CONN, REQUEST, "jon")
+                local list, err = H.await(GitLab.threads, CONN, REQUEST, "jon")
                 H.eq(err, nil)
                 H.eq(#list, 6)
                 H.eq(list, mapped({ d[1], d[2], d[3], d[4], d[8], d[9] }))
@@ -614,7 +852,7 @@ return {
                 ["GET " .. DISCUSSIONS .. "2"] = { status = 200, json = vim.list_slice(all, 101, 103) },
             })
             local requests = with_routes(routes, function()
-                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(all) })
+                H.eq({ H.await(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(all) })
             end)
             H.eq(urls(requests), { DISCUSSIONS .. "1", DISCUSSIONS .. "2", DRAFTS .. "1" })
         end,
@@ -628,7 +866,7 @@ return {
                 ["GET " .. DISCUSSIONS .. "2"] = { status = 200, json = {} },
             })
             local requests = with_routes(routes, function()
-                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(all) })
+                H.eq({ H.await(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(all) })
             end)
             H.eq(urls(requests), { DISCUSSIONS .. "1", DISCUSSIONS .. "2", DRAFTS .. "1" })
         end,
@@ -646,7 +884,7 @@ return {
             }
             local routes = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } }, drafts)
             with_routes(routes, function()
-                local list = call(GitLab.threads, CONN, REQUEST, "jon")
+                local list = H.await(GitLab.threads, CONN, REQUEST, "jon")
                 local want = mapped({ d[1], d[2], d[3], d[4], d[8], d[9] })
                 vim.list_extend(want[1].comments, {
                     { author = "You", lines = { "my", "reply" }, forge_id = 901, pending = true },
@@ -662,13 +900,15 @@ return {
             local image = { position_type = "image", new_path = "a.png", head_sha = "h1" }
             local drafts = {
                 draft_note(905, "new\nthread", { position = draft_position() }),
-                -- A general draft note, and one on an image: neither is on a line of the text.
+                -- General draft notes, with no position and with GitLab's all-null one, and one on an image: none is
+                -- on a line of the text.
                 draft_note(906, "general"),
+                fixture("draft_note_general"),
                 draft_note(907, "image", { position = image }),
             }
             local routes = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = {} } }, drafts)
             with_routes(routes, function()
-                local list = call(GitLab.threads, CONN, REQUEST, "jon")
+                local list = H.await(GitLab.threads, CONN, REQUEST, "jon")
                 H.eq(#list, 1)
                 local t = list[1]
                 H.ok(t.id:match("^%d%d%d%d%d%d%d%dT%d%d%d%d%d%dZ%-pending%-905$"), t.id)
@@ -699,15 +939,22 @@ return {
     {
         "threads gives nothing when the draft notes fail",
         function()
-            local d = discussions(2)
-            local routes = { ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } }
+            local routes = { ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = discussions(2) } }
             routes["GET " .. DRAFTS .. "1"] = { err = "HTTP 500", status = 500 }
             with_routes(routes, function()
-                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { nil, "HTTP 500", 500 })
+                H.eq({ H.await(GitLab.threads, CONN, REQUEST, "jon") }, { nil, "HTTP 500", 500 })
             end)
-            routes["GET " .. DRAFTS .. "1"] = { status = 200, json = { "not a draft note" } }
+        end,
+    },
+    {
+        "threads ignores a draft note that is not an object",
+        function()
+            local d = discussions(2)
+            local routes = with_drafts({ ["GET " .. DISCUSSIONS .. "1"] = { status = 200, json = d } }, {
+                "not a draft note",
+            })
             with_routes(routes, function()
-                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(d) })
+                H.eq({ H.await(GitLab.threads, CONN, REQUEST, "jon") }, { mapped(d) })
             end)
         end,
     },
@@ -720,10 +967,11 @@ return {
                 draft_note(902, "positioned reply", { discussion_id = d[1].id, position = d[1].notes[1].position }),
                 draft_note(905, "new\r\nthread", { position = draft_position() }),
                 draft_note(906, "general"),
+                fixture("draft_note_general"),
                 { note = "no id" },
             }
             local requests = with_routes({ ["GET " .. DRAFTS .. "1"] = { status = 200, json = drafts } }, function()
-                H.eq({ call(GitLab.pending, CONN, OPEN, "jon") }, {
+                H.eq({ H.await(GitLab.pending, CONN, OPEN, "jon") }, {
                     {
                         { comment_id = 901, lines = { "reply" }, thread_id = d[1].id },
                         {
@@ -745,12 +993,32 @@ return {
                             last = 14,
                         },
                         { comment_id = 906, lines = { "general" } },
+                        { comment_id = 908, lines = { "A general draft note" } },
                     },
                 })
             end)
             H.eq(urls(requests), { DRAFTS .. "1" })
             with_routes({}, function()
-                H.eq({ call(GitLab.pending, CONN, OPEN, "jon") }, { nil, "HTTP 404", 404 })
+                H.eq({ H.await(GitLab.pending, CONN, OPEN, "jon") }, { nil, "HTTP 404", 404 })
+            end)
+        end,
+    },
+    {
+        "pending gives a draft note on an image or a whole file with neither path nor thread",
+        function()
+            local refs = { base_sha = "b1", start_sha = "s1", head_sha = "h1" }
+            local image =
+                vim.tbl_extend("force", refs, { position_type = "image", old_path = "a.png", new_path = "a.png" })
+            local file =
+                vim.tbl_extend("force", refs, { position_type = "file", old_path = "a.lua", new_path = "a.lua" })
+            local drafts = {
+                draft_note(911, "on an image", { position = image }),
+                draft_note(912, "on a file", { position = file }),
+            }
+            with_routes({ ["GET " .. DRAFTS .. "1"] = { status = 200, json = drafts } }, function()
+                H.eq({ H.await(GitLab.pending, CONN, OPEN, "jon") }, {
+                    { { comment_id = 911, lines = { "on an image" } }, { comment_id = 912, lines = { "on a file" } } },
+                })
             end)
         end,
     },
@@ -768,7 +1036,7 @@ return {
                 ["GET " .. DISCUSSIONS .. "2"] = { err = "HTTP 500", status = 500 },
             }
             with_routes(routes, function()
-                H.eq({ call(GitLab.threads, CONN, REQUEST, "jon") }, { nil, "HTTP 500", 500 })
+                H.eq({ H.await(GitLab.threads, CONN, REQUEST, "jon") }, { nil, "HTTP 500", 500 })
             end)
         end,
     },
@@ -778,7 +1046,7 @@ return {
             local conn = vim.tbl_extend("force", CONN, { token = "s3cret-TOKEN" })
             Fake.install({})
             local ok, err = pcall(function()
-                local results = { { call(GitLab.user, conn) }, { call(GitLab.threads, conn, REQUEST, "jon") } }
+                local results = { { H.await(GitLab.user, conn) }, { H.await(GitLab.threads, conn, REQUEST, "jon") } }
                 H.eq(vim.inspect(results):find("s3cret", 1, true), nil)
                 H.eq(#Fake.requests, 2)
                 for _, req in ipairs(Fake.requests) do

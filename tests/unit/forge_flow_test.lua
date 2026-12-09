@@ -640,7 +640,7 @@ return {
                 local dir = new_dir()
                 local _, first = start(dir, "write", function(flow)
                     flow:connect(target)
-                    return pack(flow:call("post", { number = 7 }, { lines = { "hi" } }))
+                    return pack(flow:call("post", { number = 7 }, { lines = { "hi" } }, {}))
                 end)
                 local ran = false
                 local _, second = start(dir, "write", function()
@@ -691,7 +691,7 @@ return {
                 local after = holder()
                 local _, ended = start(new_dir(), "write", function(flow)
                     flow:connect(target)
-                    local answer = flow:call("post", { number = 7 }, { lines = { "hi" } })
+                    local answer = flow:call("post", { number = 7 }, { lines = { "hi" } }, {})
                     flow:await(after.fn)
                     return answer
                 end)

@@ -27,6 +27,27 @@ function H.has(str, plain)
     end
 end
 
+--- Calls `fn` with `...` and a callback, waits for its answer, which must come once and on the main loop, and returns
+--- what the callback was given, a trailing nil included.
+---@param fn function
+---@return any ...
+function H.await(fn, ...)
+    local results, fast = {}, nil
+    local args = { n = select("#", ...) + 1, ... }
+    args[args.n] = function(...)
+        table.insert(results, { n = select("#", ...), ... })
+        fast = vim.in_fast_event()
+    end
+    fn(unpack(args, 1, args.n))
+    vim.wait(5000, function()
+        return #results > 0
+    end)
+    vim.wait(20)
+    H.eq(#results, 1, "the callback ran " .. #results .. " times")
+    H.eq(fast, false, "the callback ran in a fast event")
+    return unpack(results[1], 1, results[1].n)
+end
+
 function H.tmpdir(raw)
     local path = vim.fn.tempname()
     vim.fn.mkdir(path, "p")

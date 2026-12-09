@@ -13,25 +13,6 @@ local function with_fake(forge, body)
     assert(ok, err)
 end
 
---- Calls `fn` with `...` and a callback, waits for the callback, and returns what it was given.
----@param fn function
----@return any ...
-local function answer(fn, ...)
-    local got
-    local args = { n = select("#", ...) + 1, ... }
-    args[args.n] = function(...)
-        got = { n = select("#", ...), ... }
-    end
-    fn(unpack(args, 1, args.n))
-    H.ok(
-        vim.wait(1000, function()
-            return got ~= nil
-        end),
-        "no answer"
-    )
-    return unpack(got, 1, got.n)
-end
-
 --- A provider that serves `served` and names nothing else.
 ---@param served string
 ---@return parley.Forge
@@ -190,9 +171,9 @@ return {
                 local function keep(...)
                     table.insert(got, { n = select("#", ...), ... })
                 end
-                fake.post(conn, request, draft, keep)
-                fake.reply(conn, request, "thread-1", { "y" }, keep)
-                fake.comment(conn, request, { "z" }, keep)
+                fake.post(conn, request, draft, {}, keep)
+                fake.reply(conn, request, "thread-1", { "y" }, {}, keep)
+                fake.comment(conn, request, { "z" }, {}, keep)
                 fake.resolve(conn, request, "thread-1", true, keep)
                 fake.diff(conn, request, keep)
                 vim.wait(1000, function()
@@ -205,23 +186,73 @@ return {
                     { n = 1, { thread_id = "thread-4", comment_id = 4 } },
                     { n = 1, { { old_path = "a", new_path = "a" } } },
                 })
-                H.eq(Fake.calls[1], { "post", conn, request, draft })
-                H.eq(Fake.calls[2], { "reply", conn, request, "thread-1", { "y" } })
-                H.eq(Fake.calls[3], { "comment", conn, request, { "z" } })
+                H.eq(Fake.calls[1], { "post", conn, request, draft, {} })
+                H.eq(Fake.calls[2], { "reply", conn, request, "thread-1", { "y" }, {} })
+                H.eq(Fake.calls[3], { "comment", conn, request, { "z" }, {} })
                 H.eq(Fake.calls[4], { "resolve", conn, request, "thread-1", true })
                 H.ok(Fake.calls[1][4] == draft, "the draft is listed as given")
 
                 fake =
                     Fake.install({ fail = { call = "post", err = "curl failed (7)", unsent = true }, hold = "reply" })
                 got = {}
-                fake.post(conn, request, draft, keep)
-                fake.reply(conn, request, "thread-1", { "y" }, keep)
+                fake.post(conn, request, draft, {}, keep)
+                fake.reply(conn, request, "thread-1", { "y" }, {}, keep)
                 vim.wait(1000, function()
                     return #got == 1
                 end)
                 H.eq(got, { { n = 4, nil, "curl failed (7)", nil, true } })
                 Fake.held[1]()
                 H.eq(got[2], { n = 1, { thread_id = "thread-2", comment_id = 2 } })
+            end)
+            Fake.uninstall()
+            assert(ok, err)
+        end,
+    },
+    {
+        "the made-up forge's pending writes give a stand-in for a new review thread, and its edit, delete and submit "
+            .. "answer, are listed, and fail or hold as named",
+        function()
+            local ok, err = pcall(function()
+                local conn, request, draft = { host = "forge.example" }, { number = 7 }, { lines = { "x" } }
+                local review = { event = "approve", summary = { "s" }, ids = { 1, 2 } }
+                local fake = Fake.install()
+                H.eq(fake.events, { "comment", "approve", "request_changes" })
+                H.eq({ H.await(fake.post, conn, request, draft, { pending = true }) }, {
+                    { thread_id = "pending-1", comment_id = 1 },
+                })
+                H.eq({ H.await(fake.reply, conn, request, "t", { "y" }, { pending = true }) }, {
+                    { thread_id = "thread-2", comment_id = 2 },
+                })
+                H.eq({ H.await(fake.edit_pending, conn, request, 2, { "z" }) }, { {} })
+                H.eq({ H.await(fake.delete_pending, conn, request, 2) }, { {} })
+                H.eq({ H.await(fake.submit, conn, request, review) }, { {} })
+                H.eq({ H.await(fake.comment, conn, request, { "c" }, { pending = true }) }, {
+                    { thread_id = "thread-3", comment_id = 3 },
+                })
+                H.eq(Fake.calls, {
+                    { "post", conn, request, draft, { pending = true } },
+                    { "reply", conn, request, "t", { "y" }, { pending = true } },
+                    { "edit_pending", conn, request, 2, { "z" } },
+                    { "delete_pending", conn, request, 2 },
+                    { "submit", conn, request, review },
+                    { "comment", conn, request, { "c" }, { pending = true } },
+                })
+
+                fake =
+                    Fake.install({ events = { "comment" }, fail = { call = "submit", err = "HTTP 500", status = 500 } })
+                H.eq(fake.events, { "comment" })
+                H.eq({ H.await(fake.submit, conn, request, review) }, { nil, "HTTP 500", 500 })
+                fake = Fake.install({ fail = { call = "edit_pending", err = "HTTP 404", status = 404 } })
+                H.eq({ H.await(fake.edit_pending, conn, request, 2, { "z" }) }, { nil, "HTTP 404", 404 })
+                fake = Fake.install({ hold = "delete_pending" })
+                local got
+                fake.delete_pending(conn, request, 2, function(...)
+                    got = { ... }
+                end)
+                Fake.wait_held(1)
+                H.eq(got, nil)
+                Fake.held[1]()
+                H.eq(got, { {} })
             end)
             Fake.uninstall()
             assert(ok, err)
@@ -238,9 +269,9 @@ return {
                 local comment = { author = "You", lines = { "y" }, forge_id = 4, pending = true }
                 local fake = Fake.install({ pending = listed, threads = { { id = "t", comments = { comment } } } })
                 H.eq(fake.pending_general, true)
-                H.eq({ answer(fake.pending, conn, request, "me") }, { listed })
+                H.eq({ H.await(fake.pending, conn, request, "me") }, { listed })
                 H.eq(Fake.calls[1], { "pending", conn, request, "me" })
-                H.eq(answer(fake.threads, conn, request, "me")[1].comments, { comment })
+                H.eq(H.await(fake.threads, conn, request, "me")[1].comments, { comment })
 
                 fake = Fake.install({
                     pending_general = false,
@@ -249,11 +280,11 @@ return {
                     end,
                 })
                 H.eq(fake.pending_general, false)
-                H.eq({ answer(fake.pending, conn, request, "me") }, { { { comment_id = 7, lines = { "z" } } } })
+                H.eq({ H.await(fake.pending, conn, request, "me") }, { { { comment_id = 7, lines = { "z" } } } })
                 fake = Fake.install({ fail = { call = "pending", err = "HTTP 500", status = 500 } })
-                H.eq({ answer(fake.pending, conn, request, "me") }, { nil, "HTTP 500", 500 })
+                H.eq({ H.await(fake.pending, conn, request, "me") }, { nil, "HTTP 500", 500 })
                 fake = Fake.install()
-                H.eq({ answer(fake.pending, conn, request, "me") }, { {} })
+                H.eq({ H.await(fake.pending, conn, request, "me") }, { {} })
             end)
             Fake.uninstall()
             assert(ok, err)

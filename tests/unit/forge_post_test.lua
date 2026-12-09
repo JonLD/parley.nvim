@@ -426,7 +426,7 @@ return {
                 post(p, t)
                 H.eq(call_names(), { "request", "reply", "user", "request", "threads" })
                 H.eq(Fake.calls[1][3], 7)
-                H.eq({ Fake.calls[2][4], Fake.calls[2][5] }, { "d1", { "hello" } })
+                H.eq({ Fake.calls[2][4], Fake.calls[2][5], Fake.calls[2][6] }, { "d1", { "hello" }, {} })
                 local file = assert(on_disk(p, t.id))
                 local last = file.comments[#file.comments]
                 H.eq({ last.author, last.lines, last.forge_id }, { "You", { "hello" }, 1 })
@@ -452,6 +452,7 @@ return {
                     { old_path = "a.lua", new_path = "a.lua", side = "new", first = at, last = at, lines = { "hello" } }
                 )
                 H.eq(Fake.calls[3][3].refs, p.refs)
+                H.eq(Fake.calls[3][5], {})
                 local file = assert(on_disk(p, t.id))
                 H.eq({ file.forge.thread_id, file.forge.number }, { "thread-1", 7 })
                 H.eq(#file.comments, 1)
@@ -616,6 +617,7 @@ return {
                 H.eq(asked.items[1], "Post it as a general comment")
                 H.eq(call_names(), { "request", "diff", "comment", "user", "request", "threads" })
                 H.eq(Fake.calls[3][4], { "On `src/b.lua` lines 3-4:", "", "hello" })
+                H.eq(Fake.calls[3][5], {})
                 H.eq(on_disk(p, t.id), nil)
                 H.eq(Threads.get(p.dir, t.id), nil)
                 H.has(messages()[1], "posted the draft as a general comment on #7")

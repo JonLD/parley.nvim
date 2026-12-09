@@ -303,7 +303,7 @@ local function general(flow, job, ref, request, thread, why)
     vim.list_extend(lines, job.lines)
     job.lines, job.general = lines, true
     mark(flow, job, { lines = vim.deepcopy(lines), at = job.posting.at, general = true, number = job.number })
-    return write(flow, job, ref, nil, "comment", request, lines)
+    return write(flow, job, ref, nil, "comment", request, lines, {})
 end
 
 --- The files `request` changes, as the forge gives them, or the flow fails. A commit fetched since one was found
@@ -342,7 +342,7 @@ local function post_new(flow, job, ref, request, thread, draft)
         mark(flow, job, vim.tbl_extend("force", job.posting, { paths = paths }))
     end
     local where = ("%s of %s"):format(Format.span(thread.first, thread.last), thread.path)
-    return write(flow, job, ref, where, "post", request, draft)
+    return write(flow, job, ref, where, "post", request, draft, {})
 end
 
 --- The post's body: asks for the request as it is now, then posts the reply, or checks a new review thread's lines
@@ -354,7 +354,7 @@ end
 local function run(flow, job)
     local request, ref = Write.open_request(flow, job.target, job.number, "posted", "post to it")
     if job.thread_id then
-        return write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines)
+        return write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines, {})
     end
     local missing = missing_refs(request, job.target.forge, ref)
     if missing then
@@ -712,7 +712,7 @@ local function run_all(flow, state)
             ---@cast thread parley.Thread
             local notes ---@type parley.FlowNote[]
             if job.thread_id then
-                notes = select(2, write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines))
+                notes = select(2, write(flow, job, ref, nil, "reply", request, job.thread_id, job.lines, {}))
             else
                 notes = select(2, post_new(flow, job, ref, request, thread, assert(draft)))
             end

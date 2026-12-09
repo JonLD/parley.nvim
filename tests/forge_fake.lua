@@ -13,6 +13,7 @@ local Fake = {}
 ---@field pending? parley.ForgePending[]|fun(request: parley.ForgeRequest): parley.ForgePending[] what `pending` gives,
 ---none by default
 ---@field pending_general? boolean whether a general comment can be held pending, true by default
+---@field events? parley.ForgeEvent[] what `submit` can set, all three by default
 ---@field diffs? parley.ForgeFileDiff[] the files `diff` gives, none by default
 ---@field fail? { call: string, err: string, status?: integer, unsent?: boolean, nth?: integer } the call named fails
 ---with these: every call of that name, or only the `nth`
@@ -27,8 +28,9 @@ Fake.calls = {}
 ---@type fun()[]
 Fake.held = {}
 
---- Registers the made-up forge and returns it. Its write calls (`post`, `reply`, `comment`, `resolve`) each answer
---- `{ thread_id = "thread-<n>", comment_id = <n> }`, `n` counting the write calls made since `install`.
+--- Registers the made-up forge and returns it. Its write calls `post`, `reply`, `comment` and `resolve` each answer
+--- `{ thread_id = "thread-<n>", comment_id = <n> }`, `n` counting those calls made since `install`, but a pending `post`
+--- `{ thread_id = "pending-<n>", comment_id = <n> }`; `edit_pending`, `delete_pending` and `submit` answer `{}`.
 ---@param spec? parley.FakeForgeSpec
 ---@return parley.Forge
 function Fake.install(spec)
@@ -61,9 +63,9 @@ function Fake.install(spec)
         end
     end
 
-    local function write(name, args, cb)
+    local function write(name, args, cb, thread_prefix)
         writes = writes + 1
-        answer(name, args, cb, { thread_id = "thread-" .. writes, comment_id = writes })
+        answer(name, args, cb, { thread_id = (thread_prefix or "thread-") .. writes, comment_id = writes })
     end
 
     ---@type parley.Forge
@@ -73,6 +75,7 @@ function Fake.install(spec)
         label = "FK",
         words = { thread = "change thread", draft = "change draft, not posted" },
         pending_general = spec.pending_general ~= false,
+        events = spec.events or { "comment", "approve", "request_changes" },
         ref = function(number)
             return "#" .. number
         end,
@@ -114,17 +117,26 @@ function Fake.install(spec)
         diff = function(conn, request, cb)
             answer("diff", { conn, request }, cb, spec.diffs or {})
         end,
-        post = function(conn, request, draft, cb)
-            write("post", { conn, request, draft }, cb)
+        post = function(conn, request, draft, opts, cb)
+            write("post", { conn, request, draft, opts }, cb, opts.pending and "pending-" or nil)
         end,
-        reply = function(conn, request, thread_id, lines, cb)
-            write("reply", { conn, request, thread_id, lines }, cb)
+        reply = function(conn, request, thread_id, lines, opts, cb)
+            write("reply", { conn, request, thread_id, lines, opts }, cb)
         end,
-        comment = function(conn, request, lines, cb)
-            write("comment", { conn, request, lines }, cb)
+        comment = function(conn, request, lines, opts, cb)
+            write("comment", { conn, request, lines, opts }, cb)
         end,
         resolve = function(conn, request, thread_id, resolved, cb)
             write("resolve", { conn, request, thread_id, resolved }, cb)
+        end,
+        edit_pending = function(conn, request, comment_id, lines, cb)
+            answer("edit_pending", { conn, request, comment_id, lines }, cb, {})
+        end,
+        delete_pending = function(conn, request, comment_id, cb)
+            answer("delete_pending", { conn, request, comment_id }, cb, {})
+        end,
+        submit = function(conn, request, review, cb)
+            answer("submit", { conn, request, review }, cb, {})
         end,
     }
 

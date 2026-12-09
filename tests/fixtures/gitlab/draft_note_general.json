@@ -1,0 +1,21 @@
+{
+  "id": 908,
+  "author_id": 5,
+  "merge_request_id": 70,
+  "resolve_discussion": false,
+  "discussion_id": null,
+  "note": "A general draft note",
+  "commit_id": null,
+  "line_code": null,
+  "position": {
+    "base_sha": null,
+    "start_sha": null,
+    "head_sha": null,
+    "old_path": null,
+    "new_path": null,
+    "position_type": "text",
+    "old_line": null,
+    "new_line": null,
+    "line_range": null
+  }
+}
