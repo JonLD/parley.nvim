@@ -2,7 +2,9 @@
 
 parley.nvim is built on folke's Neovim plugins: its structure follows theirs, not only its style.
 
-- Before planning or changing code, read `docs/conventions.md`.
+- Before planning or changing code, read the parts of `docs/conventions.md` that cover the concern at hand. Never
+  read it whole (about 1,400 lines): search it, or read only the lines you need, starting from its "Where to look"
+  entry for the concern and the section that entry names.
 - For the concern at hand, open the folke plugin files its "Where to look" section names, and follow their
   pattern. The installed folke plugins are in the lazy.nvim data folder (`stdpath("data") .. "/lazy/"`);
   sidekick.nvim is at `https://github.com/folke/sidekick.nvim`.
