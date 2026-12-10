@@ -9,7 +9,6 @@ local M = {}
 local api = vim.api
 
 local BAR = "│ "
-local DRAFT_LABEL = "You (draft)"
 local PATTERN = "parley://*"
 
 -- Where the reply starts.
@@ -186,7 +185,7 @@ function TB:decorate(thread)
     local reply = self:reply_pos()
     if reply then
         local shade = #thread.comments % 2 == 0 and "a" or "b"
-        local name = { { DRAFT_LABEL .. "  ", Highlights.label("draft") } }
+        local name = { { Render.DRAFT .. "  ", Highlights.label("draft") } }
         block(name, "draft", shade, reply, api.nvim_buf_line_count(buf) - 1)
     end
 end

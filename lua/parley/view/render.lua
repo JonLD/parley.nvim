@@ -7,6 +7,11 @@ local M = {}
 local fn = vim.fn
 
 local SEP = " · "
+--- What parts the words of a title.
+M.SEP = SEP
+
+--- The name the unsent reply is shown under.
+M.DRAFT = "You (draft)"
 
 local function pad(chunks, width, fill, hl)
     local used = 0
@@ -147,7 +152,7 @@ function M.summary(thread, width, first, last, outdated)
     local count, latest = #thread.comments, nil
     if thread.reply then
         count = count + 1
-        latest = "You (draft): " .. (thread.reply[1] or "")
+        latest = M.DRAFT .. ": " .. (thread.reply[1] or "")
     elseif count > 0 then
         local comment = thread.comments[count]
         latest = comment.author .. ": " .. (comment.lines[1] or "")
