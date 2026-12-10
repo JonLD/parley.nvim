@@ -487,7 +487,7 @@ return {
                 H.ok(Threads.set_posting(draft, mark))
                 answering("Cancel", "")
                 submit(p)
-                local tail = "; if it went to your pending review, it is listed above"
+                local tail = "; if it went to your pending review, it is in this list"
                 H.eq(
                     asked.choose[1][1],
                     table.concat({
@@ -711,7 +711,8 @@ return {
                         { "general: about the whole", "\nabout the whole\nchange" },
                     }
                 )
-                H.eq(opts.win.list.footer_keys, { "<CR>", "<C-a>" })
+                H.eq(opts.actions.parley_request_changes, nil)
+                H.eq(opts.win.list.keys["<C-a>"][1], "parley_approve")
                 H.eq(submitted(), { event = "approve", summary = { "Looks good" }, ids = { 70, 50, 60 } })
                 H.eq(notes, { { "parley: submitted your review of #7: 3 comments, approved", INFO } })
             end)
@@ -755,16 +756,17 @@ return {
                 picking(nil, "")
                 submit(p)
                 local warning = "warning: the draft on lines 6-7 of a.lua may have been posted as a general comment; "
-                    .. "if it went to your pending review, it is listed above"
+                    .. "if it went to your pending review, it is in this list"
                 local unsent = "1 unsent draft is not part of this review (post it first to include it)"
+                H.eq(asked.picker[1].title, "Submit your review of #7 (1 pending, 1 warning, 1 unsent)")
                 H.eq(
                     vim.tbl_map(function(item)
                         return { item.text, item.hl, item.preview.text }
                     end, asked.picker[1].items),
                     {
+                        { warning, "ParleySubmitWarning", warning .. "\n\noff\nmore" },
+                        { unsent, "ParleySubmitUnsent", unsent },
                         { "a.lua line 3: first", nil, "first" },
-                        { warning, "DiagnosticWarn", warning .. "\n\noff\nmore" },
-                        { unsent, "DiagnosticInfo", unsent },
                     }
                 )
             end)

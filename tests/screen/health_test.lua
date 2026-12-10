@@ -1,5 +1,12 @@
 local H = require("tests.harness")
 
+-- snacks.nvim, for the health line of :Parley submit's picker.
+local SNACKS = vim.env.PARLEY_TEST_SNACKS or (vim.fn.stdpath("data") .. "/lazy/snacks.nvim")
+local have_snacks = vim.fn.isdirectory(SNACKS) == 1
+if vim.env.PARLEY_TEST_SNACKS and not have_snacks then
+    error("PARLEY_TEST_SNACKS is not a folder: " .. SNACKS)
+end
+
 local function numbered(n)
     local out = {}
     for i = 1, n do
@@ -354,6 +361,14 @@ return {
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })
             local child = start(p)
+            -- snacks cannot be required, whatever the config the child runs loaded.
+            child:lua([[
+                _G.snacks = package.loaded.snacks
+                package.loaded.snacks = nil
+                package.preload.snacks = function()
+                    error("no snacks")
+                end
+            ]])
             local report = health(child)
             H.has(report, "OK submit lists your pending comments in a question, as snacks.nvim is not installed")
             child:lua([[require("parley.config").forge.review_list = "question"]])
@@ -367,9 +382,15 @@ return {
                 'WARNING submit lists your pending comments in a question: forge.review_list is "picker", but '
                     .. "snacks.nvim cannot be loaded"
             )
-            local snacks = vim.fn.stdpath("data") .. "/lazy/snacks.nvim"
-            if vim.fn.isdirectory(snacks) == 1 then
-                child:lua([[vim.opt.rtp:prepend(...)]], snacks)
+            if have_snacks then
+                child:lua(
+                    [[
+                        package.preload.snacks = nil
+                        package.loaded.snacks = _G.snacks
+                        vim.opt.rtp:prepend(...)
+                    ]],
+                    SNACKS
+                )
                 child:cmd("bwipeout!")
                 H.has(health(child), "OK submit lists your pending comments in a snacks.nvim picker")
             end

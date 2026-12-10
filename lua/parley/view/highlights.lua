@@ -79,6 +79,10 @@ end
 --- The group of the word pending beside a pending comment's author.
 M.PENDING = "ParleyPending"
 
+--- The groups of the notices in the list a submit shows: a draft that may have been posted, and the drafts not posted.
+M.SUBMIT_WARNING = "ParleySubmitWarning"
+M.SUBMIT_UNSENT = "ParleySubmitUnsent"
+
 -- [group] = its definition as parley last set it, read back from Neovim.
 local ours = {}
 
@@ -131,6 +135,8 @@ local function define()
     set("ParleyBody", { fg = normal.fg, bg = body_bg })
     set("ParleyMeta", { fg = fg_of("Comment"), bg = body_bg })
     set(M.PENDING, { link = "DiagnosticHint" })
+    set(M.SUBMIT_WARNING, { link = "DiagnosticWarn" })
+    set(M.SUBMIT_UNSENT, { link = "DiagnosticInfo" })
     for _, shade in ipairs(SHADES) do
         set(M.shade(shade), { bg = shades[shade] })
     end

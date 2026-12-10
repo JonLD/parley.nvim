@@ -18,11 +18,11 @@ local LISTING = {
     warnings = {
         {
             label = "warning: the draft on line 6 of a.lua may have been posted; if it went to your pending review, "
-                .. "it is listed above",
+                .. "it is in this list",
             lines = { "off", "the diff" },
         },
     },
-    unsent = "1 unsent draft is not part of this review (post it first to include it)",
+    unsent = { count = 2, label = "2 unsent drafts are not part of this review (post them first to include them)" },
 }
 
 --- A snacks stand-in whose picker keeps the options it was opened with in `opened` and closes as snacks' does,
@@ -89,6 +89,11 @@ return {
             with_snacks(fake_snacks(), { forge = { review_list = "question" } }, function()
                 H.eq(ReviewList.which(), "question")
             end)
+            -- A snacks without a picker lists in the question.
+            with_snacks({}, {}, function()
+                H.eq(ReviewList.has_snacks(), false)
+                H.eq(ReviewList.which(), "question")
+            end)
         end,
     },
     {
@@ -113,11 +118,21 @@ return {
         end,
     },
     {
-        "the picker holds an item per pending comment, its whole text in the preview, then the warnings and the unsent",
+        "the picker holds the notices first, then an item per pending comment with its whole text, and counts them all",
         function()
             local spec = ReviewList.picker(LISTING, EVENTS)
-            H.eq(spec.title, "Submit your review of #7 (2 pending)")
+            H.eq(spec.title, "Submit your review of #7 (2 pending, 1 warning, 2 unsent)")
             H.eq(spec.items, {
+                {
+                    text = LISTING.warnings[1].label,
+                    hl = "ParleySubmitWarning",
+                    preview = { text = LISTING.warnings[1].label .. "\n\noff\nthe diff", loc = false },
+                },
+                {
+                    text = LISTING.unsent.label,
+                    hl = "ParleySubmitUnsent",
+                    preview = { text = LISTING.unsent.label, loc = false },
+                },
                 {
                     text = "a.lua line 3: first",
                     preview = { text = "first\n\nand more", ft = "markdown", loc = false },
@@ -126,23 +141,13 @@ return {
                     text = "general: about the whole",
                     preview = { text = "\nabout the whole\nchange", ft = "markdown", loc = false },
                 },
-                {
-                    text = LISTING.warnings[1].label,
-                    hl = "DiagnosticWarn",
-                    preview = { text = LISTING.warnings[1].label .. "\n\noff\nthe diff", loc = false },
-                },
-                {
-                    text = LISTING.unsent,
-                    hl = "DiagnosticInfo",
-                    preview = { text = LISTING.unsent, loc = false },
-                },
             })
             H.eq(spec.keys, {
                 { key = "<CR>", event = "comment", label = "Comment" },
                 { key = "<C-a>", event = "approve", label = "Approve" },
                 { key = "<C-r>", event = "request_changes", label = "Request changes" },
             })
-            -- Only the forge's events have a key.
+            -- Only the forge's events have a key, and a count of none is not shown.
             local two = ReviewList.picker({ ref = "!3", comments = { LISTING.comments[1] }, warnings = {} }, {
                 EVENTS[1],
                 EVENTS[2],
@@ -153,29 +158,41 @@ return {
                 { key = "<CR>", event = "comment", label = "Comment" },
                 { key = "<C-a>", event = "approve", label = "Approve" },
             })
+            -- The notices' groups link to the diagnostic groups by default.
+            require("parley.view.highlights").setup()
+            local links = { ParleySubmitWarning = "DiagnosticWarn", ParleySubmitUnsent = "DiagnosticInfo" }
+            for group, link in pairs(links) do
+                H.eq(vim.api.nvim_get_hl(0, { name = group }).link, link, group)
+            end
+            local warnings = { LISTING.warnings[1], LISTING.warnings[1] }
+            local three = ReviewList.picker({ ref = "!3", comments = LISTING.comments, warnings = warnings }, EVENTS)
+            H.eq(three.title, "Submit your review of !3 (2 pending, 2 warnings)")
         end,
     },
     {
-        "the picker's keys set the forge's events, each answering once, and are shown at its foot",
+        "the picker's keys set the forge's events, each answering once; the keys that do not answer are off",
         function()
             with_snacks(fake_snacks(), {}, function(_, snacks)
                 local opts, picker, answers = open(snacks)
-                H.eq(opts.title, "Submit your review of #7 (2 pending)")
+                H.eq(opts.title, "Submit your review of #7 (2 pending, 1 warning, 2 unsent)")
                 H.eq(opts.focus, "list")
                 H.eq(opts.preview, "preview")
+                H.eq(opts.auto_confirm, false)
                 for _, win in ipairs({ "input", "list" }) do
                     local keys = opts.win[win].keys
                     H.eq(keys["<CR>"][1], "parley_comment", win)
                     H.eq(keys["<C-a>"][1], "parley_approve", win)
                     H.eq(keys["<C-r>"][1], "parley_request_changes", win)
-                    H.eq({ keys["<Tab>"], keys["<S-Tab>"] }, { false, false }, win)
-                    H.eq(opts.win[win].footer_keys, { "<CR>", "<C-a>", "<C-r>" }, win)
+                    for _, key in ipairs({ "<Tab>", "<S-Tab>", "<2-LeftMouse>", "<c-s>", "<c-v>", "<c-t>" }) do
+                        H.eq(keys[key], false, win .. " " .. key)
+                    end
+                    H.eq({ keys["<S-CR>"], keys["<c-q>"], keys["/"] }, { false, false, false }, win)
                 end
+                H.eq({ opts.win.list.keys.i, opts.win.preview.keys.i }, { false, false })
                 H.eq(opts.actions.parley_approve.desc, "Approve")
-                H.eq(opts.format(opts.items[3]), { { opts.items[3].text, "DiagnosticWarn" } })
+                H.eq(opts.format(opts.items[1]), { { opts.items[1].text, "ParleySubmitWarning" } })
                 opts.actions.parley_approve.action(picker)
-                -- Closing after the answer, and a second key, change nothing.
-                opts.actions.parley_comment.action(picker)
+                -- Closing after the answer changes nothing.
                 opts.on_close(picker)
                 H.eq(answers, {})
                 vim.wait(50)
@@ -190,18 +207,61 @@ return {
                 opts = open(snacks, { EVENTS[1], EVENTS[2] })
                 H.eq(opts.win.list.keys["<C-r>"], nil)
                 H.eq(opts.actions.parley_request_changes, nil)
+                -- Without Comment, <CR> sets nothing.
+                opts, picker, answers = open(snacks, { EVENTS[2] })
+                H.eq(type(opts.actions.confirm), "function")
+                opts.actions.confirm(picker)
+                vim.wait(50)
+                H.eq(answers, {})
             end)
         end,
     },
     {
-        "closing the picker without a key answers none",
+        "the picker hides its input and shows the keys at the foot of its titled box, else of one with a border",
         function()
             with_snacks(fake_snacks(), {}, function(_, snacks)
+                local opts = open(snacks)
+                local footer = " <CR> Comment  <C-a> Approve  <C-r> Request changes "
+                local titled = {
+                    box = "vertical",
+                    border = true,
+                    title = "{title} {live} {flags}",
+                    { win = "input", height = 1, border = "bottom" },
+                    { win = "list", border = "none" },
+                }
+                local preview = { win = "preview", title = "{preview}", border = true }
+                local layout =
+                    opts.layout.config({ hidden = { "preview" }, layout = { box = "horizontal", titled, preview } })
+                H.eq(layout.hidden, { "input" })
+                H.eq({ titled.footer, titled.footer_pos, preview.footer }, { footer, "center", nil })
+                -- The title on the input, which is hidden: the first other with a bottom border.
+                local list = { win = "list", border = "top" }
+                local input = { win = "input", border = true, title = "{title}" }
+                preview = { win = "preview", border = "rounded" }
+                opts.layout.config({ layout = { box = "vertical", border = "none", list, input, preview } })
+                H.eq({ list.footer, input.footer, preview.footer }, { nil, nil, footer })
+                -- None with a bottom border: the keys are in the picker's help only.
+                local bare = { box = "vertical", border = "top", { win = "list", border = "none" } }
+                opts.layout.config({ layout = bare })
+                H.eq(bare.footer, nil)
+            end)
+        end,
+    },
+    {
+        "closing the picker without a key answers none, and a key in it resumed after it answered says it has ended",
+        function()
+            with_snacks(fake_snacks(), {}, function(notes, snacks)
                 local opts, picker, answers = open(snacks)
                 opts.on_close(picker)
+                vim.wait(50)
+                H.eq(answers, { "none" })
+                H.eq(notes, {})
+                -- The resumed picker runs the same actions.
                 opts.actions.parley_approve.action(picker)
                 vim.wait(50)
                 H.eq(answers, { "none" })
+                H.eq(notes, { { "parley: this review list has ended: run :Parley submit again", vim.log.levels.WARN } })
+                H.eq(snacks.closed, 1)
             end)
         end,
     },

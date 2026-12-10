@@ -138,18 +138,18 @@ local function unsettled(dir)
         local thread = draft.thread
         local what = Format.is_fetched(thread) and "reply" or "draft"
         local how = thread.posting.general and "may have been posted as a general comment" or "may have been posted"
-        local msg = "warning: the %s on %s of %s %s; if it went to your pending review, it is listed above"
+        local msg = "warning: the %s on %s of %s %s; if it went to your pending review, it is in this list"
         local label = msg:format(what, Format.span(thread.first, thread.last), thread.path, how)
         return { label = label, lines = thread.posting.lines }
     end, drafts)
 end
 
---- A line saying how many review drafts of folder `dir` for request `number` hold text not posted, which the review
---- does not include, or nil when none do. A draft whose post may have been made is warned of by `unsettled`, and a
+--- How many review drafts of folder `dir` for request `number` hold text not posted, which the review does not include,
+--- with a line saying so, or nil when none do. A draft whose post may have been made is warned of by `unsettled`, and a
 --- reply in a pending new review thread is left out, as it cannot be posted until the review is submitted.
 ---@param dir string
 ---@param number integer
----@return string|nil
+---@return { count: integer, label: string }|nil
 local function unsent(dir, number)
     local count = 0
     for _, thread in ipairs(Threads.all(dir)) do
@@ -160,9 +160,10 @@ local function unsent(dir, number)
         end
     end
     if count == 1 then
-        return "1 unsent draft is not part of this review (post it first to include it)"
+        return { count = 1, label = "1 unsent draft is not part of this review (post it first to include it)" }
     elseif count > 1 then
-        return ("%d unsent drafts are not part of this review (post them first to include them)"):format(count)
+        local label = "%d unsent drafts are not part of this review (post them first to include them)"
+        return { count = count, label = label:format(count) }
     end
 end
 
@@ -191,7 +192,7 @@ local function question(list)
         table.insert(lines, entry.label)
     end
     if list.unsent then
-        table.insert(lines, list.unsent)
+        table.insert(lines, list.unsent.label)
     end
     table.insert(lines, ("Submit your review of %s as:"):format(list.ref))
     return table.concat(lines, "\n")

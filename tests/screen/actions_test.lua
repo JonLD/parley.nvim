@@ -1108,6 +1108,8 @@ return {
                 [[
                     vim.opt.rtp:prepend(...)
                     require("parley.config").forge.review_list = "auto"
+                    -- Wide enough for snacks' layout with the preview beside the list and the keys at its foot.
+                    vim.o.columns = 140
                 ]],
                 SNACKS
             )
@@ -1123,7 +1125,7 @@ return {
             child:settle(200)
             H.ok(child:row("a.lua line 5: first"), "no first item")
             H.ok(child:row("a.lua line 5: second"), "no second item")
-            H.ok(child:row("Approve"), "no key for Approve")
+            H.ok(child:row("<CR> Comment  <C-a> Approve"), "no keys at the picker's foot")
             H.eq(child:row("Request changes"), nil)
             child:keys("j")
             child:settle(200)
@@ -1136,6 +1138,8 @@ return {
                 "no summary window"
             )
             H.eq(child:row("Submit your review of #7"), nil)
+            -- The summary window takes the text at once, as after the question.
+            H.eq(child:lua([[return vim.fn.mode()]]), "i")
             child:keys("Fine by me.<Esc>:wq<CR>")
             vim.list_extend(calls, { "pending", "submit", "request", "threads" })
             wait_calls(child, calls)

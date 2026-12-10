@@ -133,11 +133,15 @@ the pattern a structural choice follows, or say that folke has none.
   posts the review's event. parley first fetches the folder (`Fetch.dir`, whose `done` starts the submit's write flow),
   so a post of unknown outcome settles, then reads the forge's `pending` list, and asks the event with the whole list
   in view (a ruling): when `forge.review_list` gives the picker (`"auto"`, the default, when snacks can be required;
-  `"picker"`), in a snacks picker, `lua/parley/forge/review_list.lua`, one item per pending comment with its whole text
-  in the preview, as snacks' `gh` pickers build their items (`lua/snacks/picker/source/gh.lua`), then a warning item per
-  draft of unknown outcome and the unsent drafts, a key per event of the forge's `events` (`<CR>` Comment, `<C-a>`
-  Approve, `<C-r>` Request changes) shown at its foot, answered once as `Snacks.picker.select` answers
-  (`lua/snacks/picker/select.lua`), closing it being no answer, and waited for with `flow:ask`, the question behind
+  `"picker"`), in a snacks picker, `lua/parley/forge/review_list.lua`, a picker over the forge's items with its confirm
+  replaced, as snacks' `gh` pickers are (`lua/snacks/picker/source/gh.lua`): first a warning item per draft of unknown
+  outcome and the unsent drafts, counted in its title with the pending comments, so no notice sits below the fold; then
+  one item per pending comment, each item carrying its preview text as snacks' `vim.lua` sources do
+  (`lua/snacks/picker/source/vim.lua`, shown by `Snacks.picker.preview.preview` in `picker/preview.lua`). Its input is
+  hidden and its keys that open, select or filter are off, as every item is submitted; a key per event of the forge's
+  `events` (`<CR>` Comment, `<C-a>` Approve, `<C-r>` Request changes) is shown at the foot of the box with its title
+  and in its help; it is answered once as `Snacks.picker.select` answers (`lua/snacks/picker/select.lua`), closing it
+  being no answer, a key in it resumed after it answered saying so, and waited for with `flow:ask`, the question behind
   `flow:select`; else in one `confirm()` question that holds the whole list, with the forge's `events` as buttons
   (`Util.choose`, beside post all's `Util.ask`). The whole list is submitted, never a subset chosen in the picker. That
   module is the only one that requires snacks, lazily, as sidekick keeps a picker's calls in a module of their own
@@ -462,8 +466,8 @@ forge's unified diff read to pair a line's old and new numbers), `forge/http.lua
 `api.lua`, its requests and paging; `map.lua`, its review threads as thread fields; `line_code.lua`, GitLab's code for a
 line of a diff). A module outside `forge/` reaches a forge feature by requiring `parley.forge.<module>` inside the
 function that uses it, as flash `commands.lua` returns `require("flash.plugins.treesitter").jump(opts)`: `actions` so
-requires `parley.forge.post`, `parley.forge.pending`, `parley.forge.submit` and `parley.forge.resolve`, and `health`
-`parley.forge.remote` and `parley.forge.token`.
+requires `parley.forge.post`, `parley.forge.pending`, `parley.forge.submit` and `parley.forge.resolve`, `health`
+`parley.forge.remote`, `parley.forge.token` and `parley.forge.review_list`, and `config` `parley.forge.review_list`.
 `forge/init.lua` keeps four forwards: `fetch`, for `:Parley fetch`; `setup`, called by parley's `setup`; `refetched`,
 which `actions` asks before deleting a review thread; and `apply`, which only tests call. The steps every write flow
 shares (where it writes, asking for the request and refusing one not open, reading a write call's answer and whether
@@ -1401,11 +1405,11 @@ Where parley departs from folke on purpose. Each is also stated where it applies
   where snacks' `gh_diff_comment` posts pending only once a review was started with `gh_start_review`: a forge's
   pending review may have no start, its pending comments being the review ("Writing to a forge").
 - **Submit lists the pending comments in a snacks picker when snacks is there, the question otherwise**: chosen by
-  `forge.review_list` (`"auto"`, the default, `"picker"` or `"question"`), the picker holds one item per pending
-  comment, its whole text in the preview, with a key per event, where snacks' `gh_submit_review` asks the event alone
-  in `Snacks.picker.select`; without snacks, a `confirm()` question holds the whole list with the forge's events as
-  buttons (`Util.choose`), as post all asks with `Util.ask`. Either way the whole list is submitted, never a subset,
-  as a forge may publish every pending comment whatever ids it is given ("Writing to a forge").
+  `forge.review_list` (`"auto"`, the default, `"picker"` or `"question"`), the picker holds the notices first, then one
+  item per pending comment, its whole text in the preview, with a key per event, where snacks' `gh_submit_review` asks
+  the event alone in `Snacks.picker.select`; without snacks, a `confirm()` question holds the whole list with the
+  forge's events as buttons (`Util.choose`), as post all asks with `Util.ask`. Either way the whole list is submitted,
+  never a subset, as a forge may publish every pending comment whatever ids it is given ("Writing to a forge").
 - **A transport notifies nothing; the flow decides what the user hears.** `Http.request` and `Token.get` give a
   failure back to their caller, where snacks' `lua/snacks/gh/api.lua` and sidekick's `Util.exec` notify ("Forges").
 - **`Forge.register` replaces a forge registered before under the name**, where trouble's `M.register`

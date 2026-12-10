@@ -493,23 +493,26 @@ be posted only once the review is submitted. Then it asks what the review sets, 
 changes`, those the forge can set. The whole list is always submitted: there is no choosing some of it.
 
 With [snacks.nvim](https://github.com/folke/snacks.nvim) installed, the list is a picker titled `Submit your review of
-!13 (3 pending)`, one item per pending comment, its whole text in the preview, then the warnings, with the draft's
-text in theirs, and the unsent drafts. A key sets the event, shown at the foot of the picker: `<CR>` Comment, `<C-a>`
-Approve, and `<C-r>` Request changes where the forge offers it. `<Esc>` or closing the picker submits nothing. Without
-snacks.nvim, one question holds the list, with a button for each event and `Cancel`, the default. `forge.review_list`
-chooses: `"auto"` (the default) the picker when snacks.nvim can be loaded, else the question; `"picker"` the picker
-(without snacks.nvim, `setup()` warns and the question is used); `"question"` always the question.
+!13 (12 pending, 1 warning, 2 unsent)`, each count shown when it is not zero. The warnings and the unsent drafts come
+first, so they are never out of sight; a warning's preview holds the draft's text. Then comes one item per pending
+comment, its whole text in the preview. The picker has no input to filter with, as every item is submitted. A key sets
+the event, shown at the foot of the picker and in its help (`?`): `<CR>` Comment, `<C-a>` Approve, and `<C-r>` Request
+changes where the forge offers it. `<Esc>` or closing the picker submits nothing; a picker resumed after it answered
+says to run `:Parley submit` again. Without snacks.nvim, one question holds the list, with a button for each event and
+`Cancel`, the default. `forge.review_list` chooses: `"auto"` (the default) the picker when snacks.nvim can be loaded,
+else the question; `"picker"` the picker (without snacks.nvim, `setup()` warns and the question is used); `"question"`
+always the question.
 
-Once the event is chosen, it opens a window for a
-summary of several lines, in markdown. Closed saved (`:wq`, `:x`), it submits with the text last written as the summary
-(none when it is blank); closed with changes not saved (`:q!`), it submits nothing. The window opens unsaved, so closing
-it untouched needs `:q!`. A summary written for a submit that was not sent, or that failed, fills the window the next
-time you submit that merge request, until a submit is done or may have been; not one the forge kept as a pending comment
-when the submit failed, as the list then holds it. Before publishing, it reads your pending comments again, and if they
-are not those listed, it publishes nothing and says to submit again. Then it publishes those listed in one go and says
-so (`submitted your review of !13: 3 comments, approved`), and fetches the folder: each pending comment becomes a posted
-one, and a pending new review thread's file moves onto the review thread its submit published, without a second file.
-When the outcome is unknown, the fetch after tells.
+Once the event is chosen, it opens a window for a summary of several lines, in markdown. Closed saved (`:wq`, `:x`), it
+submits with the text last written as the summary (none when it is blank); closed with changes not saved (`:q!`), it
+submits nothing. The window opens unsaved, so closing it untouched needs `:q!`. A summary written for a submit that was
+not sent, or that failed, fills the window the next time you submit that merge request, until a submit is done or may
+have been; not one the forge kept as a pending comment when the submit failed, as the list then holds it. Before
+publishing, it reads your pending comments again, and if they are not those listed, it publishes nothing and says to
+submit again. Then it publishes those listed in one go and says so (`submitted your review of !13: 3 comments,
+approved`), and fetches the folder: each pending comment becomes a posted one, and a pending new review thread's file
+moves onto the review thread its submit published, without a second file. When the outcome is unknown, the fetch after
+tells.
 
 On GitLab, a submit publishes the draft notes listed with one bulk publish, then for `Approve` approves the merge
 request; if that approval is refused, parley warns that the review was submitted but not approved, and why, and if it
@@ -559,6 +562,8 @@ worked out from the groups in the second column, again after every colourscheme 
 | `ParleyLabelYou` | `DiagnosticOk` | Your name |
 | `ParleyLabelDraft` | `DiagnosticWarn` | The unsent reply's label |
 | `ParleyPending` | `DiagnosticHint` | ` · pending` after your name on a pending comment of yours |
+| `ParleySubmitWarning` | `DiagnosticWarn` | In `:Parley submit`'s picker, a draft that may have been posted |
+| `ParleySubmitUnsent` | `DiagnosticInfo` | In `:Parley submit`'s picker, the drafts not posted, which the review leaves out |
 | `ParleyLabelOther1` to `ParleyLabelOther4` | the first four of `String`, `Statement`, `Number`, `Special`, `Identifier`, `DiagnosticHint`, `Constant`, `Type` with a colour not in use by a name or by what markdown colours inside a comment (inline code, bold, italic, strikethrough, links, quotes) | Other reviewers' names |
 | `ParleyBar<Who><Shade>` | as `ParleyAi`, `ParleyReview` or `ParleyLabel<Who>`, on `ParleyShade<Shade>` | The bar beside a comment; `<Who>` is `Ai`, `Review`, `Claude`, `You`, `Draft` or `Other1` to `Other4`, and `<Shade>` is `A` or `B` |
 
