@@ -105,7 +105,7 @@ has no way to do them.
 
 ## Reviewing code into threads
 
-Each finding becomes its own thread on the lines it is about:
+Each finding becomes its own AI thread on the lines it is about:
 
 ```sh
 nvim -l "<base directory>/parley.lua" new src/store.lua 120 134 --title "Reads the file twice" --severity minor <<'EOF'
@@ -113,15 +113,15 @@ What is wrong, why it matters, and what you suggest.
 EOF
 ```
 
-Give every finding a short `--title` and a `--severity` (one word, such as `major`, `minor` or `nit`). A path is
-relative to the working directory, and the lines are the file's lines as it is now. Report the ids `new` printed
-when you are done.
+Give every AI-thread finding a short `--title` and a `--severity` (one word, such as `major`, `minor` or `nit`). A
+path is relative to the working directory, and the lines are the file's lines as it is now. Report the ids `new`
+printed when you are done.
 
 ### Review comments the user can post
 
-When the user asks for review comments they can post to the forge ("draft review comments", "review this into
-review threads", "comments I can post"), make each finding a review draft with `new --review` instead of an AI
-thread. A plain "review this code" still makes AI threads.
+Only when the user asks for review comments they can post to the forge ("draft review comments", "review comments I
+can post", "comments to post on the forge"), make each finding a review draft with `new --review` instead of
+an AI thread. Any other request to review code, into threads or not, makes AI threads.
 
 ```sh
 nvim -l "<base directory>/parley.lua" new src/store.lua 120 134 --review <<'EOF'
@@ -129,7 +129,8 @@ This reads the file twice: once here and again in `load`. Could it pass the text
 EOF
 ```
 
-A review draft is posted under the user's name, so write it as their comment to the author of the change: plain, polite
-and to the point, with no title, no severity and no mention of yourself. Reviewers see only its text, so put
+A review draft is posted under the user's name, so write it as their comment to the author of the change: plain,
+polite and to the point, with no title, no severity and no mention of yourself. Reviewers see only its text, so put
 everything they need in it. You cannot post it: the user reads each draft in Neovim, edits it if they wish and posts
-it. Report the ids `new` printed when you are done.
+it. If `new --review` fails because the checkout has no origin remote, say so and make no drafts. Report the ids
+`new` printed when you are done.

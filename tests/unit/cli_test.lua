@@ -655,7 +655,7 @@ return {
             says("no file nope.lua", "nope.lua", "1", { stdin = "x" })
             says("--title needs a value", "a.lua", "1", "--title")
             says("new does not take --colour", "a.lua", "1", "--colour", "red")
-            local usage = "new takes <path> <first> [<last>], then [--title <t>] [--severity <s>] or --review"
+            local usage = "new takes <path> <first> [<last>], with [--title <t>] [--severity <s>] or with --review"
             says(usage, "a.lua", "x")
             says(usage, "a.lua", "1", "2", "3")
             says(usage, "a.lua", "3", "2")
@@ -681,15 +681,16 @@ return {
         end,
     },
     {
-        "new --review leaves the draft unstamped when no forge is known for the checkout",
+        "new --review refuses a checkout with no origin remote, and leaves the draft unstamped when no forge serves it",
         function()
             local p = H.project({ ["a.lua"] = LINES })
-            local id = ok_run(p, "new", "a.lua", "4", "--review", { stdin = "x" }):match("^([%w%-]+)\n$")
-            local saved = on_disk(p, id)
-            H.eq({ saved.kind, saved.forge, saved.reply, saved.changed_by_claude }, { "review", nil, { "x" }, true })
+            local res = tool(p.root, p.base, "new", "a.lua", "4", "--review", { stdin = "x" })
+            H.eq({ res.code, res.stdout, res.stderr }, { 1, "", "parley: this checkout has no origin remote\n" })
+            H.eq(ok_run(p, "list", "--all"), "")
             H.git(p.root, "remote", "add", "origin", "git@forge.example:g/r.git")
-            id = ok_run(p, "new", "a.lua", "5", "--review", { stdin = "y" }):match("^([%w%-]+)\n$")
-            H.eq({ on_disk(p, id).kind, on_disk(p, id).forge }, { "review", nil })
+            local id = ok_run(p, "new", "a.lua", "5", "--review", { stdin = "y" }):match("^([%w%-]+)\n$")
+            local saved = on_disk(p, id)
+            H.eq({ saved.kind, saved.forge, saved.reply, saved.changed_by_claude }, { "review", nil, { "y" }, true })
         end,
     },
     {

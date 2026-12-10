@@ -429,7 +429,7 @@ function M.commands.draft(run, args)
     end)
 end
 
-local NEW_USAGE = "new takes <path> <first> [<last>], then [--title <t>] [--severity <s>] or --review"
+local NEW_USAGE = "new takes <path> <first> [<last>], with [--title <t>] [--severity <s>] or with --review"
 local NEW_FLAGS = { ["--title"] = "title", ["--severity"] = "severity" }
 
 --- Starts a thread on lines of a file in the checkout and prints its id: an AI thread with Claude's comment from
@@ -492,6 +492,12 @@ function M.commands.new(run, args)
     if first < 1 or last > #code then
         return fail(run.io, ("lines %d-%d are not in %s, which has %d"):format(first, last, path, #code))
     end
+    if opts.review then
+        local remote, remote_err = require("parley.forge.remote").of(repo.toplevel)
+        if not remote then
+            return fail(run.io, remote_err)
+        end
+    end
 
     local snapshot, snapshot_err = Store.put_snapshot(repo.dir, text)
     if not snapshot then
@@ -511,7 +517,8 @@ function M.commands.new(run, args)
     }
     if opts.review then
         fields.kind, fields.comments, fields.reply, fields.changed_by_claude = "review", {}, lines, true
-        -- The tool reads no forge.hosts, so a forge known only from there is not found: posting stamps the draft then.
+        -- The tool reads no forge.hosts, so a forge named only there is not found, and the draft is left for posting to
+        -- stamp. A host forge.hosts gives to a forge other than the one serving it by name would be stamped wrongly.
         fields.forge = require("parley.forge").stamp(repo.toplevel)
     end
     local thread = Format.new(fields)

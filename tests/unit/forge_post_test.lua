@@ -1125,7 +1125,7 @@ return {
         end,
     },
     {
-        "a review draft the tool made waits for the cursor, then is posted to the pending review",
+        "a review draft the tool made is refused until it has been seen, then posted to the pending review",
         function()
             with_post({ mode = false }, function(p)
                 local out = {}
@@ -1145,7 +1145,7 @@ return {
                 vim.fn.chdir(cwd)
                 assert(ran, code)
                 H.eq(code, 0)
-                -- The tool sets parley up for itself.
+                -- The tool's own Config.setup replaced the test's.
                 set_forge(p)
                 local id = assert(table.concat(out):match("^([%w%-]+)\n$"))
                 Threads.all(p.dir)
