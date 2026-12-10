@@ -22,7 +22,8 @@ M.FILE_MISSING = "file missing"
 
 local NAMES = { ai = "AI threads", review = "review threads" }
 
--- snacks' keys turned off in the picker: each opens an item's file as snacks would, which a thread item does not name.
+-- snacks' keys turned off in the picker: each would open the item's file through snacks' jump, not land on the thread
+-- as a pick does.
 local OFF = { "<S-CR>", "<c-s>", "<c-v>", "<c-t>", "<c-q>" }
 
 --- A line of the list: a thread, where it is, and what the list and its preview show of it.
