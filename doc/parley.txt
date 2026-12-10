@@ -690,15 +690,15 @@ of !13 (12 pending, 1 warning, 2 unsent)", each count shown when it is not
 zero. The warnings and the unsent drafts come first, so they are never out of
 sight; a warning's preview holds the draft's text. Then comes one item per
 pending comment, its whole text in the preview. The picker has no input to
-filter with, as every item is submitted. A key sets the event, shown at the
-foot of the picker and in its help (?): <CR> Comment, <C-a> Approve, and
-<C-r> Request changes where the forge offers it. <Esc> or closing the picker
-submits nothing; a picker resumed after it answered says to run
-|:Parley-submit| again. Without snacks.nvim, one question holds the list, with
-a button for each event and "Cancel", the default. `forge.review_list`
-chooses: "auto" (the default) the picker when snacks.nvim can be loaded, else
-the question; "picker" the picker (without snacks.nvim, `setup()` warns and
-the question is used); "question" always the question.
+filter with, as every item is submitted. A key sets the event, shown on a
+line above the list and in the picker's help (?): <CR> Comment, <C-a>
+Approve, and <C-r> Request changes where the forge offers it. <Esc> or
+closing the picker submits nothing; a picker resumed after it answered says
+to run |:Parley-submit| again. Without snacks.nvim, one question holds the
+list, with a button for each event and "Cancel", the default.
+`forge.review_list` chooses: "auto" (the default) the picker when snacks.nvim
+can be loaded, else the question; "picker" the picker (without snacks.nvim,
+`setup()` warns and the question is used); "question" always the question.
 
 Once the event is chosen, it opens a window for a summary of several lines,
 in markdown. Closed saved (`:wq`, `:x`), it submits with the text last written

@@ -1108,7 +1108,7 @@ return {
                 [[
                     vim.opt.rtp:prepend(...)
                     require("parley.config").forge.review_list = "auto"
-                    -- Wide enough for snacks' layout with the preview beside the list and the keys at its foot.
+                    -- Wide enough for snacks' layout with the preview beside the list.
                     vim.o.columns = 140
                 ]],
                 SNACKS
@@ -1125,7 +1125,7 @@ return {
             child:settle(200)
             H.ok(child:row("a.lua line 5: first"), "no first item")
             H.ok(child:row("a.lua line 5: second"), "no second item")
-            H.ok(child:row("<CR> Comment  <C-a> Approve"), "no keys at the picker's foot")
+            H.ok(child:row("<CR>  Comment   <C-a>  Approve"), "no keys above the picker's list")
             H.eq(child:row("Request changes"), nil)
             child:keys("j")
             child:settle(200)
@@ -1152,6 +1152,42 @@ return {
                 child:lua([[return _G.notes]]),
                 { { "parley: submitted your review of #7: 2 comments, approved", vim.log.levels.INFO } }
             )
+        end,
+    },
+    {
+        ":Parley submit's snacks picker shows its keys at 80x24, where snacks stacks the preview below the list"
+            .. (have_snacks and "" or " (skipped: no snacks)"),
+        function()
+            if not have_snacks then
+                return
+            end
+            local pending = { { comment_id = 50, lines = { "first" }, thread_id = "d1" } }
+            local child = open_posting({ reply = vim.NIL, comments = with_pending() }, { pending = pending })
+            H.eq(child:lua([[return { vim.o.columns, vim.o.lines }]]), { 80, 24 })
+            child:lua(
+                [[
+                    vim.opt.rtp:prepend(...)
+                    require("parley.config").forge.review_list = "auto"
+                ]],
+                SNACKS
+            )
+            child:cmd("Parley submit")
+            local calls = { "user", "request", "threads", "request", "pending" }
+            wait_calls(child, calls)
+            H.ok(
+                vim.wait(5000, function()
+                    return child:row("Submit your review of #7 (1 pending)") ~= nil
+                end, 50),
+                "no picker"
+            )
+            child:settle(200)
+            H.ok(child:row("<CR>  Comment   <C-a>  Approve   <C-r>  Request changes"), "no keys on screen")
+            H.ok(child:row("a.lua line 5: first"), "no item")
+            child:keys("<Esc>")
+            child:settle(200)
+            H.eq(child:row("Submit your review of #7"), nil)
+            H.eq(fake_calls(child), calls)
+            H.eq(child:lua([[return _G.notes]]), {})
         end,
     },
     {

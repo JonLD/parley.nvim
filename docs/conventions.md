@@ -139,11 +139,13 @@ the pattern a structural choice follows, or say that folke has none.
   one item per pending comment, each item carrying its preview text as snacks' `vim.lua` sources do
   (`lua/snacks/picker/source/vim.lua`, shown by `Snacks.picker.preview.preview` in `picker/preview.lua`). Its input is
   hidden and its keys that open, select or filter are off, as every item is submitted; a key per event of the forge's
-  `events` (`<CR>` Comment, `<C-a>` Approve, `<C-r>` Request changes) is shown at the foot of the box with its title
-  and in its help; it is answered once as `Snacks.picker.select` answers (`lua/snacks/picker/select.lua`), closing it
-  being no answer, a key in it resumed after it answered saying so, and waited for with `flow:ask`, the question behind
-  `flow:select`; else in one `confirm()` question that holds the whole list, with the forge's `events` as buttons
-  (`Util.choose`, beside post all's `Util.ask`). The whole list is submitted, never a subset chosen in the picker. That
+  `events` (`<CR>` Comment, `<C-a>` Approve, `<C-r>` Request changes) is shown on the list window's 'winbar', which
+  every layout shows (a box's footer needs a bottom border, which a layout may lack or a preview cover), in snacks'
+  footer key groups as `footer_keys` shows keys in `lua/snacks/win.lua`, and in its help; it is answered once as
+  `Snacks.picker.select` answers (`lua/snacks/picker/select.lua`), closing it being no answer, a key in it resumed after
+  it answered saying so, and waited for with `flow:ask`, the question behind `flow:select`; else in one `confirm()`
+  question that holds the whole list, with the forge's `events` as buttons (`Util.choose`, beside post all's
+  `Util.ask`). The whole list is submitted, never a subset chosen in the picker. That
   module is the only one that requires snacks, lazily, as sidekick keeps a picker's calls in a module of their own
   (`lua/sidekick/cli/picker/snacks.lua`) chosen by an option and by what loads (`M.get` in
   `lua/sidekick/cli/picker/init.lua`), so parley runs without snacks. Then the summary as snacks takes the body

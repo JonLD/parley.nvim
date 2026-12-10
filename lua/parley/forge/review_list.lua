@@ -133,40 +133,19 @@ function M.picker(listing, events)
     }
 end
 
---- Whether a window or box of a picker's layout has a bottom border, where a footer can go.
----@param border any
----@return boolean
-local function has_bottom(border)
-    if type(border) == "string" then
-        return not vim.list_contains({ "", "none", "top", "left", "right", "hpad", "vpad" }, border)
-    end
-    return border == true or type(border) == "table"
-end
-
---- The box or window of `layout`'s tree to show the keys at the foot of: the one with the picker's title, else the
---- first with a bottom border, never the input; nil when none has a bottom border.
----@param layout table
----@return table|nil
-local function foot_of(layout)
-    local titled, bordered
-    local function walk(node)
-        if node.win ~= "input" and has_bottom(node.border) then
-            if not titled and type(node.title) == "string" and node.title:find("{title}", 1, true) then
-                titled = node
-            end
-            bordered = bordered or node
-        end
-        for _, child in ipairs(node) do
-            walk(child)
-        end
-    end
-    walk(layout)
-    return titled or bordered
+--- The line above the picker's list that shows the keys of `keys`, as a 'winbar', which every layout shows.
+---@param keys { key: string, label: string }[]
+---@return string
+local function key_bar(keys)
+    local parts = vim.tbl_map(function(key)
+        return ("%%#SnacksFooterKey# %s %%#SnacksFooterDesc# %s %%*"):format(key.key, key.label)
+    end, keys)
+    return table.concat(parts, " ")
 end
 
 --- Shows `listing` in a snacks picker offering `events`, and calls `done` once, on the next turn of the loop: with the
 --- event of the key pressed, or nil when the picker closed without one. The input is hidden, as every item is
---- submitted, and the keys are at the foot of the picker, where its layout has room, and in its help.
+--- submitted, and the keys are on a line above its list, and in its help.
 ---@param listing parley.ReviewListing
 ---@param events parley.ReviewEvent[]
 ---@param done fun(event: string|nil)
@@ -213,12 +192,6 @@ function M.pick(listing, events, done)
         input_keys[key.key] = { name, mode = { "n", "i" }, desc = key.label }
         list_keys[key.key] = { name, mode = { "n" }, desc = key.label }
     end
-    local footer = table.concat(
-        vim.tbl_map(function(key)
-            return ("%s %s"):format(key.key, key.label)
-        end, spec.keys),
-        "  "
-    )
     require("snacks").picker.pick({
         source = "parley_review",
         title = spec.title,
@@ -233,16 +206,12 @@ function M.pick(listing, events, done)
         layout = {
             config = function(layout)
                 layout.hidden = { "input" }
-                local foot = foot_of(layout.layout)
-                if foot then
-                    foot.footer, foot.footer_pos = (" %s "):format(footer), "center"
-                end
                 return layout
             end,
         },
         win = {
             input = { keys = input_keys },
-            list = { keys = list_keys },
+            list = { keys = list_keys, wo = { winbar = key_bar(spec.keys) } },
             preview = { keys = { i = false } },
         },
         on_close = function()

@@ -217,33 +217,20 @@ return {
         end,
     },
     {
-        "the picker hides its input and shows the keys at the foot of its titled box, else of one with a border",
+        "the picker hides its input and shows its keys on a line above its list, whatever its layout",
         function()
             with_snacks(fake_snacks(), {}, function(_, snacks)
                 local opts = open(snacks)
-                local footer = " <CR> Comment  <C-a> Approve  <C-r> Request changes "
-                local titled = {
-                    box = "vertical",
-                    border = true,
-                    title = "{title} {live} {flags}",
-                    { win = "input", height = 1, border = "bottom" },
-                    { win = "list", border = "none" },
-                }
-                local preview = { win = "preview", title = "{preview}", border = true }
-                local layout =
-                    opts.layout.config({ hidden = { "preview" }, layout = { box = "horizontal", titled, preview } })
+                local layout = opts.layout.config({ hidden = { "preview" }, layout = { box = "vertical" } })
                 H.eq(layout.hidden, { "input" })
-                H.eq({ titled.footer, titled.footer_pos, preview.footer }, { footer, "center", nil })
-                -- The title on the input, which is hidden: the first other with a bottom border.
-                local list = { win = "list", border = "top" }
-                local input = { win = "input", border = true, title = "{title}" }
-                preview = { win = "preview", border = "rounded" }
-                opts.layout.config({ layout = { box = "vertical", border = "none", list, input, preview } })
-                H.eq({ list.footer, input.footer, preview.footer }, { nil, nil, footer })
-                -- None with a bottom border: the keys are in the picker's help only.
-                local bare = { box = "vertical", border = "top", { win = "list", border = "none" } }
-                opts.layout.config({ layout = bare })
-                H.eq(bare.footer, nil)
+                H.eq(
+                    opts.win.list.wo.winbar,
+                    "%#SnacksFooterKey# <CR> %#SnacksFooterDesc# Comment %* "
+                        .. "%#SnacksFooterKey# <C-a> %#SnacksFooterDesc# Approve %* "
+                        .. "%#SnacksFooterKey# <C-r> %#SnacksFooterDesc# Request changes %*"
+                )
+                opts = open(snacks, { EVENTS[2] })
+                H.eq(opts.win.list.wo.winbar, "%#SnacksFooterKey# <C-a> %#SnacksFooterDesc# Approve %*")
             end)
         end,
     },
