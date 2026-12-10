@@ -461,7 +461,7 @@ return {
             ]])
             H.eq({ got[1], got[2], #got[3] }, { true, true, 2 })
             H.has(got[3][1][1], "parley: unknown subcommand")
-            H.has(got[3][1][1], "bars, delete, edit, fetch, new, next, post, prev, reload, reply, resolve")
+            H.has(got[3][1][1], "bars, delete, edit, fetch, list, new, next, post, prev, reload, reply, resolve")
             H.eq(got[3][1][2], vim.log.levels.ERROR)
             H.has(got[3][2][1], 'unknown kind "gl", use one of: ai, review')
             H.eq(got[3][2][2], vim.log.levels.ERROR)
