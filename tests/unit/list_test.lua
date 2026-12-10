@@ -98,6 +98,27 @@ return {
         end,
     },
     {
+        "shows a message's first line with text in it, and its control characters as spaces",
+        function()
+            local _, repo = project({
+                { path = "a.lua", first = 1, comments = { { "You", "\n  \nthe text\tafter a tab" } } },
+                { path = "a.lua", first = 2, kind = "review", reply = { "", "the draft" } },
+            })
+            H.eq(texts(List.items(repo)), {
+                "AI a.lua:1  you and Claude  You: the text after a tab",
+                "RV a.lua:2  review draft, not posted  You (draft): the draft",
+            })
+        end,
+    },
+    {
+        "gives each item its file, from the checkout, and the line as its position, as snacks' file items have",
+        function()
+            local _, repo = project({ { path = "b.lua", first = 3, last = 5, comments = { { "You", "x" } } } })
+            local item = List.items(repo)[1]
+            H.eq({ item.file, item.cwd, item.pos }, { "b.lua", repo.toplevel, { 5, 0 } })
+        end,
+    },
+    {
         "lists only the threads of the kind asked for",
         function()
             local _, repo = project({

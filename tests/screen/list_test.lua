@@ -89,7 +89,22 @@ return {
             child:keys("b.lua")
             child:settle(200)
             H.eq(child:row("AI a.lua:3"), nil)
-            H.ok(child:row("AI b.lua:30"), "the item of b.lua was filtered out")
+            H.ok(child:row("AI b.lua:30"), "the item of b.lua was filtered out by its file")
+            -- "file:line", as an item shows it, filters by the file, as snacks' file pickers do.
+            child:keys(":30")
+            child:settle(200)
+            H.eq(child:row("AI a.lua:3"), nil)
+            H.ok(child:row("AI b.lua:30"), "the item of b.lua was filtered out by its file and line")
+            -- Landing is parley's, not snacks' jump to the item's file and position.
+            child:lua([[
+                local View = require("parley.view")
+                local show_block = View.show_block
+                _G.shown = {}
+                View.show_block = function(win, line)
+                    table.insert(_G.shown, line)
+                    return show_block(win, line)
+                end
+            ]])
             child:keys("<CR>")
             H.ok(
                 vim.wait(5000, function()
@@ -99,6 +114,7 @@ return {
             )
             child:settle(200)
             H.eq(at(child), { "b.lua", 30, false })
+            H.eq(child:lua([[return _G.shown]]), { 30 })
             H.ok(child:row("about b"), "the thread does not show")
             H.eq(child:row("AI b.lua:30"), nil)
             H.eq(child:lua([[return _G.notes]]), {})

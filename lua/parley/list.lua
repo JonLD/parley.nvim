@@ -29,17 +29,15 @@ local OFF = { "<S-CR>", "<c-s>", "<c-v>", "<c-t>", "<c-q>" }
 ---@class parley.ListItem
 ---@field thread parley.Thread
 ---@field path string the thread's file, relative to the checkout
+---@field file string `path`, with `cwd` the checkout: snacks matches "file:line", as typed, against it, as against its
+--- own file items' (`lua/snacks/picker/source/vim.lua`)
+---@field cwd string
+---@field pos [integer, integer] `line`, and column 0
 ---@field line integer the code line it is shown under: as an open buffer of its file has it, else as saved
 ---@field why? string why there is no code line to go to: `M.OLD_SIDE`, `M.FILE_MISSING` or `Carry.NO_COMMIT`
 ---@field text string the line the list shows
 ---@field chunks [string, string|nil][] `text` in parts, each with its highlight group
 ---@field preview { text: string, ft: string, loc: false }
-
---- `s` on one line: each control character, a line break or tab say, made a space.
----@param s string
-local function flat(s)
-    return (s:gsub("%c", " "))
-end
 
 --- A comment's name as the view shows it, without its colours.
 ---@param comment parley.Comment
@@ -56,9 +54,9 @@ end
 local function first_message(thread)
     local first = thread.comments[1]
     if first then
-        return flat(first.author .. ": " .. (first.lines[1] or ""))
+        return Util.flat(first.author .. ": " .. Format.first_line(first.lines))
     elseif Format.has_reply(thread) then
-        return flat(Render.DRAFT .. ": " .. thread.reply[1])
+        return Util.flat(Render.DRAFT .. ": " .. Format.first_line(thread.reply))
     end
 end
 
@@ -148,6 +146,9 @@ local function item_of(repo, thread, bufs)
     return {
         thread = thread,
         path = thread.path,
+        file = thread.path,
+        cwd = repo.toplevel,
+        pos = { last, 0 },
         line = last,
         why = why,
         text = text,
