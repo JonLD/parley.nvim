@@ -127,16 +127,20 @@ the pattern a structural choice follows, or say that folke has none.
   shaped like a post's, after atlas's `set_thread_resolved` and gitlab.nvim's REST resolve. Editing and deleting a
   pending comment have none either (snacks edits and deletes no review comment): an edit is the thread's reply taken
   back by `:Parley edit` (`actions.edit`, `Threads.take_back`) and posted by `post.lua` as `edit_pending`; a delete is a
-  write flow in `lua/parley/forge/pending.lua`, after `Util.ask`; a provider's `edit_pending` and `delete_pending`
-  follow atlas's `edit_comment` and `delete_comment`. Submitting is `gh_submit_review` (`lua/parley/forge/submit.lua`):
-  snacks asks the event with a picker, then the summary (`edit = "body-file"`), then posts the review's event. parley
-  first fetches the folder (`Fetch.dir`, whose `done` starts the submit's write flow), so a post of unknown outcome
-  settles, then reads the forge's `pending` list, and asks the event in one `confirm()` question that holds the whole
-  list, with the forge's `events` as buttons (`Util.choose`, beside post all's `Util.ask`; a ruling), then the summary
-  with `flow:input` (`vim.ui.input` through the flow, as `flow:select` wraps `vim.ui.select`, so it needs nothing but
-  Neovim), and reads `pending` again, refusing a set of ids other than the one listed, before it calls `submit`. snacks
-  keeps `M._run` beside its actions, in its one module of writes; parley's writes are in several modules, so the steps
-  they share (`Write.target` and `Write.unfetched`, where a write goes or why it cannot; `Write.request` and
+  write flow in `lua/parley/forge/pending.lua`, after `Util.ask` (a ruling); a provider's `edit_pending` and
+  `delete_pending` follow atlas's `edit_comment` and `delete_comment`. Submitting is `gh_submit_review`
+  (`lua/parley/forge/submit.lua`): snacks asks the event with a picker, then the summary (`edit = "body-file"`), then
+  posts the review's event. parley first fetches the folder (`Fetch.dir`, whose `done` starts the submit's write flow),
+  so a post of unknown outcome settles, then reads the forge's `pending` list, and asks the event in one `confirm()`
+  question that holds the whole list, with the forge's `events` as buttons (`Util.choose`, beside post all's `Util.ask`;
+  a ruling), then the summary as snacks takes the body (`edit = "body-file"`): in a scratch window of several lines,
+  markdown, asked with `flow:edit` (`Util.edit` through the flow, as `flow:select` wraps `vim.ui.select`). snacks opens
+  `Snacks.scratch` in a float over the foot of the current window, or of a picker's preview, and submits its text on
+  `<c-s>`; parley needs nothing but Neovim, so `Util.edit` opens a float of its own, across the foot of the editor, as
+  no picker sits beside it, and takes the text last written once the window closes; closed unwritten, it submits
+  nothing. It then reads `pending` again, refusing a set of ids other than the one listed, before it calls `submit`.
+  snacks keeps `M._run` beside its actions, in its one module of writes; parley's writes are in several modules, so the
+  steps they share (`Write.target` and `Write.unfetched`, where a write goes or why it cannot; `Write.request` and
   `Write.open_request`; `Write.outcome` and `Write.reached`; `Write.fetch_after`; `Write.foreign` and
   `Write.still_pending`, the threads a write refuses) take one of their own, `lua/parley/forge/write.lua`. A write that
   fetches even when its write call failed fetches through `Fetch.dir` itself, beside `Write.fetch_after`: a delete the
@@ -161,16 +165,16 @@ the pattern a structural choice follows, or say that folke has none.
   post all is not cut off while every answer comes; a fetch has none, as an explicit fetch replaces a stuck one.
   `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run: a run dropped
   while the picker is open (a fetch a write dropped) leaves it open, and the re-run, given the same items, takes the
-  answer instead of asking again; an answer given once the flow has ended is ignored. `flow:input(opts)` asks for a line
-  of text with `vim.ui.input` the same way, its answer kept for a re-run given the same `opts`. A flow's body notifies
-  nothing itself but a failed write of a thread file, said where it happens (a post's mark that cannot be removed,
-  `unmark` in `forge/post.lua`): it returns its messages as `parley.FlowNote`s (`{ msg, level? }`, INFO when no level),
-  or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the level given, else not at
-  all) or `flow:fail` (an error), and the flow says them as it ends, before calling `done`. `done` runs on every ending,
-  whichever way the body ended, so it may say only what must be said then: post all's summary, which counts the drafts
-  posted however post all stopped, and the error of a post whose mark could not be removed after a failed write. A
-  failure before the flow starts (nothing to post, no request fetched) is said by the function that would have started
-  it.
+  answer instead of asking again; an answer given once the flow has ended is ignored. `flow:edit(title)` asks for text
+  of several lines in a scratch window (`Util.edit`) the same way, its answer kept for a re-run given the same `title`.
+  A flow's body notifies nothing itself but a failed write of a thread file, said where it happens (a post's mark that
+  cannot be removed, `unmark` in `forge/post.lua`): it returns its messages as `parley.FlowNote`s (`{ msg, level? }`,
+  INFO when no level), or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the
+  level given, else not at all) or `flow:fail` (an error), and the flow says them as it ends, before calling `done`.
+  `done` runs on every ending, whichever way the body ended, so it may say only what must be said then: post all's
+  summary, which counts the drafts posted however post all stopped, and the error of a post whose mark could not be
+  removed after a failed write. A failure before the flow starts (nothing to post, no request fetched) is said by the
+  function that would have started it.
 - **Keys inside a plugin window:** trouble `lua/trouble/view/init.lua` (the loop over `self.opts.keys`) (section 5).
 
 Where folke has no pattern, parley has its own, and a plan says so rather than inventing a folke source:
@@ -901,7 +905,10 @@ parley:
   `forge/fetch.lua`, which make no autocommands of their own. This guard is parley's own: no
   folke plugin has one ("Where folke has no pattern").
 - `desc` on every autocommand says whose it is (`"parley: view"`); nothing searches by it.
-- parley has no disable, so no group is ever deleted.
+- The scratch window `Util.edit` opens is an object with a lifetime: its buffer-local autocommands go in a group of
+  its own, `parley.edit.<buffer>`, made when the window opens and deleted when it closes, as trouble's
+  `"trouble.window." .. self.id`.
+- parley has no disable, so no module's group is ever deleted.
 
 **Parley's ruling:** `setup` re-creates its groups with `clear = true` on every call, as persistence's `start()`
 does, rather than returning early behind a run-once guard as snacks' `enable()` (`if M.enabled then return end`)
@@ -973,7 +980,9 @@ prefix there, as flash has no title wrapper).
 `vim.notify` drops the title and only a notifier plugin draws it. `lua/parley/util.lua` has `notify`, `warn`,
 `error` and `error_once`, `choose`, a blocking question with buttons, and `ask`, a yes or no asked with `choose`;
 every user-facing message goes through it. `choose` calls `confirm()` with its buttons inside `pcall`, as snacks'
-`lua/snacks/bufdelete.lua` does, since <C-c> makes `confirm()` raise; that, like <Esc>, is no answer.
+`lua/snacks/bufdelete.lua` does, since <C-c> makes `confirm()` raise; that, like <Esc>, is no answer. It also has
+`edit`, which asks for text of several lines in a scratch window, a markdown float, and gives its lines once written
+and closed, or nil when closed unwritten ("Writing to a forge").
 
 Checklist:
 - [ ] One notify helper; `title` is the plugin name.
@@ -1298,7 +1307,7 @@ parley:
   (`editing`), is in the thread file.
 - `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
   connection, the folder's count of writes started when its run began, the timer of the write call it waits for
-  (the write limit), and the last question it asked with `flow:select` or `flow:input` (`parley.FlowQuestion`), whose
+  (the write limit), and the last question it asked with `flow:select` or `flow:edit` (`parley.FlowQuestion`), whose
   answer outlives a dropped run, so the re-run takes it. Its lifetime is kept by thread folder, in the folder's claim,
   and other modules make it only through the module, by that folder (`Flow.start(dir, opts)`; the body is handed the
   flow), so it takes the second shape, as snacks' `scroll.lua` `State`: the class table `Flow` is private and the file
@@ -1363,9 +1372,11 @@ Where parley departs from folke on purpose. Each is also stated where it applies
 - **Forge flows are coroutines run by `parley.ForgeFlow`** (`lua/parley/forge/flow.lua`), where folke has no single
   way: snacks waits in a coroutine only inside a picker's finder, and sidekick has no coroutine ("A sequence of
   asynchronous calls").
-- **A blocking yes or no (`Util.ask`) before post all as comments**, its list in the question, No by default, where
-  snacks' `M._run` opens `Snacks.picker.util.confirm` ("Writing to a forge"). Post all to the pending review does not
-  ask, as nothing it posts reaches anyone.
+- **A blocking yes or no (`Util.ask`) before post all as comments and before deleting a pending comment on the
+  forge**, No by default, where snacks' `M._run` opens `Snacks.picker.util.confirm` ("Writing to a forge"): post all's
+  question holds its list, and the delete's names the forge and the comment's first line (snacks deletes no review
+  comment, so it has no question of its own for one). Post all to the pending review does not ask, as nothing it posts
+  reaches anyone.
 - **Posting is pending by default, chosen by `forge.post`** (`"pending"` or `"comment"`, and once by the command),
   where snacks' `gh_diff_comment` posts pending only once a review was started with `gh_start_review`: a forge's
   pending review may have no start, its pending comments being the review ("Writing to a forge").

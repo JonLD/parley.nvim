@@ -53,6 +53,81 @@ function M.ask(question)
     return M.choose(question, { "&Yes", "&No" }) == 1
 end
 
+-- The height in lines of the window `edit` opens, where the editor has room for it.
+local EDIT_HEIGHT = 15
+
+--- Asks for text of several lines in a scratch window, a markdown buffer in a float across the foot of the editor,
+--- titled `title`, and calls `done` once, on the next turn of the loop, with what it holds: its lines when last written
+--- (`:w`, `:wq`, `:x` when changed) by the time the window closes, or nil when the window closed without being written
+--- (`:q!`, `:close`). The buffer is wiped once the window closes.
+---@param title string
+---@param done fun(lines: string[]|nil)
+function M.edit(title, done)
+    local api = vim.api
+    local buf = api.nvim_create_buf(false, true)
+    api.nvim_buf_set_name(buf, ("parley-edit://%d"):format(buf))
+    vim.bo[buf].buftype = "acwrite"
+    vim.bo[buf].bufhidden = "wipe"
+    vim.bo[buf].filetype = "markdown"
+    -- The rows above the command line, less the borders.
+    local room = vim.o.lines - vim.o.cmdheight - 2
+    local height = math.max(1, math.min(EDIT_HEIGHT, room))
+    local win = api.nvim_open_win(buf, true, {
+        relative = "editor",
+        row = math.max(0, room - height),
+        col = 0,
+        width = vim.o.columns,
+        height = height,
+        style = "minimal",
+        border = { "", "─", "", "", "", "─", "", "" },
+        title = (" %s "):format(title),
+        footer = " write and close to submit (:wq), close without writing to cancel (:q!) ",
+    })
+    vim.wo[win].winhighlight = "NormalFloat:Normal"
+    vim.wo[win].wrap = true
+
+    local group = api.nvim_create_augroup(("parley.edit.%d"):format(buf), { clear = true })
+    local written ---@type string[]|nil
+    local ended = false
+    local function finish()
+        if ended then
+            return
+        end
+        ended = true
+        pcall(api.nvim_del_augroup_by_id, group)
+        vim.schedule(function()
+            pcall(api.nvim_buf_delete, buf, { force = true })
+            done(written)
+        end)
+    end
+    api.nvim_create_autocmd("BufWriteCmd", {
+        group = group,
+        buffer = buf,
+        desc = "parley: edit written",
+        callback = function()
+            written = api.nvim_buf_get_lines(buf, 0, -1, false)
+            vim.bo[buf].modified = false
+        end,
+    })
+    api.nvim_create_autocmd("WinClosed", {
+        group = group,
+        pattern = tostring(win),
+        desc = "parley: edit closed",
+        callback = finish,
+    })
+    api.nvim_create_autocmd("BufWipeout", {
+        group = group,
+        buffer = buf,
+        desc = "parley: edit wiped",
+        callback = finish,
+    })
+    vim.schedule(function()
+        if api.nvim_get_current_win() == win then
+            vim.cmd.startinsert()
+        end
+    end)
+end
+
 local said = {}
 
 --- As `error`, the first time `msg` comes up in this Neovim only.

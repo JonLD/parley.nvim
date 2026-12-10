@@ -1041,7 +1041,7 @@ return {
         end,
     },
     {
-        ":Parley submit fetches, lists your pending comments, and submits them as chosen with the summary typed",
+        ":Parley submit fetches, lists your pending comments, and submits them as chosen with the summary written",
         function()
             local pending = {
                 { comment_id = 50, lines = { "first" }, thread_id = "d1" },
@@ -1053,30 +1053,54 @@ return {
                     _G.picked = { question, buttons }
                     return 1
                 end
-                vim.ui.input = function(opts, cb)
-                    _G.typed_at = opts.prompt
-                    cb("Thanks")
-                end
             ]])
             child:cmd("Parley submit")
             local fetch = { "request", "threads" }
             local calls = vim.list_extend({ "user" }, fetch)
-            vim.list_extend(calls, { "request", "pending", "pending", "submit" })
+            wait_calls(child, vim.list_extend(calls, { "request", "pending" }))
+            child:settle()
+            H.ok(child:row("Summary of your review of #7 (empty for none)"), "no summary window")
+            H.ok(child:row("write and close to submit (:wq), close without writing to cancel (:q!)"), "no footer")
+            H.eq(child:lua([[return vim.fn.mode()]]), "i")
+            child:keys("Thanks for this.<CR>Two small things.<Esc>:wq<CR>")
+            vim.list_extend(calls, { "pending", "submit" })
             wait_calls(child, vim.list_extend(calls, fetch))
             child:settle()
             H.eq(child:lua([[return _G.picked]]), {
                 "2 pending comments on #7:\n  a.lua line 5: first\n  a.lua line 5: second\nSubmit your review of #7 as:",
                 { "C&omment", "&Approve", "&Request changes", "&Cancel" },
             })
-            H.eq(child:lua([[return _G.typed_at]]), "Summary (empty for none): ")
             H.eq(
                 child:lua([[return require("tests.forge_fake").calls[7][4] ]]),
-                { event = "comment", summary = { "Thanks" }, ids = { 50, 51 } }
+                { event = "comment", summary = { "Thanks for this.", "Two small things." }, ids = { 50, 51 } }
             )
             H.eq(
                 child:lua([[return _G.notes]]),
                 { { "parley: submitted your review of #7: 2 comments, commented", vim.log.levels.INFO } }
             )
+            H.eq(child:row("Summary of your review"), nil)
+        end,
+    },
+    {
+        ":Parley submit's summary window closed without writing submits nothing",
+        function()
+            local pending = { { comment_id = 50, lines = { "first" }, thread_id = "d1" } }
+            local child = open_posting({ reply = vim.NIL, comments = with_pending() }, { pending = pending })
+            child:lua([[
+                require("parley.util").choose = function()
+                    return 1
+                end
+            ]])
+            child:cmd("Parley submit")
+            local calls = { "user", "request", "threads", "request", "pending" }
+            wait_calls(child, calls)
+            child:settle()
+            H.ok(child:row("Summary of your review of #7 (empty for none)"), "no summary window")
+            child:keys("Never mind.<Esc>:q!<CR>")
+            child:settle(200)
+            H.eq(fake_calls(child), calls)
+            H.eq(child:lua([[return _G.notes]]), {})
+            H.eq(child:row("Summary of your review"), nil)
         end,
     },
     {

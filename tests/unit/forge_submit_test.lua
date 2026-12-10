@@ -65,8 +65,11 @@ local PENDING_50 = { comment_id = 50, lines = { "first" }, thread_id = "d1" }
 -- The notifications of the test running, as { msg, level }.
 local notes = {}
 
--- What the test's questions and inputs were asked, each as { question, buttons } or { opts }.
-local asked = { choose = {}, input = {} }
+-- What the test's questions and summary windows were asked, each as { question, buttons } or { title }.
+local asked = { choose = {}, edit = {} }
+
+-- The window `Util.edit` opens, which `answering` replaces.
+local edit = Util.edit
 
 ---@return string[]
 local function call_names()
@@ -84,8 +87,9 @@ local function submitted()
     end
 end
 
---- Answers each question with the button `choice` names less its "&", none when nil, and each input with `text`,
---- keeping what they were asked in `asked`; runs `meanwhile` while the question is open.
+--- Answers each question with the button `choice` names less its "&", none when nil, and each summary window with the
+--- lines of `text`, or as closed unwritten when nil, keeping what they were asked in `asked`; runs `meanwhile` while
+--- the question is open.
 ---@param choice string|nil
 ---@param text string|nil
 ---@param meanwhile? fun()
@@ -101,9 +105,9 @@ local function answering(choice, text, meanwhile)
             end
         end
     end
-    vim.ui.input = function(opts, cb)
-        table.insert(asked.input, { opts })
-        cb(text)
+    Util.edit = function(title, cb)
+        table.insert(asked.edit, { title })
+        cb(text and vim.split(text, "\n", { plain = true }))
     end
 end
 
@@ -125,15 +129,15 @@ local function with_forge(spec, body)
     spec.threads = spec.threads or { d1(p) }
     Fake.install(spec)
     notes = {}
-    asked = { choose = {}, input = {} }
+    asked = { choose = {}, edit = {} }
     local leaked = false
-    local notify, choose, input = vim.notify, Util.choose, vim.ui.input
+    local notify, choose = vim.notify, Util.choose
     vim.notify = function(msg, level)
         table.insert(notes, { msg, level })
         leaked = leaked or tostring(msg):find(TOKEN, 1, true) ~= nil
     end
     local ok, err = pcall(body, p)
-    vim.notify, Util.choose, vim.ui.input = notify, choose, input
+    vim.notify, Util.choose, Util.edit = notify, choose, edit
     Fake.uninstall()
     Config.setup()
     assert(ok, err)
@@ -190,7 +194,7 @@ return {
                         { "C&omment", "&Approve", "&Request changes", "&Cancel" },
                     },
                 })
-                H.eq(asked.input, { { { prompt = "Summary (empty for none): " } } })
+                H.eq(asked.edit, { { "Summary of your review of #7 (empty for none)" } })
                 H.eq(notes, { { "parley: submitted your review of #7: 4 comments, approved", INFO } })
             end)
         end,
@@ -228,13 +232,50 @@ return {
         end,
     },
     {
+        "the summary is the window's lines written and closed, blank lines none; closed unwritten sends nothing",
+        function()
+            local written = { "Looks good", "", "- one more thing" }
+            local cases = {
+                { written, "wq", DONE_CALLS, written },
+                { { "", "  " }, "wq", DONE_CALLS },
+                { { "Looks good" }, "q!", { "user", "request", "threads", "request", "pending" } },
+            }
+            for _, case in ipairs(cases) do
+                local lines, close, calls, summary = unpack(case)
+                with_forge({ pending = { PENDING_50 } }, function(p)
+                    answering("Comment", nil)
+                    Util.edit = edit
+                    Submit.run(p.dir, { toplevel = p.root })
+                    H.ok(
+                        vim.wait(5000, function()
+                            return vim.bo.filetype == "markdown" and vim.api.nvim_win_get_config(0).relative ~= ""
+                        end),
+                        "no summary window opened"
+                    )
+                    H.eq(vim.api.nvim_win_get_config(0).title[1][1], " Summary of your review of #7 (empty for none) ")
+                    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+                    vim.cmd(close)
+                    vim.cmd.stopinsert()
+                    wait_idle(p)
+                    H.eq(call_names(), calls, close)
+                    if close == "wq" then
+                        H.eq(submitted(), { event = "comment", summary = summary, ids = { 50 } })
+                        H.eq(notes, { { "parley: submitted your review of #7: 1 comment, commented", INFO } })
+                    else
+                        H.eq(notes, {})
+                    end
+                end)
+            end
+        end,
+    },
+    {
         "nothing pending refuses, asking nothing",
         function()
             with_forge({}, function(p)
                 answering("Comment", "")
                 submit(p)
                 H.eq(call_names(), { "user", "request", "threads", "request", "pending" })
-                H.eq({ asked.choose, asked.input }, { {}, {} })
+                H.eq({ asked.choose, asked.edit }, { {}, {} })
                 H.eq(notes, { { "parley: nothing pending to submit on #7", WARN } })
             end)
         end,
@@ -284,7 +325,7 @@ return {
                 answering("Comment", "")
                 submit(p)
                 H.eq(call_names(), { "user", "request", "threads", "request" })
-                H.eq({ asked.choose, asked.input }, { {}, {} })
+                H.eq({ asked.choose, asked.edit }, { {}, {} })
                 H.eq(notes, { { msg, WARN } })
             end)
             -- An edit started while the question was open.
@@ -295,7 +336,7 @@ return {
                 end)
                 submit(p)
                 H.eq(call_names(), { "user", "request", "threads", "request", "pending" })
-                H.eq({ #asked.choose, #asked.input }, { 1, 1 })
+                H.eq({ #asked.choose, #asked.edit }, { 1, 1 })
                 H.eq(notes, { { msg, WARN } })
             end)
             -- Several edits, one emptied, are each named, in path then line order.

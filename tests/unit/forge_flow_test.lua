@@ -5,6 +5,7 @@ local Forge = require("parley.forge")
 local H = require("tests.harness")
 local Store = require("parley.store")
 local Token = require("parley.forge.token")
+local Util = require("parley.util")
 
 local levels = vim.log.levels
 
@@ -134,16 +135,16 @@ local function with_pickers(body)
     assert(ok, err)
 end
 
---- Runs `body` with `vim.ui.input` keeping each input it is asked to open, as `{ opts, cb }`, in the list `body` is
---- given, then puts `vim.ui.input` back.
-local function with_inputs(body)
-    local inputs = {}
-    local input = vim.ui.input
-    vim.ui.input = function(opts, cb)
-        table.insert(inputs, { opts = opts, cb = cb })
+--- Runs `body` with `Util.edit` keeping each window it is asked to open, as `{ title, cb }`, in the list `body` is
+--- given, then puts `Util.edit` back.
+local function with_edits(body)
+    local edits = {}
+    local edit = Util.edit
+    Util.edit = function(title, cb)
+        table.insert(edits, { title = title, cb = cb })
     end
-    local ok, err = pcall(body, inputs)
-    vim.ui.input = input
+    local ok, err = pcall(body, edits)
+    Util.edit = edit
     assert(ok, err)
 end
 
@@ -782,60 +783,60 @@ return {
         end,
     },
     {
-        "an input answered in a dropped run is used by its re-run, once",
+        "an edit answered in a dropped run is used by its re-run, once",
         function()
-            with_inputs(function(inputs)
+            with_edits(function(edits)
                 for _, answer_during_write in ipairs({ false, true }) do
                     local dir = new_dir()
                     local runs = 0
                     local _, fetched = start(dir, "fetch", function(flow)
                         runs = runs + 1
-                        return flow:input({ prompt = "Summary: " })
+                        return flow:edit("Summary")
                     end)
-                    H.eq({ runs, #inputs, inputs[1].opts }, { 1, 1, { prompt = "Summary: " } })
+                    H.eq({ runs, #edits, edits[1].title }, { 1, 1, "Summary" })
                     local write = holder()
                     start(dir, "write", function(flow)
                         flow:await(write.fn)
                     end)
                     if answer_during_write then
-                        inputs[1].cb("looks good")
-                        inputs[1].cb("a second answer")
+                        edits[1].cb({ "looks", "good" })
+                        edits[1].cb({ "a second answer" })
                         H.eq(fetched.calls, 0)
                         write.cb()
                     else
                         write.cb()
-                        H.eq({ runs, #inputs, fetched.calls }, { 2, 1, 0 })
-                        inputs[1].cb("looks good")
-                        inputs[1].cb("a second answer")
+                        H.eq({ runs, #edits, fetched.calls }, { 2, 1, 0 })
+                        edits[1].cb({ "looks", "good" })
+                        edits[1].cb({ "a second answer" })
                     end
-                    H.eq({ runs, #inputs, fetched.calls, fetched.result }, { 2, 1, 1, "looks good" })
-                    for i = #inputs, 1, -1 do
-                        inputs[i] = nil
+                    H.eq({ runs, #edits, fetched.calls, fetched.result }, { 2, 1, 1, { "looks", "good" } })
+                    for i = #edits, 1, -1 do
+                        edits[i] = nil
                     end
                 end
             end)
         end,
     },
     {
-        "an input cancelled answers nil, and one answered after the flow ended is ignored",
+        "an edit closed unwritten answers nil, and one answered after the flow ended is ignored",
         function()
-            with_inputs(function(inputs)
+            with_edits(function(edits)
                 noting(function()
                     local dir = new_dir()
                     local function ask(flow)
-                        local answer = flow:input({ prompt = "Summary: " })
+                        local answer = flow:edit("Summary")
                         return { answer = answer }
                     end
                     local _, first = start(dir, "fetch", ask)
                     local _, second = start(dir, "fetch", ask)
-                    H.eq({ first.calls, first.err, #inputs }, { 1, "replaced by another fetch", 2 })
-                    inputs[1].cb("late")
+                    H.eq({ first.calls, first.err, #edits }, { 1, "replaced by another fetch", 2 })
+                    edits[1].cb({ "late" })
                     H.eq({ first.calls, first.result, second.calls }, { 1, nil, 0 })
-                    inputs[2].cb(nil)
+                    edits[2].cb(nil)
                     H.eq({ second.calls, second.result }, { 1, {} })
                     local _, third = start(new_dir(), "fetch", ask)
-                    inputs[3].cb("")
-                    H.eq({ third.calls, third.result }, { 1, { answer = "" } })
+                    edits[3].cb({ "" })
+                    H.eq({ third.calls, third.result }, { 1, { answer = { "" } } })
                     H.eq(notes, {})
                 end)
             end)

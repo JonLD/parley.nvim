@@ -45,10 +45,10 @@ M._write_limit_ms = 120000
 local Flow = {}
 Flow.__index = Flow
 
---- A question a flow asked, with a picker or an input: what was asked, its answer once given, and the callback of the
---- run waiting for it.
+--- A question a flow asked, with a picker or a scratch window: what was asked, its answer once given, and the callback
+--- of the run waiting for it.
 ---@class parley.FlowQuestion
----@field asked table the picker's items, or the input's options, each under its kind
+---@field asked table the picker's items, or the window's title, each under its kind
 ---@field answered? true
 ---@field answer? any
 ---@field cb? fun(answer: any)
@@ -369,14 +369,15 @@ function Flow:select(items, opts)
     end)
 end
 
---- Asks the user for a line of text with `vim.ui.input` and returns it, "" when none was typed, or nil when the input
---- was cancelled. Its answer belongs to the flow as `select`'s does: a later run given the same `opts` takes it.
+--- Asks the user for text of several lines in a scratch window titled `title` (`Util.edit`) and returns its lines once
+--- written and closed, or nil when it was closed without being written. Its answer belongs to the flow as `select`'s
+--- does: a later run given the same `title` takes it.
 ---@async
----@param opts table
----@return string|nil
-function Flow:input(opts)
-    return self:ask({ input = opts }, function(answer)
-        vim.ui.input(opts, answer)
+---@param title string
+---@return string[]|nil
+function Flow:edit(title)
+    return self:ask({ edit = title }, function(answer)
+        Util.edit(title, answer)
     end)
 end
 

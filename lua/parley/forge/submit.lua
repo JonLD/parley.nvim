@@ -3,8 +3,8 @@
 -- the review sets and for a summary, and publishes the pending comments listed, refusing when they changed since; the
 -- folder is fetched after. What the review sets is asked as post all asks with `Util.ask`, in a blocking question that
 -- holds the whole list (`Util.choose`), not with snacks' picker. The order, the event then the summary then the submit,
--- follows `gh_submit_review`; the summary is one line asked with `flow:input`, where snacks opens a body of several
--- lines. The only caller of a forge's `pending` and `submit`.
+-- follows `gh_submit_review`, and the summary is taken as its body is (`edit = "body-file"`): in a scratch window of
+-- several lines, asked with `flow:edit`. The only caller of a forge's `pending` and `submit`.
 local Fetch = require("parley.forge.fetch")
 local Flow = require("parley.forge.flow")
 local Format = require("parley.format")
@@ -272,7 +272,7 @@ local function run(flow, job)
     if not chosen then
         flow:stop("not submitted")
     end
-    local summary = flow:input({ prompt = "Summary (empty for none): " })
+    local summary = flow:edit(("Summary of your review of %s (empty for none)"):format(ref))
     if summary == nil then
         flow:stop("not submitted")
     end
@@ -283,8 +283,8 @@ local function run(flow, job)
     end
     ---@type parley.ForgeReview
     local review = { event = chosen.event, ids = ids_of(listed) }
-    if summary:find("%S") then
-        review.summary = vim.split(summary, "\n", { plain = true })
+    if table.concat(summary, "\n"):find("%S") then
+        review.summary = summary
         job.summary = true
     end
     job.sent = true

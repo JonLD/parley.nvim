@@ -168,7 +168,7 @@ parley.nvim comes with the following defaults:
 | `:Parley fetch [<number>]` | Fetch the review threads of the current branch's merge request, or of merge request `<number>` |
 | `:Parley post [pending\|comment]` | Post the review thread under the cursor: a fetched one's reply, or a draft as a new review thread on its lines, or as a general comment when the merge request does not change its file. `pending` adds it to your pending review, `comment` posts it for everyone; without either, `forge.post` says which. An edit of a pending comment is saved to that comment |
 | `:Parley post all [pending\|comment]` | Post every review thread with unsent text in this buffer's thread folder, its file open or not, to your pending review or as comments, as `:Parley post` does; as comments, only after listing them, and those left out with why, and asking. The first failure or unknown outcome stops it |
-| `:Parley submit` | Submit your pending review of this buffer's merge request, after fetching it: one question lists your pending comments and asks what the review sets (Comment, Approve or Request changes, those the forge can set); then add a summary or none, and they are published in one go |
+| `:Parley submit` | Submit your pending review of this buffer's merge request, after fetching it: one question lists your pending comments and asks what the review sets (Comment, Approve or Request changes, those the forge can set); then write a summary, or none, in a window, and they are published in one go |
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
@@ -482,12 +482,13 @@ its first line, warns of any draft that may have been posted (if it went to your
 and says how many drafts for the merge request hold text not posted, which the review leaves out (`2 unsent drafts
 are not part of this review (post them first to include them)`); a reply in a pending new review thread is not
 counted, as it can be posted only once the review is submitted. It asks what the review sets, with a button for each
-the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the default. Then it asks for a summary
-(empty for none; `<Esc>` cancels). Before publishing, it reads your pending comments again, and if they are not those
-listed, it publishes nothing and says to submit again. Then it publishes those listed in one go and says so
-(`submitted your review of !13: 3 comments, approved`), and fetches the folder: each pending comment becomes a posted
-one, and a pending new review thread's file moves onto the review thread its submit published, without a second
-file. When the outcome is unknown, the fetch after tells.
+the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the default. Then it opens a window for a
+summary of several lines, in markdown: write and close it (`:wq`) to submit, with what it holds as the summary (none
+when it is blank), or close it without writing (`:q!`) to submit nothing. Before publishing, it reads your pending
+comments again, and if they are not those listed, it publishes nothing and says to submit again. Then it publishes
+those listed in one go and says so (`submitted your review of !13: 3 comments, approved`), and fetches the folder:
+each pending comment becomes a posted one, and a pending new review thread's file moves onto the review thread its
+submit published, without a second file. When the outcome is unknown, the fetch after tells.
 
 On GitLab, a submit publishes the draft notes listed with one bulk publish, then for `Approve` approves the merge
 request; if that approval is refused, parley warns that the review was submitted but not approved, and why, and if it

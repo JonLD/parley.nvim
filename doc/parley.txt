@@ -219,8 +219,9 @@ merged over its default. The defaults:
                         merge request, after fetching it: one question lists
                         your pending comments and asks what the review sets
                         (Comment, Approve or Request changes, those the forge
-                        can set); then add a summary or none, and they are
-                        published in one go. See |parley-pending|.
+                        can set); then write a summary, or none, in a
+                        window, and they are published in one go. See
+                        |parley-pending|.
 
 :Parley send                                                    *:Parley-send*
                         Send the AI thread under the cursor to Claude, its
@@ -673,14 +674,16 @@ review (post them first to include them)"); a reply in a pending new review
 thread is not counted, as it can be posted only once the review is submitted.
 It asks what the review sets, with a button for each the forge can set,
 "Comment", "Approve" or "Request changes", and "Cancel", the default. Then it
-asks for a summary (empty for none; <Esc> cancels). Before publishing, it
-reads your pending comments again, and if they are not those listed, it
-publishes nothing and says to submit again. Then it publishes those listed in
-one go and says so ("submitted your review of !13: 3 comments, approved"),
-and fetches the folder: each pending comment becomes a posted one, and a
-pending new review thread's file moves onto the review thread its submit
-published, without a second file. When the outcome is unknown, the fetch after
-tells.
+opens a window for a summary of several lines, in markdown: write and close
+it (`:wq`) to submit, with what it holds as the summary (none when it is
+blank), or close it without writing (`:q!`) to submit nothing. Before
+publishing, it reads your pending comments again, and if they are not those
+listed, it publishes nothing and says to submit again. Then it publishes
+those listed in one go and says so ("submitted your review of !13: 3
+comments, approved"), and fetches the folder: each pending comment becomes a
+posted one, and a pending new review thread's file moves onto the review
+thread its submit published, without a second file. When the outcome is
+unknown, the fetch after tells.
 
 On GitLab, a submit publishes the draft notes listed with one bulk publish,
 then for "Approve" approves the merge request; if that approval is refused,
