@@ -175,16 +175,21 @@ the pattern a structural choice follows, or say that folke has none.
   `Render.author` draws it, the unsent reply under `Render.DRAFT`), as snacks' `vim.lua` sources do
   (`lua/snacks/picker/source/vim.lua`). In a snacks picker when `Util.has_snacks` says so, its input kept so typing
   filters and the keys that would open an item's file turned off, else in `vim.ui.select`, one line an item; no option
-  chooses, as sidekick's `M.get` (`lua/sidekick/cli/picker/init.lua`) takes whichever picker loads. Its confirm closes
-  the picker and answers on the next turn of the loop, as `Snacks.picker.select` does
-  (`lua/snacks/picker/select.lua`). Going to the thread is `actions`' `go_to`, after trouble's `M:jump`
-  (`lua/trouble/view/init.lua`: `bufadd`, `bufload`, `buflisted`, `m'`, `nvim_win_set_buf` in the code window), a window
-  of the tab that already shows the thread being reused as snacks' `jump` action reuses one
-  (`lua/snacks/picker/actions.lua`), then landing as `jump` does (`zv`, `View.show_block`, `View.refresh`), from a
-  thread float after `View.leave`. A thread with no line to go to is listed with why. Chosen, one whose file is
-  missing ("file missing"), or that is on the old side of a diff ("old side") and shown in no window of the tab, is
-  only warned of; one whose commit is missing ("commit not in this repo", known once an attached buffer of its file
-  could not place it) opens its file on the line it was saved on, with a warning.
+  chooses, as sidekick's `M.get` (`lua/sidekick/cli/picker/init.lua`) takes whichever picker loads. Each item also has
+  `file`, `cwd` and `pos`, as snacks' file items do, so "file:line" typed filters by the file. Its confirm closes the
+  picker and answers on the next turn of the loop, as `Snacks.picker.select` does (`lua/snacks/picker/select.lua`).
+  Going to the thread is `actions`' `go_to`, in the code window taken when the list opened, as trouble's `self:main()`
+  and snacks' `picker.main` are (the current window once that one is closed). A window of any tab page that already
+  shows the thread is gone to, the current tab's first, as snacks' `jump` action finds one for `drop`
+  (`lua/snacks/picker/actions.lua`); parley always reuses one, where snacks does only for `drop` or `reuse_win`.
+  Otherwise its file is opened after trouble's `M:jump` (`lua/trouble/view/init.lua`: `bufadd`, `bufload`,
+  `buflisted`, `nvim_win_set_buf`), except in a diff's pane or a window whose buffer is fixed ('winfixbuf'), where it
+  opens in a new tab page, so the diff keeps its layout (a ruling: folke has no diff layout to keep). Every pick first
+  sets `m'` in the window it lands in, as trouble and snacks do, then lands as `jump` does (`zv`, `View.show_block`,
+  `View.refresh`), from a thread float after `View.leave`. A thread with no line to go to is listed with why. Chosen,
+  one whose file is missing ("file missing"), or that is on the old side of a diff ("old side") and shown in no
+  window, is only warned of; one whose commit is missing ("commit not in this repo", known once an attached buffer of
+  its file could not place it) opens its file on the line it was saved on, with a warning.
 - **A deadline on a wait:** sidekick `lua/sidekick/cli/terminal.lua` (`M:start`'s `ready` timer, with a deadline). A
   write flow's `flow:call` waits for each forge answer under a timer of its own ("A sequence of asynchronous calls").
 - **A sequence of asynchronous calls:** folke has no single way. snacks waits in a coroutine only inside a picker's
@@ -481,8 +486,9 @@ a general comment, to the pending review or as a comment, an edit of a pending c
 `forge/pending.lua` (deleting a pending comment on its forge, and discarding a reply, which for an edit of a pending
 comment may fetch the comment back; taking one back to edit is in `actions` and `threads`), `forge/submit.lua`
 (submitting the pending review), `forge/review_list.lua` (the list a submit shows in a snacks picker; it and `list.lua`
-are the only modules that require snacks, each only when its list is shown), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
-forge's unified diff read to pair a line's old and new numbers), `forge/http.lua` (a request through `curl`),
+are the only modules that require snacks, each only when its list is shown), `forge/resolve.lua` (resolving a review
+thread on its forge), `forge/diff.lua` (a forge's unified diff read to pair a line's old and new numbers),
+`forge/http.lua` (a request through `curl`),
 `forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
 `forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/` (`init.lua`, the provider and its write payloads;
 `api.lua`, its requests and paging; `map.lua`, its review threads as thread fields; `line_code.lua`, GitLab's code for a

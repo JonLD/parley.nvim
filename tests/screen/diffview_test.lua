@@ -120,6 +120,30 @@ local function count(child, text)
     end
     return n
 end
+-- Makes snacks unrequirable, keeps every notification in _G.notes, and keeps what `vim.ui.select` is asked in _G.asked:
+-- each item's line, and `_G.asked.pick(n)` to choose item `n`.
+local function pick_with_select(child)
+    child:lua([[
+        package.loaded.snacks = nil
+        package.preload.snacks = function()
+            error("no snacks")
+        end
+        _G.notes = {}
+        vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
+        vim.ui.select = function(items, opts, on_choice)
+            _G.asked = {
+                lines = vim.tbl_map(opts.format_item, items),
+                pick = function(n)
+                    on_choice(items[n], n)
+                end,
+            }
+        end
+    ]])
+end
+-- The current window's buffer, cursor line and tab page number.
+local function here(child)
+    return child:lua([[return { vim.api.nvim_get_current_buf(), vim.fn.line("."), vim.fn.tabpagenr() }]])
+end
 local function saved(p)
     require("parley.config").setup({ dir = p.base })
     return Store.load(Store.locate(p.root).dir)
@@ -418,6 +442,74 @@ local tests = {
             child:cmd("normal! gg")
             child:settle()
             H.eq(count(child, "╭─ AI you and Claude"), 1)
+        end,
+    },
+    {
+        ":Parley list goes to an old-side thread in the diff's left pane, from the diff's tab and from another",
+        function()
+            local p = project()
+            H.seed(p, { path = "a.lua", first = 6, side = "old", comments = { { "You", "old one" } } })
+            local child = open(p)
+            local got = panes(child)
+            local tab = child:lua([[return vim.fn.tabpagenr()]])
+            focus(child, got.new)
+            pick_with_select(child)
+            child:cmd("Parley list")
+            H.eq(child:lua([[return _G.asked.lines]]), { "AI a.lua:6  you and Claude  You: old one" })
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(here(child), { got.old, 6, tab })
+            child:cmd("tabedit a.lua")
+            child:settle()
+            H.ok(child:lua([[return vim.fn.tabpagenr()]]) ~= tab, "the file is in the diff's tab")
+            child:cmd("Parley list")
+            H.eq(child:lua([[return _G.asked.lines]]), { "AI a.lua:6  you and Claude  You: old one" })
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(here(child), { got.old, 6, tab })
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
+        ":Parley list opens another file's thread from a diff pane in a new tab page, leaving the diff as it was",
+        function()
+            local p = project()
+            H.write(p.root .. "/b.lua", numbered(40))
+            H.git(p.root, "add", "b.lua")
+            H.git(
+                p.root,
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "b"
+            )
+            H.seed(p, { path = "b.lua", first = 12, comments = { { "Claude", "about b" } } })
+            local child = open(p)
+            local got = panes(child)
+            local tabs = child:lua([[return { vim.fn.tabpagenr("$"), vim.fn.tabpagenr() }]])
+            focus(child, got.new)
+            pick_with_select(child)
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(
+                child:lua([[return { vim.fs.basename(vim.api.nvim_buf_get_name(0)), vim.fn.line("."), vim.wo.diff }]]),
+                {
+                    "b.lua",
+                    12,
+                    false,
+                }
+            )
+            H.eq(child:lua([[return { vim.fn.tabpagenr("$"), vim.fn.tabpagenr() }]]), { tabs[1] + 1, tabs[2] + 1 })
+            child:cmd("tabnext " .. tabs[2])
+            child:settle()
+            H.eq(panes(child), got)
+            H.eq(child:lua([[return _G.notes]]), {})
         end,
     },
 }

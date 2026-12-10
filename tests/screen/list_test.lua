@@ -152,6 +152,108 @@ return {
         end,
     },
     {
+        "a pick leaves a jump to go back to: in the same buffer, in a window already showing the thread, and to a file",
+        function()
+            local child, p = open({
+                { path = "a.lua", first = 35, comments = { { "Claude", "far down a" } } },
+                { path = "b.lua", first = 12, comments = { { "Claude", "about b" } } },
+            })
+            without_snacks(child)
+            child:cmd("clearjumps")
+            child:cmd("normal! 20j")
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(at(child), { "a.lua", 35, false })
+            child:keys("<C-o>")
+            child:settle()
+            H.eq(at(child), { "a.lua", 21, false })
+
+            -- A split already showing b.lua is gone to, and its own jumps go back.
+            child:cmd("split " .. vim.fn.fnameescape(p.root .. "/b.lua"))
+            local split = child:lua([[return vim.api.nvim_get_current_win()]])
+            child:cmd("clearjumps")
+            child:cmd("normal! 30j")
+            child:cmd("wincmd p")
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(2)]])
+            child:settle()
+            H.eq(child:lua([[return vim.api.nvim_get_current_win()]]), split)
+            H.eq(at(child), { "b.lua", 12, false })
+            child:keys("<C-o>")
+            child:settle()
+            H.eq(at(child), { "b.lua", 31, false })
+
+            -- A file opened in the code window: back to where the cursor was before.
+            child:cmd("only")
+            child:cmd("edit " .. vim.fn.fnameescape(p.root .. "/a.lua"))
+            child:cmd("clearjumps")
+            child:cmd("normal! gg5j")
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(2)]])
+            child:settle()
+            H.eq(at(child), { "b.lua", 12, false })
+            child:keys("<C-o>")
+            child:settle()
+            H.eq(at(child), { "a.lua", 6, false })
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
+        "the list goes to the code window it was opened from, or to the current one once that is closed",
+        function()
+            local child = open({ { path = "b.lua", first = 12, comments = { { "Claude", "about b" } } } })
+            without_snacks(child)
+            local code = child:lua([[return vim.api.nvim_get_current_win()]])
+            child:cmd("Parley list")
+            child:cmd("new")
+            local other = child:lua([[return vim.api.nvim_get_current_win()]])
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(child:lua([[return vim.api.nvim_get_current_win()]]), code)
+            H.eq(at(child), { "b.lua", 12, false })
+            H.eq(child:lua([[return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))]], other), "")
+
+            child:cmd("edit #")
+            child:cmd("Parley list")
+            child:cmd("wincmd p")
+            child:lua([[vim.api.nvim_win_close(..., true)]], code)
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(child:lua([[return vim.api.nvim_get_current_win()]]), other)
+            H.eq(at(child), { "b.lua", 12, false })
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
+        "a code window whose buffer is fixed opens the thread's file in a new tab page, and moves in its own",
+        function()
+            local child = open({
+                { path = "a.lua", first = 8, comments = { { "Claude", "about a" } } },
+                { path = "b.lua", first = 12, comments = { { "Claude", "about b" } } },
+            })
+            without_snacks(child)
+            child:lua([[vim.wo.winfixbuf = true]])
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(at(child), { "a.lua", 8, false })
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(2)]])
+            child:settle()
+            H.eq(at(child), { "b.lua", 12, false })
+            H.eq(child:lua([[return { vim.fn.tabpagenr("$"), vim.fn.tabpagenr() }]]), { 2, 2 })
+            H.eq(
+                child:lua(
+                    [[return vim.fs.basename(vim.api.nvim_buf_get_name(vim.fn.winbufnr(vim.fn.win_getid(1, 1))))]]
+                ),
+                "a.lua"
+            )
+            H.ok(child:row("about b"), "the thread does not show")
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
         ":Parley list lists a thread with no code line to go to, and choosing it says why and stays",
         function()
             local child = open({

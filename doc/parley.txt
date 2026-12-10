@@ -257,12 +257,17 @@ merged over its default. The defaults:
                         its picker, each thread's text in its preview, typing
                         to filter; without it, in |vim.ui.select()|. Each
                         item shows the thread's file and line, the words of
-                        its header and its first message. A thread with no
-                        line to go to is listed with why: "file missing",
-                        "old side" (shown only on the old side of a diff,
-                        gone to only where a window shows it), or "commit
-                        not in this repo" (its file opens on the line it
-                        was saved on).
+                        its header and its first message; the line shown
+                        for a thread whose file is not open is the one last
+                        saved. A window of any tab page already showing the
+                        thread is gone to; else its file opens in the window
+                        the list was opened from, or in a new tab page from
+                        a diff's pane or a window whose buffer is fixed
+                        ('winfixbuf'). A thread with no line to go to is
+                        listed with why: "file missing", "old side" (shown
+                        only on the old side of a diff, gone to only where
+                        a window shows it), or "commit not in this repo"
+                        (its file opens on the line it was saved on).
 
 :Parley reload                                                *:Parley-reload*
                         Read every thread file again, and ask git again

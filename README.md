@@ -182,7 +182,7 @@ parley.nvim comes with the following defaults:
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
-| `:Parley list [ai\|review]` | List the threads of that kind, or every thread, in this buffer's thread folder, their files open or not, by file then line, and go to the one chosen: in a snacks.nvim picker with each thread's text in its preview and typing to filter, or without snacks in `vim.ui.select`. A thread with no line to go to (its file gone, on the old side of a diff, or its commit missing) is listed with why |
+| `:Parley list [ai\|review]` | List the threads of that kind, or every thread, in this buffer's thread folder, their files open or not, by file then line, and go to the one chosen: in a snacks.nvim picker with each thread's text in its preview and typing to filter, or without snacks in `vim.ui.select`. The line shown for a thread whose file is not open is the one last saved. A window already showing the thread is gone to; else its file opens in the window the list was opened from, or in a new tab page from a diff's pane or a window whose buffer is fixed (`'winfixbuf'`). A thread with no line to go to (its file gone, on the old side of a diff, or its commit missing) is listed with why |
 | `:Parley reload` | Read every thread file again, and ask git again which checkout each buffer is in |
 | `:Parley bars` | Colour the bars beside comments by kind or by author, whichever they are not now |
 

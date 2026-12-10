@@ -284,13 +284,63 @@ function M.jump(direction)
     View.refresh(false)
 end
 
---- Goes to `item`'s thread from the list, as `jump` lands on a thread: to its code line in the code window, opening its
---- file there first, as trouble's `M:jump` opens an item's file (`lua/trouble/view/init.lua`), a buffer of it reused. A
+--- The first window, of the current tab page and then of the others, that shows `thread`, or nil.
+---@param thread parley.Thread
+---@return integer|nil
+local function showing(thread)
+    local tabs = { api.nvim_get_current_tabpage() }
+    for _, tab in ipairs(api.nvim_list_tabpages()) do
+        if tab ~= tabs[1] then
+            table.insert(tabs, tab)
+        end
+    end
+    for _, tab in ipairs(tabs) do
+        for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
+            if api.nvim_win_get_config(win).relative == "" and Threads.range(api.nvim_win_get_buf(win), thread) then
+                return win
+            end
+        end
+    end
+end
+
+--- Puts where the cursor of `win` is on its jumplist, so CTRL-O comes back to it after a pick.
+local function mark_jump(win)
+    api.nvim_win_call(win, function()
+        vim.cmd("normal! m'")
+    end)
+end
+
+--- Shows `buf` in `win`, as trouble's `M:jump` does (`lua/trouble/view/init.lua`), or in a new tab page when `win` is a
+--- diff's pane or its buffer is fixed, and gives the window it is shown in.
+---@param win integer
+---@param buf integer
+---@return integer
+local function show_buf(win, buf)
+    -- A ruling, as folke has no diff layout to keep: another file in a diff's pane would break the diff.
+    if not (vim.wo[win].diff or vim.wo[win].winfixbuf) then
+        api.nvim_win_set_buf(win, buf)
+        api.nvim_set_current_win(win)
+        return win
+    end
+    api.nvim_set_current_win(win)
+    vim.cmd(("tab sbuffer %d"):format(buf))
+    -- The new window takes the options of the one split, the diff's among them.
+    if vim.wo.diff then
+        vim.cmd("diffoff")
+    end
+    vim.wo.winfixbuf = false
+    return api.nvim_get_current_win()
+end
+
+--- Goes to `item`'s thread from the list, as `jump` lands on a thread: in `from`, the code window the list was opened
+--- from (else the current one), or in a window of any tab page that shows the thread, as snacks' `jump` action finds
+--- one for `drop` (`lua/snacks/picker/actions.lua`); else it opens its file in `from` first, a buffer of it reused. A
 --- thread that is not placed in its file leaves the cursor on the line it was saved on, and says why; one on the old
---- side of a diff is gone to only in a window of this tab that shows it.
+--- side of a diff is gone to only where a window shows it.
 ---@param item parley.ListItem
 ---@param toplevel string the checkout the list was of
-local function go_to(item, toplevel)
+---@param from integer
+local function go_to(item, toplevel, from)
     local thread = Threads.get(item.thread.rt.dir, item.thread.id)
     if not thread then
         return Util.warn("this thread was deleted after the list was made")
@@ -299,19 +349,17 @@ local function go_to(item, toplevel)
     if inside then
         View.leave(anchor(buf, inside))
     end
-    if not Threads.range(buf, thread) then
-        -- A window of this tab that shows the thread is gone to, as snacks' `jump` action reuses one
-        -- (`lua/snacks/picker/actions.lua`): a diffview pane of either side, say.
-        local shown
-        for _, other in ipairs(api.nvim_tabpage_list_wins(0)) do
-            if api.nvim_win_get_config(other).relative == "" and Threads.range(api.nvim_win_get_buf(other), thread) then
-                shown = other
-                break
-            end
-        end
+    if api.nvim_win_is_valid(from) then
+        win = from
+    end
+    buf = api.nvim_win_get_buf(win)
+    if Threads.range(buf, thread) then
+        mark_jump(win)
+    else
+        local shown = showing(thread)
         if shown then
             win, buf = shown, api.nvim_win_get_buf(shown)
-            api.nvim_set_current_win(win)
+            mark_jump(win)
         elseif thread.side == "old" then
             return Util.warn(
                 ("this thread is on the old side of a diff of %s: open the diff to see it"):format(item.path)
@@ -324,16 +372,14 @@ local function go_to(item, toplevel)
             buf = fn.bufadd(file)
             fn.bufload(buf)
             vim.bo[buf].buflisted = true
-            api.nvim_win_call(win, function()
-                vim.cmd("normal! m'")
-            end)
-            api.nvim_win_set_buf(win, buf)
-            api.nvim_set_current_win(win)
+            mark_jump(win)
+            win = show_buf(win, buf)
             if not attached(buf) then
                 return
             end
         end
     end
+    api.nvim_set_current_win(win)
     local _, target = Threads.range(buf, thread)
     if not target then
         target = math.min(thread.last, api.nvim_buf_line_count(buf))
@@ -353,7 +399,8 @@ function M.list(kind)
         Util.error(("unknown kind %q, use one of: ai, review"):format(kind))
         return
     end
-    local _, buf = where()
+    -- The window to go in is taken now, as trouble's `self:main()` and snacks' `picker.main` are.
+    local win, buf = where()
     local info = Pane.of(buf)
     if not info then
         Util.warn("this buffer is not a file in a git repository")
@@ -363,7 +410,7 @@ function M.list(kind)
     ThreadBuf.push_all()
     local toplevel = info.toplevel
     require("parley.list").show(info, kind, function(item)
-        go_to(item, toplevel)
+        go_to(item, toplevel, win)
     end)
 end
 
