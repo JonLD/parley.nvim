@@ -33,8 +33,8 @@ branch, and follow their lines as the code changes.
 - Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on `PATH`
 - For merge requests (optional): `curl` on `PATH`, and a token for the forge's API (see [Merge requests](#merge-requests))
-- [snacks.nvim](https://github.com/folke/snacks.nvim) is optional; with it, `:Parley submit` lists your pending
-  comments in its picker
+- [snacks.nvim](https://github.com/folke/snacks.nvim) is optional; with it, `:Parley list` lists threads, and
+  `:Parley submit` your pending comments, in its picker
 - For Claude (optional): [Claude Code](https://docs.anthropic.com/en/docs/claude-code), with `nvim` on its `PATH`,
   and [claudecode.nvim](https://github.com/coder/claudecode.nvim), or an `agent.send` of your own
 
@@ -78,6 +78,8 @@ keys = {
     { "<leader>iS", "<Cmd>Parley send all<CR>", desc = "Send waiting threads to Claude (Parley)" },
     { "]r", "<Cmd>Parley next<CR>", desc = "Next thread (Parley)" },
     { "[r", "<Cmd>Parley prev<CR>", desc = "Previous thread (Parley)" },
+    { "<leader>il", "<Cmd>Parley list ai<CR>", desc = "List AI threads (Parley)" },
+    { "<leader>iL", "<Cmd>Parley list review<CR>", desc = "List review threads (Parley)" },
     { "<leader>if", "<Cmd>Parley fetch<CR>", desc = "Fetch merge request (Parley)" },
     { "<leader>ip", "<Cmd>Parley post<CR>", desc = "Post review thread (Parley)" },
     { "<leader>iP", "<Cmd>Parley post all<CR>", desc = "Post all review drafts and replies (Parley)" },
@@ -180,6 +182,7 @@ parley.nvim comes with the following defaults:
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
+| `:Parley list [ai\|review]` | List the threads of that kind, or every thread, in this buffer's thread folder, their files open or not, by file then line, and go to the one chosen: in a snacks.nvim picker with each thread's text in its preview and typing to filter, or without snacks in `vim.ui.select`. A thread with no line to go to (its file gone, on the old side of a diff, or its commit missing) is listed with why |
 | `:Parley reload` | Read every thread file again, and ask git again which checkout each buffer is in |
 | `:Parley bars` | Colour the bars beside comments by kind or by author, whichever they are not now |
 
@@ -204,6 +207,7 @@ parley.submit() -- your pending review of this buffer's merge request
 parley.send() -- the thread under the cursor, to Claude
 parley.send_all() -- every thread of this buffer's thread folder that waits for Claude
 parley.jump(1) -- the next thread; -1 for the previous one
+parley.list(kind) -- list the threads of this buffer's thread folder: "ai", "review", or nil for every thread
 parley.fold("toggle") -- "toggle", "open" or "close"
 ```
 
@@ -605,7 +609,8 @@ as it is.
 
 ## Health
 
-`:checkhealth parley` reports whether `setup()` was called, the Neovim and git versions, the current buffer's repo,
+`:checkhealth parley` reports whether `setup()` was called, the Neovim and git versions, whether `:Parley list` shows
+threads in a snacks.nvim picker or in `vim.ui.select`, the current buffer's repo,
 branch and thread folder (or why it has none) and whether the folder can be written (tried by making and removing a
 temporary probe file), thread files that could not be
 read, the thread folders watched for changes made outside Neovim, checkouts and thread folders that could not be

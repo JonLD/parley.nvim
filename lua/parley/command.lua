@@ -5,6 +5,8 @@ local M = {}
 
 -- Where `:Parley post` may send a post once, whatever `forge.post` says.
 local MODES = { pending = true, comment = true }
+-- The kinds `:Parley list` lists one of.
+local KINDS = { ai = true, review = true }
 
 ---@type table<string, fun(cmd: vim.api.keyset.create_user_command.command_args)>
 M.commands = {
@@ -33,6 +35,16 @@ M.commands = {
     end,
     prev = function()
         require("parley.actions").jump(-1)
+    end,
+    list = function(cmd)
+        local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
+        if what == "" then
+            require("parley.actions").list()
+        elseif KINDS[what] then
+            require("parley.actions").list(what)
+        else
+            Util.error(("unknown argument %q, use :Parley list, :Parley list ai or :Parley list review"):format(what))
+        end
     end,
     send = function(cmd)
         local what = table.concat(vim.list_slice(cmd.fargs, 2), " ")
@@ -125,7 +137,7 @@ function M.complete(lead, line)
     local candidates
     if #args == 1 then
         candidates = names()
-    elseif #args == 2 and args[1] == "new" then
+    elseif #args == 2 and (args[1] == "new" or args[1] == "list") then
         candidates = { "ai", "review" }
     elseif #args == 2 and args[1] == "send" then
         candidates = { "all" }

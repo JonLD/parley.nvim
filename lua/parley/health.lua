@@ -218,6 +218,15 @@ local function check_review_list()
     end
 end
 
+-- Which list :Parley list shows the threads in, by whether snacks.nvim loads.
+local function check_list()
+    if require("parley.util").has_snacks() then
+        health.ok(":Parley list shows the threads in a snacks.nvim picker")
+    else
+        health.ok(":Parley list shows the threads in vim.ui.select, as snacks.nvim is not installed")
+    end
+end
+
 -- The forge of the buffer's checkout. Where a token would come from is told by `Token.source`, which runs nothing, so
 -- no token is fetched or shown.
 ---@param info parley.Pane|nil
@@ -313,6 +322,7 @@ function M.check()
         health.error("Neovim " .. tostring(vim.version()) .. " is older than 0.11")
     end
     check_git()
+    check_list()
     local info = check_buffer()
     check_files(info and info.dir)
     check_watch()

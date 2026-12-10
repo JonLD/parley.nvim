@@ -44,8 +44,8 @@ pending review, which only you see until you submit it (|parley-pending|).
   with it, try the fork, which parley fully supports
 - For merge requests (optional): `curl` on PATH, and a token for the forge's
   API (|parley-forge|)
-- snacks.nvim is optional; with it, |:Parley-submit| lists your pending
-  comments in its picker
+- snacks.nvim is optional; with it, |:Parley-list| lists threads, and
+  |:Parley-submit| your pending comments, in its picker
 - For Claude (optional): Claude Code, with `nvim` on its PATH, and
   claudecode.nvim or an `agent.send` of your own (|parley-claude|)
 
@@ -82,6 +82,10 @@ parley maps none of its actions to keys. A suggested lazy.nvim `keys` spec:
           desc = "Send waiting threads to Claude (Parley)" },
         { "]r", "<Cmd>Parley next<CR>", desc = "Next thread (Parley)" },
         { "[r", "<Cmd>Parley prev<CR>", desc = "Previous thread (Parley)" },
+        { "<leader>il", "<Cmd>Parley list ai<CR>",
+          desc = "List AI threads (Parley)" },
+        { "<leader>iL", "<Cmd>Parley list review<CR>",
+          desc = "List review threads (Parley)" },
         { "<leader>if", "<Cmd>Parley fetch<CR>",
           desc = "Fetch merge request (Parley)" },
         { "<leader>ip", "<Cmd>Parley post<CR>",
@@ -245,6 +249,21 @@ merged over its default. The defaults:
 :Parley prev                                                    *:Parley-prev*
                         Go to the next or previous thread, round at the ends.
 
+:Parley list [ai|review]                                        *:Parley-list*
+                        List the threads of that kind, or every thread, in
+                        the current buffer's thread folder, their files open
+                        or not, by file then line, and go to the one chosen,
+                        as |:Parley-next| lands on one. With snacks.nvim, in
+                        its picker, each thread's text in its preview, typing
+                        to filter; without it, in |vim.ui.select()|. Each
+                        item shows the thread's file and line, the words of
+                        its header and its first message. A thread with no
+                        line to go to is listed with why: "file missing",
+                        "old side" (shown only on the old side of a diff,
+                        gone to only where a window shows it), or "commit
+                        not in this repo" (its file opens on the line it
+                        was saved on).
+
 :Parley reload                                                *:Parley-reload*
                         Read every thread file again, and ask git again
                         which checkout each buffer is in.
@@ -289,6 +308,9 @@ require("parley").send_all()                               *parley.send_all()*
 
 require("parley").jump({direction})                            *parley.jump()*
     1 for the next thread, -1 for the previous one.
+
+require("parley").list({kind})                                 *parley.list()*
+    As `:Parley list`; {kind} is "ai", "review", or nil for every thread.
 
 require("parley").fold({how})                                  *parley.fold()*
     "toggle", "open" or "close" the thread the cursor is in, or every thread
@@ -830,17 +852,18 @@ as it is.
 12. Health                                                     *parley-health*
 
 `:checkhealth parley` reports whether `setup()` was called, the Neovim and git
-versions, the current buffer's repo, branch and thread folder (or why it has
-none) and whether the folder can be written (tried by making and removing a
-temporary probe file), thread files that could not be read, the thread folders
-watched for changes made outside Neovim, checkouts and thread folders that
-could not be watched, default keys that a buffer-local map of yours keeps
-parley from mapping in the current buffer, the forge (whether `curl` is on
-PATH, whether |:Parley-submit| lists your pending comments in a snacks.nvim
-picker or a question, the current buffer's host and repo, the forge that
-serves the host
-or why none does, where its token would come from, and the merge request last
-fetched for the branch, with when), and how threads reach Claude
+versions, whether |:Parley-list| shows threads in a snacks.nvim picker or in
+|vim.ui.select()|, the current buffer's repo, branch and thread folder (or
+why it has none) and whether the folder can be written (tried by making and
+removing a temporary probe file), thread files that could not be read, the
+thread folders watched for changes made outside Neovim, checkouts and thread
+folders that could not be watched, default keys that a buffer-local map of
+yours keeps parley from mapping in the current buffer, the forge (whether
+`curl` is on PATH, whether |:Parley-submit| lists your pending comments in a
+snacks.nvim picker or a question, the current buffer's host and repo, the
+forge that serves the host or why none does, where its token would come from,
+and the merge request last fetched for the branch, with when), and how threads
+reach Claude
 (claudecode.nvim's terminal, running or started by a send, or your
 `agent.send`). It never shows a token, and never runs a `forge.token` command
 or function to find one.

@@ -357,6 +357,33 @@ return {
         end,
     },
     {
+        "reports which list :Parley list shows the threads in" .. (have_snacks and "" or " (snacks part skipped)"),
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            child:lua([[
+                _G.snacks = package.loaded.snacks
+                package.loaded.snacks = nil
+                package.preload.snacks = function()
+                    error("no snacks")
+                end
+            ]])
+            H.has(health(child), "OK :Parley list shows the threads in vim.ui.select, as snacks.nvim is not installed")
+            if have_snacks then
+                child:lua(
+                    [[
+                        package.preload.snacks = nil
+                        package.loaded.snacks = _G.snacks
+                        vim.opt.rtp:prepend(...)
+                    ]],
+                    SNACKS
+                )
+                child:cmd("bwipeout!")
+                H.has(health(child), "OK :Parley list shows the threads in a snacks.nvim picker")
+            end
+        end,
+    },
+    {
         "reports which list :Parley submit shows the pending comments in",
         function()
             local p = H.project({ ["a.lua"] = numbered(5) })

@@ -146,9 +146,10 @@ the pattern a structural choice follows, or say that folke has none.
   it answered saying so, and waited for with `flow:ask`, the question behind `flow:select`; else in one `confirm()`
   question that holds the whole list, with the forge's `events` as buttons (`Util.choose`, beside post all's
   `Util.ask`). The whole list is submitted, never a subset chosen in the picker. That
-  module is the only one that requires snacks, lazily, as sidekick keeps a picker's calls in a module of their own
-  (`lua/sidekick/cli/picker/snacks.lua`) chosen by an option and by what loads (`M.get` in
-  `lua/sidekick/cli/picker/init.lua`), so parley runs without snacks. Then the summary as snacks takes the body
+  module requires snacks only when the list is shown, as `lua/parley/list.lua` does ("A list of threads"), as sidekick
+  keeps a picker's calls in a module of their own (`lua/sidekick/cli/picker/snacks.lua`) chosen by an option and by
+  what loads (`M.get` in `lua/sidekick/cli/picker/init.lua`), so parley runs without snacks; whether snacks and its
+  picker can be required is `Util.has_snacks`. Then the summary as snacks takes the body
   (`edit = "body-file"`): in a scratch window of several lines, markdown, asked with `flow:edit` (`Util.edit` through
   the flow, as `flow:select` wraps `vim.ui.select`). snacks opens `Snacks.scratch` in a float over the foot of the
   current window, or of a picker's preview, and submits its text on `<c-s>`; the summary needs nothing but Neovim, so
@@ -166,6 +167,24 @@ the pattern a structural choice follows, or say that folke has none.
   `lua/parley/forge/write.lua`. A write that fetches even when its write call failed fetches through `Fetch.dir` itself,
   beside `Write.fetch_after`: a delete the forge answers with a 404 (the comment was submitted or deleted), and a submit
   that sent a summary, which the forge may hold as a pending comment however the submit ended.
+- **A list of threads:** `:Parley list [ai|review]` (`actions.list`, `lua/parley/list.lua`) lists every thread of a
+  kind, or of both, in the current buffer's thread folder (`Threads.all`, as `send_all` finds it), by path, then line,
+  then id. Not under `forge/`, as AI threads are listed too. Each item is the thread's label, `path:line` (the line an
+  attached buffer of its file places it on, else as saved), its header's words (`Render.title`) and its first message's
+  first line after its author, and carries the whole thread as its preview text (each message under its name as
+  `Render.author` draws it, the unsent reply under `Render.DRAFT`), as snacks' `vim.lua` sources do
+  (`lua/snacks/picker/source/vim.lua`). In a snacks picker when `Util.has_snacks` says so, its input kept so typing
+  filters and the keys that would open an item's file turned off, else in `vim.ui.select`, one line an item; no option
+  chooses, as sidekick's `M.get` (`lua/sidekick/cli/picker/init.lua`) takes whichever picker loads. Its confirm closes
+  the picker and answers on the next turn of the loop, as `Snacks.picker.select` does
+  (`lua/snacks/picker/select.lua`). Going to the thread is `actions`' `go_to`, after trouble's `M:jump`
+  (`lua/trouble/view/init.lua`: `bufadd`, `bufload`, `buflisted`, `m'`, `nvim_win_set_buf` in the code window), a window
+  of the tab that already shows the thread being reused as snacks' `jump` action reuses one
+  (`lua/snacks/picker/actions.lua`), then landing as `jump` does (`zv`, `View.show_block`, `View.refresh`), from a
+  thread float after `View.leave`. A thread with no line to go to is listed with why. Chosen, one whose file is
+  missing ("file missing"), or that is on the old side of a diff ("old side") and shown in no window of the tab, is
+  only warned of; one whose commit is missing ("commit not in this repo", known once an attached buffer of its file
+  could not place it) opens its file on the line it was saved on, with a warning.
 - **A deadline on a wait:** sidekick `lua/sidekick/cli/terminal.lua` (`M:start`'s `ready` timer, with a deadline). A
   write flow's `flow:call` waits for each forge answer under a timer of its own ("A sequence of asynchronous calls").
 - **A sequence of asynchronous calls:** folke has no single way. snacks waits in a coroutine only inside a picker's
@@ -447,7 +466,8 @@ they do not need; persistence.nvim is two files and is still a complete folke pl
 
 parley: `init.lua` (`setup`, forwarding to `actions.lua`), `config.lua`, `util.lua`, `health.lua`, `attach.lua`
 (the autocommands that attach code buffers to their threads), one module per store or service (`threads`, `pane`,
-`store`, `watch`, `carry`, `format`, `merge`, `agent`), `cli.lua` (the command-line tool's commands), `keys.lua`,
+`store`, `watch`, `carry`, `format`, `merge`, `agent`), `list.lua` (the list of a thread folder's threads `:Parley
+list` shows, in a snacks picker or `vim.ui.select`), `cli.lua` (the command-line tool's commands), `keys.lua`,
 `command.lua` (`:Parley`), and `view/` for drawing: `view/init.lua` (the autocommands that keep threads drawn),
 `view/code_win.lua` and `view/thread_buf.lua` (the classes of section 15), `view/layout.lua`, `view/render.lua`,
 `view/highlights.lua` and `view/workarounds.lua`, and `forge/` for reading and writing a forge's review threads:
@@ -460,8 +480,8 @@ file is opened), `forge/write.lua` (the steps every write flow shares), `forge/p
 a general comment, to the pending review or as a comment, an edit of a pending comment, and post all),
 `forge/pending.lua` (deleting a pending comment on its forge, and discarding a reply, which for an edit of a pending
 comment may fetch the comment back; taking one back to edit is in `actions` and `threads`), `forge/submit.lua`
-(submitting the pending review), `forge/review_list.lua` (the list a submit shows in a snacks picker, the only module
-that requires snacks), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
+(submitting the pending review), `forge/review_list.lua` (the list a submit shows in a snacks picker; it and `list.lua`
+are the only modules that require snacks, each only when its list is shown), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
 forge's unified diff read to pair a line's old and new numbers), `forge/http.lua` (a request through `curl`),
 `forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
 `forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/` (`init.lua`, the provider and its write payloads;
@@ -469,7 +489,8 @@ forge's unified diff read to pair a line's old and new numbers), `forge/http.lua
 line of a diff). A module outside `forge/` reaches a forge feature by requiring `parley.forge.<module>` inside the
 function that uses it, as flash `commands.lua` returns `require("flash.plugins.treesitter").jump(opts)`: `actions` so
 requires `parley.forge.post`, `parley.forge.pending`, `parley.forge.submit` and `parley.forge.resolve`, `health`
-`parley.forge.remote`, `parley.forge.token` and `parley.forge.review_list`, and `config` `parley.forge.review_list`.
+`parley.forge.remote`, `parley.forge.token` and `parley.forge.review_list`. `actions` requires `parley.list` the same
+way, though it is not a forge module.
 `forge/init.lua` keeps four forwards: `fetch`, for `:Parley fetch`; `setup`, called by parley's `setup`; `refetched`,
 which `actions` asks before deleting a review thread; and `apply`, which only tests call. The steps every write flow
 shares (where it writes, asking for the request and refusing one not open, reading a write call's answer and whether

@@ -1,4 +1,5 @@
 local Agent = require("parley.agent")
+local Carry = require("parley.carry")
 local CodeWin = require("parley.view.code_win")
 local Forge = require("parley.forge")
 local Format = require("parley.format")
@@ -281,6 +282,89 @@ function M.jump(direction)
     vim.cmd("normal! zv")
     View.show_block(win, target)
     View.refresh(false)
+end
+
+--- Goes to `item`'s thread from the list, as `jump` lands on a thread: to its code line in the code window, opening its
+--- file there first, as trouble's `M:jump` opens an item's file (`lua/trouble/view/init.lua`), a buffer of it reused. A
+--- thread that is not placed in its file leaves the cursor on the line it was saved on, and says why; one on the old
+--- side of a diff is gone to only in a window of this tab that shows it.
+---@param item parley.ListItem
+---@param toplevel string the checkout the list was of
+local function go_to(item, toplevel)
+    local thread = Threads.get(item.thread.rt.dir, item.thread.id)
+    if not thread then
+        return Util.warn("this thread was deleted after the list was made")
+    end
+    local win, buf, inside = where()
+    if inside then
+        View.leave(anchor(buf, inside))
+    end
+    if not Threads.range(buf, thread) then
+        -- A window of this tab that shows the thread is gone to, as snacks' `jump` action reuses one
+        -- (`lua/snacks/picker/actions.lua`): a diffview pane of either side, say.
+        local shown
+        for _, other in ipairs(api.nvim_tabpage_list_wins(0)) do
+            if api.nvim_win_get_config(other).relative == "" and Threads.range(api.nvim_win_get_buf(other), thread) then
+                shown = other
+                break
+            end
+        end
+        if shown then
+            win, buf = shown, api.nvim_win_get_buf(shown)
+            api.nvim_set_current_win(win)
+        elseif thread.side == "old" then
+            return Util.warn(
+                ("this thread is on the old side of a diff of %s: open the diff to see it"):format(item.path)
+            )
+        else
+            local file = vim.fs.joinpath(toplevel, thread.path)
+            if fn.filereadable(file) == 0 then
+                return Util.warn(("%s is not in this checkout"):format(item.path))
+            end
+            buf = fn.bufadd(file)
+            fn.bufload(buf)
+            vim.bo[buf].buflisted = true
+            api.nvim_win_call(win, function()
+                vim.cmd("normal! m'")
+            end)
+            api.nvim_win_set_buf(win, buf)
+            api.nvim_set_current_win(win)
+            if not attached(buf) then
+                return
+            end
+        end
+    end
+    local _, target = Threads.range(buf, thread)
+    if not target then
+        target = math.min(thread.last, api.nvim_buf_line_count(buf))
+        Util.warn(("this thread is not shown in %s: %s"):format(item.path, Carry.NO_COMMIT))
+    end
+    api.nvim_win_set_cursor(win, { target, 0 })
+    vim.cmd("normal! zv")
+    View.show_block(win, target)
+    View.refresh(false)
+end
+
+--- Lists the threads of `kind` ("ai" or "review"; every thread when nil) of the current buffer's thread folder, their
+--- files open or not, and goes to the one chosen.
+---@param kind? "ai"|"review"
+function M.list(kind)
+    if kind ~= nil and not KINDS[kind] then
+        Util.error(("unknown kind %q, use one of: ai, review"):format(kind))
+        return
+    end
+    local _, buf = where()
+    local info = Pane.of(buf)
+    if not info then
+        Util.warn("this buffer is not a file in a git repository")
+        return
+    end
+    -- A reply in a thread buffer that its thread does not hold yet counts.
+    ThreadBuf.push_all()
+    local toplevel = info.toplevel
+    require("parley.list").show(info, kind, function(item)
+        go_to(item, toplevel)
+    end)
 end
 
 --- Resolves the thread under the cursor, or unresolves it when it is resolved: a fetched review thread on its forge
