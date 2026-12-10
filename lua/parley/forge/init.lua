@@ -109,8 +109,9 @@ local M = {}
 ---   unknown? }` when they were published but an approval made as a second call failed, `unknown` true when it may
 ---   have been made all the same (a 5xx, or no answer). Its `unsent` also covers a submit that never sent its publish,
 ---   as the summary's pending comment was answered with no id or its outcome is unknown: nothing was published. A
----   submit whose publish was refused or never sent after it added the summary as a pending comment says so at the end
----   of its error.
+---   submit that failed after it added the summary as a pending comment, or may have, gives `{ summary_left = true }`
+---   with its error, as the summary is then in the next `pending` list; one whose publish was refused or never sent
+---   after it added the summary says so at the end of its error.
 ---@class parley.Forge
 ---@field name string its key in `M.forges` and in thread files, set by `M.register`
 ---@field title string the forge's name for messages

@@ -291,7 +291,7 @@ return {
         end,
     },
     {
-        "a summary not sent, or whose submit failed, fills the next summary window, until a submit is done or unknown",
+        "a summary not sent, or failed and not left pending, fills the next summary window until a submit goes out",
         function()
             local first, second = { "First go", "at it" }, { "Second go" }
             -- Refused as the pending comments changed, then cancelled: both keep it.
@@ -322,6 +322,13 @@ return {
                     H.eq(submit_in_window(p, nil, "q!").lines, { "" })
                 end
             )
+            -- Failed with the summary left pending on the forge, where the next list holds it: dropped.
+            local left = { call = "submit", err = "HTTP 422", status = 422, nth = 1, result = { summary_left = true } }
+            with_forge({ pending = { PENDING_50 }, fail = left }, function(p)
+                submit_in_window(p, first, "wq")
+                H.eq(notes[1], { "parley: could not submit your review of #7: HTTP 422", ERROR })
+                H.eq(submit_in_window(p, nil, "q!").lines, { "" })
+            end)
             -- Of unknown outcome: dropped.
             with_forge(
                 { pending = { PENDING_50 }, fail = { call = "submit", err = "HTTP 502", status = 502, nth = 1 } },

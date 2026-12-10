@@ -719,7 +719,7 @@ return {
                 local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
                 local msg = "the answer named no pending comment for the summary, so nothing was published; your "
                     .. "summary may have been added as a pending comment"
-                H.eq(got, { n = 4, nil, msg, nil, true })
+                H.eq(got, { n = 4, { summary_left = true }, msg, nil, true })
                 H.eq(Write.outcome(got[2], got[3], got[4]), "failed")
             end)
             H.eq(#requests, 1)
@@ -728,7 +728,7 @@ return {
                 requests = with_routes({ ["POST " .. DRAFT_NOTES] = res }, function()
                     local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
                     local msg = "%s, so nothing was published; your summary may have been added as a pending comment"
-                    H.eq(got, { n = 4, nil, msg:format(res.err), res.status, true })
+                    H.eq(got, { n = 4, { summary_left = true }, msg:format(res.err), res.status, true })
                     H.eq(Write.outcome(got[2], got[3], got[4]), "failed")
                 end)
                 H.eq(#requests, 1)
@@ -736,21 +736,22 @@ return {
         end,
     },
     {
-        "a publish refused or not sent after the summary was added says the summary is pending; one unknown does not",
+        "a publish failed after the summary was added gives summary_left; refused or not sent, it says it is pending",
         function()
             local url = DRAFT_NOTES .. "/bulk_publish"
             local review = { event = "approve", summary = { "s" }, ids = { 901 } }
             local added = { status = 201, json = draft_note(910, "s") }
             local left = "; your summary was added as a pending comment"
+            local held = { summary_left = true }
             for _, case in ipairs({
-                { res = { status = 422, err = "HTTP 422" }, want = { n = 4, nil, "HTTP 422" .. left, 422 } },
+                { res = { status = 422, err = "HTTP 422" }, want = { n = 4, held, "HTTP 422" .. left, 422 } },
                 {
                     res = { err = "curl failed (7)", unsent = true },
-                    want = { n = 4, nil, "curl failed (7)" .. left, nil, true },
+                    want = { n = 4, held, "curl failed (7)" .. left, nil, true },
                 },
-                -- Unknown: the summary may have been published with the rest.
-                { res = { status = 500, err = "HTTP 500" }, want = { n = 4, nil, "HTTP 500", 500 } },
-                { res = { err = "curl failed (28)" }, want = { n = 4, nil, "curl failed (28)" } },
+                -- Unknown: the summary may have been published with the rest, or may be pending still.
+                { res = { status = 500, err = "HTTP 500" }, want = { n = 4, held, "HTTP 500", 500 } },
+                { res = { err = "curl failed (28)" }, want = { n = 4, held, "curl failed (28)" } },
             }) do
                 local routes = { ["POST " .. DRAFT_NOTES] = added, ["POST " .. url] = case.res }
                 local requests = with_routes(routes, function()

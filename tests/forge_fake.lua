@@ -18,8 +18,8 @@ local Fake = {}
 ---@field approval_unknown? boolean with `not_approved`, the answer also holds `unknown = true`, as when the approval
 ---may have been made
 ---@field diffs? parley.ForgeFileDiff[] the files `diff` gives, none by default
----@field fail? { call: string, err: string, status?: integer, unsent?: boolean, nth?: integer } the call named fails
----with these: every call of that name, or only the `nth`
+---@field fail? { call: string, err: string, status?: integer, unsent?: boolean, nth?: integer, result?: table } the
+---call named fails with these, and `result` given with the error: every call of that name, or only the `nth`
 ---@field env? fun(host: string): string|nil the forge's token from the environment
 ---@field hold? string the call named answers only when the test calls the function it adds to `Fake.held`
 
@@ -54,7 +54,7 @@ function Fake.install(spec)
         local function give()
             local fail = spec.fail
             if fail and fail.call == name and (not fail.nth or fail.nth == nth) then
-                cb(nil, fail.err, fail.status, fail.unsent)
+                cb(vim.deepcopy(fail.result), fail.err, fail.status, fail.unsent)
             elseif value == nil then
                 cb(nil, "HTTP 404", 404)
             else

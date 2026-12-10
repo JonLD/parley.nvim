@@ -427,7 +427,7 @@ function M.submit(conn, request, review, cb)
                 -- it may have been published with the rest.
                 local refused = Http.refused(status, unsent)
                 local left = summary_added and refused and "; your summary was added as a pending comment" or ""
-                return cb(nil, err .. left, status, unsent)
+                return cb(summary_added and { summary_left = true } or nil, err .. left, status, unsent)
             elseif review.event == "approve" then
                 return approve()
             end
@@ -448,7 +448,7 @@ function M.submit(conn, request, review, cb)
         if not id then
             local why = err or "the answer named no pending comment for the summary"
             local msg = "%s, so nothing was published; your summary may have been added as a pending comment"
-            return cb(nil, msg:format(why), status, true)
+            return cb({ summary_left = true }, msg:format(why), status, true)
         end
         table.insert(ids, id)
         publish(true)

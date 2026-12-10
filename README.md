@@ -486,11 +486,12 @@ the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the 
 summary of several lines, in markdown. Closed saved (`:wq`, `:x`), it submits with the text last written as the summary
 (none when it is blank); closed with changes not saved (`:q!`), it submits nothing. The window opens unsaved, so closing
 it untouched needs `:q!`. A summary written for a submit that was not sent, or that failed, fills the window the next
-time you submit that merge request, until a submit is done or may have been. Before publishing, it reads your pending
-comments again, and if they are not those listed, it publishes nothing and says to submit again. Then it publishes those
-listed in one go and says so (`submitted your review of !13: 3 comments, approved`), and fetches the folder: each
-pending comment becomes a posted one, and a pending new review thread's file moves onto the review thread its submit
-published, without a second file. When the outcome is unknown, the fetch after tells.
+time you submit that merge request, until a submit is done or may have been; not one the forge kept as a pending comment
+when the submit failed, as the list then holds it. Before publishing, it reads your pending comments again, and if they
+are not those listed, it publishes nothing and says to submit again. Then it publishes those listed in one go and says
+so (`submitted your review of !13: 3 comments, approved`), and fetches the folder: each pending comment becomes a posted
+one, and a pending new review thread's file moves onto the review thread its submit published, without a second file.
+When the outcome is unknown, the fetch after tells.
 
 On GitLab, a submit publishes the draft notes listed with one bulk publish, then for `Approve` approves the merge
 request; if that approval is refused, parley warns that the review was submitted but not approved, and why, and if it

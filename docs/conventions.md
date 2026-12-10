@@ -141,7 +141,8 @@ the pattern a structural choice follows, or say that folke has none.
   text last written, and closed with changes unsaved, nothing, and the submit stops. snacks closes its scratch window
   and deletes its body only once the request succeeded (`M._run`'s callback); parley's window ends when it closes, so
   `submit.lua` keeps the lines last written, by thread folder and request, and fills the next summary window with them,
-  until a submit is done or of unknown outcome. It then reads `pending` again, refusing a set of ids other than the one
+  until a submit is done or of unknown outcome, or failed with the summary left pending on the forge (the provider's
+  `summary_left`), as the next list holds it. It then reads `pending` again, refusing a set of ids other than the one
   listed, before it calls `submit`. snacks keeps `M._run` beside its actions, in its one module of writes; parley's
   writes are in several modules, so the steps they share (`Write.target` and `Write.unfetched`, where a write goes or
   why it cannot; `Write.request` and `Write.open_request`; `Write.outcome` and `Write.reached`; `Write.fetch_after`;
@@ -1305,10 +1306,11 @@ parley:
   the thread folders looked at for a first-open fetch this session, whatever the answer, with when a failed one ended,
   so it is tried again after five minutes. `forge/write.lua`, `forge/post.lua`, `forge/pending.lua` and
   `forge/resolve.lua` keep no state of their own, and `forge/submit.lua` only the summary last written for each thread
-  folder's request whose submit was not sent or failed, so the next summary window opens holding it (module-local
-  `kept`, gone with Neovim): each write's job (`parley.PostJob`, `parley.DeleteJob`, `parley.SubmitJob`,
-  `parley.ResolveJob`, each a `parley.WriteJob`) lives in its flow's `run` and `done`, and what must outlast Neovim, the
-  posting mark and the edit of a pending comment (`editing`), is in the thread file.
+  folder's request whose submit was not sent, or failed with the summary not left pending on the forge, so the next
+  summary window opens holding it (module-local `kept`, gone with Neovim): each write's job (`parley.PostJob`,
+  `parley.DeleteJob`, `parley.SubmitJob`, `parley.ResolveJob`, each a `parley.WriteJob`) lives in its flow's `run` and
+  `done`, and what must outlast Neovim, the posting mark and the edit of a pending comment (`editing`), is in the thread
+  file.
 - `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
   connection, the folder's count of writes started when its run began, the timer of the write call it waits for
   (the write limit), and the last question it asked with `flow:select` or `flow:edit` (`parley.FlowQuestion`), whose

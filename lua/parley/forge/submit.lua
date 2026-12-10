@@ -25,9 +25,9 @@ local EVENTS = {
 -- How the summary window is finished, as its footer says.
 local SUMMARY_FOOTER = "closed saved (:wq) submits what was written; closed unsaved (:q!) cancels"
 
--- The summary last written for a submit of each thread folder's request that was not sent, or failed, by folder then
--- request number: the next summary window for that request opens holding it, as snacks keeps its body until the
--- request succeeds.
+-- The summary last written for a submit of each thread folder's request that was not sent, or failed with the summary
+-- not left pending on the forge, by folder then request number: the next summary window for that request opens
+-- holding it, as snacks keeps its body until the request succeeds.
 ---@type table<string, table<integer, string[]>>
 local kept = {}
 
@@ -314,7 +314,8 @@ local function run(flow, job)
     job.sent = true
     local result, err, status, unsent = flow:call("submit", request, review)
     job.outcome = Write.outcome(err, status, unsent)
-    if job.outcome ~= "failed" then
+    -- A summary the forge holds, or may hold, as a pending comment is in the next list: kept, it would go out twice.
+    if job.outcome ~= "failed" or (type(result) == "table" and result.summary_left) then
         keep(job.dir, job.number, nil)
     end
     if job.outcome == "failed" then
