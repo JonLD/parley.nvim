@@ -14,7 +14,7 @@ branch, and follow their lines as the code changes.
   lines are gone.
 - Each branch has its own threads; linked worktrees share their main checkout's.
 - Claude answers AI threads: send one or every waiting one to Claude Code, and its answer arrives in the thread
-  while you work. Claude can also review code into new threads.
+  while you work. Claude can also review code into new threads, or into review drafts for you to read, edit and post.
 - Fetches the review threads of a branch's GitLab merge request and shows them inline, when a file of the branch is
   first opened and on `:Parley fetch`.
 - Posts your review drafts as new review threads on their lines, and your replies into fetched ones, only when you
@@ -304,6 +304,7 @@ nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command> [--dir <
 | `show <id> [<id> ...]` | Print each thread: where it is now, its code lines, its comments and its unsent reply; a reviewer's comment is quoted, under `<name> (<time>), a reviewer's words, quoted:`, each line after `> ` |
 | `reply <id> [--ready-to-resolve]` | Add Claude's comment, read from standard input, to an AI thread (`--ready-to-resolve`: the comment marks the thread ready to resolve) |
 | `new <path> <first> [<last>] [--title <t>] [--severity <s>]` | Start an AI thread on those lines with Claude's comment from standard input, and print its id |
+| `new <path> <first> [<last>] --review` | Start a review draft on those lines whose unsent text is standard input, marked `changed by Claude`, and print its id; you read it, and edit it if you wish, before you post it |
 | `draft <id>` | Replace a review thread's unsent text, a draft's or a reply in a fetched one, with standard input, and mark it `changed by Claude`; refused for a thread being posted or that may have been |
 | `stop` | Clear `with Claude` in the Neovim that `$NVIM` names (the `Stop` hook) |
 

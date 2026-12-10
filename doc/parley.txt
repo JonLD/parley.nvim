@@ -451,7 +451,12 @@ inside a repo, as below. Any command also takes `--dir <base folder>`. >
     new <path> <first> [<last>] [--title <t>] [--severity <s>]
                        Start an AI thread on those lines with Claude's
                        comment from standard input, and print its id.
-    draft <id>         Replace a review thread's unsent text, a draft's or a
+    new <path> <first> [<last>] --review
+                       Start a review draft on those lines whose unsent text
+                       is standard input, marked "changed by Claude", and
+                       print its id. You read it, and edit it if you wish,
+                       before you post it.
+    draft <id>        Replace a review thread's unsent text, a draft's or a
                        reply in a fetched one, with standard input, and mark
                        it "changed by Claude". Refused for a thread being
                        posted or that may have been.

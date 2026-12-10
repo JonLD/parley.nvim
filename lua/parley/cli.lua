@@ -9,7 +9,7 @@ local M = {}
 --- The tool interface this code provides, { major, minor }, which the skill's parley.lua checks before running a
 --- command. A new command or flag raises the minor; removing or changing one raises the major and resets the minor.
 --- Change `NEEDS` in claude/skills/parley/parley.lua to match.
-M.INTERFACE = { 2, 2 }
+M.INTERFACE = { 2, 3 }
 
 --- Where the tool reads and writes.
 ---@class parley.CliIO
@@ -429,21 +429,26 @@ function M.commands.draft(run, args)
     end)
 end
 
-local NEW_USAGE = "new takes <path> <first> [<last>] [--title <t>] [--severity <s>]"
+local NEW_USAGE = "new takes <path> <first> [<last>], then [--title <t>] [--severity <s>] or --review"
 local NEW_FLAGS = { ["--title"] = "title", ["--severity"] = "severity" }
 
---- Starts an AI thread on lines of a file in the checkout, with Claude's comment from standard input, and prints its
---- id.
+--- Starts a thread on lines of a file in the checkout and prints its id: an AI thread with Claude's comment from
+--- standard input, or with `--review` a review draft whose unsent text that is, marked changed by Claude and stamped
+--- with the forge serving the checkout when parley knows one.
 function M.commands.new(run, args)
     local given, opts = {}, {}
     local i = 1
     while i <= #args do
         local a = args[i]
-        if NEW_FLAGS[a] then
+        if a == "--review" then
+            opts.review = true
+            i = i + 1
+        elseif NEW_FLAGS[a] then
             if not args[i + 1] then
                 return fail(run.io, a .. " needs a value")
             end
             opts[NEW_FLAGS[a]] = args[i + 1]
+            opts.flag = opts.flag or a
             i = i + 2
         elseif vim.startswith(a, "--") then
             return fail(run.io, "new does not take " .. a)
@@ -451,6 +456,10 @@ function M.commands.new(run, args)
             table.insert(given, a)
             i = i + 1
         end
+    end
+    if opts.review and opts.flag then
+        local why = "new --review does not take %s: reviewers see only the comment, so say it there"
+        return fail(run.io, why:format(opts.flag))
     end
     local path, first_arg, last_arg = given[1], given[2], given[3] or given[2]
     local numbers = first_arg and first_arg:match("^%d+$") and last_arg:match("^%d+$")
@@ -488,7 +497,7 @@ function M.commands.new(run, args)
     if not snapshot then
         return fail(run.io, snapshot_err)
     end
-    local thread = Format.new({
+    local fields = {
         id = Store.new_id(),
         kind = "ai",
         path = file:sub(#prefix + 1),
@@ -499,7 +508,13 @@ function M.commands.new(run, args)
         title = opts.title,
         severity = opts.severity,
         comments = { Format.comment("Claude", lines) },
-    })
+    }
+    if opts.review then
+        fields.kind, fields.comments, fields.reply, fields.changed_by_claude = "review", {}, lines, true
+        -- The tool reads no forge.hosts, so a forge known only from there is not found: posting stamps the draft then.
+        fields.forge = require("parley.forge").stamp(repo.toplevel)
+    end
+    local thread = Format.new(fields)
     thread.rt = { dir = repo.dir, collapsed = false }
     local saved, save_err = Store.update(repo.dir, thread.id, function(_, there, read_err)
         if there or read_err then

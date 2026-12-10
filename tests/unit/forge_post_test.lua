@@ -1125,6 +1125,51 @@ return {
         end,
     },
     {
+        "a review draft the tool made waits for the cursor, then is posted to the pending review",
+        function()
+            with_post({ mode = false }, function(p)
+                local out = {}
+                local io = {
+                    stdin = function()
+                        return "Claude's comment\n"
+                    end,
+                    out = function(s)
+                        table.insert(out, s)
+                    end,
+                    err = error,
+                }
+                local cwd = vim.fn.getcwd()
+                vim.fn.chdir(p.root)
+                local ran, code =
+                    pcall(require("parley.cli").main, { "new", "a.lua", "6", "--review", "--dir", p.base }, io)
+                vim.fn.chdir(cwd)
+                assert(ran, code)
+                H.eq(code, 0)
+                -- The tool sets parley up for itself.
+                set_forge(p)
+                local id = assert(table.concat(out):match("^([%w%-]+)\n$"))
+                Threads.all(p.dir)
+                Threads.sync_dir(p.dir)
+                local t = assert(Threads.get(p.dir, id))
+                H.eq(
+                    { t.kind, t.reply, t.changed_by_claude, t.forge },
+                    { "review", { "Claude's comment" }, true, STAMP }
+                )
+
+                post(p, t)
+                H.eq(Fake.calls, {})
+                H.eq(notes, { { "parley: " .. Post.CHANGED, vim.log.levels.WARN } })
+
+                Threads.seen(t)
+                post(p, t)
+                H.eq(call_names(), { "request", "diff", "post", "user", "request", "threads" })
+                H.eq({ Fake.calls[3][4].lines, Fake.calls[3][5] }, { { "Claude's comment" }, { pending = true } })
+                local file = assert(on_disk(p, id))
+                H.eq({ file.reply, file.forge.pending, file.comments[1].pending }, { nil, true, true })
+            end)
+        end,
+    },
+    {
         "post all posts every postable draft in path then line order, then fetches once",
         function()
             with_post({}, function(p)

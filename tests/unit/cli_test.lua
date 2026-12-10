@@ -655,9 +655,54 @@ return {
             says("no file nope.lua", "nope.lua", "1", { stdin = "x" })
             says("--title needs a value", "a.lua", "1", "--title")
             says("new does not take --colour", "a.lua", "1", "--colour", "red")
-            says("new takes <path> <first> [<last>] [--title <t>] [--severity <s>]", "a.lua", "x")
-            says("new takes <path> <first> [<last>] [--title <t>] [--severity <s>]", "a.lua", "1", "2", "3")
-            says("new takes <path> <first> [<last>] [--title <t>] [--severity <s>]", "a.lua", "3", "2")
+            local usage = "new takes <path> <first> [<last>], then [--title <t>] [--severity <s>] or --review"
+            says(usage, "a.lua", "x")
+            says(usage, "a.lua", "1", "2", "3")
+            says(usage, "a.lua", "3", "2")
+            H.eq(ok_run(p, "list", "--all"), "")
+        end,
+    },
+    {
+        "new --review starts a review draft changed by Claude, stamped with the checkout's forge",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            H.git(p.root, "remote", "add", "origin", "git@gitlab.example:g/r.git")
+            local out = ok_run(p, "new", "a.lua", "2", "3", "--review", { stdin = "Please rename this.\r\nThanks\n" })
+            local id = out:match("^([%w%-]+)\n$")
+            H.ok(id, out)
+            local saved = on_disk(p, id)
+            H.eq({ saved.kind, saved.path, saved.side, saved.first, saved.last }, { "review", "a.lua", "new", 2, 3 })
+            H.eq({ saved.title, saved.severity, saved.posting }, {})
+            H.eq(saved.comments, {})
+            H.eq({ saved.reply, saved.changed_by_claude }, { { "Please rename this.", "Thanks" }, true })
+            H.eq(saved.forge, { name = "gitlab", host = "gitlab.example", repo = "g/r" })
+            H.eq(heads(ok_run(p, "list")), { id .. " review a.lua:2-3  draft  Please rename this." })
+            H.has(ok_run(p, "show", id), "\nunsent (draft):\nPlease rename this.\nThanks\n")
+        end,
+    },
+    {
+        "new --review leaves the draft unstamped when no forge is known for the checkout",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local id = ok_run(p, "new", "a.lua", "4", "--review", { stdin = "x" }):match("^([%w%-]+)\n$")
+            local saved = on_disk(p, id)
+            H.eq({ saved.kind, saved.forge, saved.reply, saved.changed_by_claude }, { "review", nil, { "x" }, true })
+            H.git(p.root, "remote", "add", "origin", "git@forge.example:g/r.git")
+            id = ok_run(p, "new", "a.lua", "5", "--review", { stdin = "y" }):match("^([%w%-]+)\n$")
+            H.eq({ on_disk(p, id).kind, on_disk(p, id).forge }, { "review", nil })
+        end,
+    },
+    {
+        "new --review refuses a title and a severity",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local function says(msg, ...)
+                local res = tool(p.root, p.base, "new", "a.lua", "1", ...)
+                H.eq({ res.code, res.stdout, res.stderr }, { 1, "", "parley: " .. msg .. "\n" })
+            end
+            local why = "new --review does not take %s: reviewers see only the comment, so say it there"
+            says(why:format("--title"), "--review", "--title", "t", { stdin = "x" })
+            says(why:format("--severity"), "--severity", "major", "--review", { stdin = "x" })
             H.eq(ok_run(p, "list", "--all"), "")
         end,
     },
@@ -828,7 +873,7 @@ return {
             local text = table.concat(H.read(H.root .. "/claude/skills/parley/parley.lua"), "\n")
             local major, minor = text:match("local NEEDS = { (%d+), (%d+) }")
             H.eq({ tonumber(major), tonumber(minor) }, require("parley.cli").INTERFACE)
-            H.eq(require("parley.cli").INTERFACE, { 2, 2 })
+            H.eq(require("parley.cli").INTERFACE, { 2, 3 })
         end,
     },
     {

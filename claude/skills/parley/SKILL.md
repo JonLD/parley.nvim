@@ -1,6 +1,6 @@
 ---
 name: parley
-description: Parley review threads in Neovim (parley.nvim). Use when asked to answer parley threads, or to review code into parley threads.
+description: Parley review threads in Neovim (parley.nvim). Use when asked to answer parley threads, to review code into parley threads, or to draft review comments the user can post to the forge.
 ---
 
 # parley
@@ -54,6 +54,9 @@ stop, and pass that line on to the user.
   been posted: leave that thread as it is and tell the user.
 - `new <path> <first> [<last>] [--title <t>] [--severity <s>]` starts an AI thread on those lines of a file, with
   your comment as its first, and prints its id.
+- `new <path> <first> [<last>] --review` starts a review draft on those lines instead: a new review comment, not
+  posted, whose unsent text is yours, marked as changed by you. It takes no `--title` or `--severity`. It prints the
+  id.
 
 The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `posting or may have been posted` (its
 unsent text is being posted to the forge, or a post may have gone through; `draft` refuses it), `editing` (its
@@ -113,3 +116,20 @@ EOF
 Give every finding a short `--title` and a `--severity` (one word, such as `major`, `minor` or `nit`). A path is
 relative to the working directory, and the lines are the file's lines as it is now. Report the ids `new` printed
 when you are done.
+
+### Review comments the user can post
+
+When the user asks for review comments they can post to the forge ("draft review comments", "review this into
+review threads", "comments I can post"), make each finding a review draft with `new --review` instead of an AI
+thread. A plain "review this code" still makes AI threads.
+
+```sh
+nvim -l "<base directory>/parley.lua" new src/store.lua 120 134 --review <<'EOF'
+This reads the file twice: once here and again in `load`. Could it pass the text it already has?
+EOF
+```
+
+A review draft is posted under the user's name, so write it as their comment to the author of the change: plain, polite
+and to the point, with no title, no severity and no mention of yourself. Reviewers see only its text, so put
+everything they need in it. You cannot post it: the user reads each draft in Neovim, edits it if they wish and posts
+it. Report the ids `new` printed when you are done.
