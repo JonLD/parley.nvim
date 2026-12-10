@@ -4,6 +4,7 @@
 -- `edit_pending` and `delete_pending` from the same file's `edit_comment` and `delete_comment` (their draft note
 -- branches), under the MIT licence in ../ATLAS-LICENSE.
 local Api = require("parley.forge.gitlab.api")
+local Http = require("parley.forge.http")
 local LineCode = require("parley.forge.gitlab.line_code")
 local Map = require("parley.forge.gitlab.map")
 
@@ -413,8 +414,7 @@ function M.submit(conn, request, review, cb)
                 return cb({})
             end
             -- Not refused and maybe sent, as a 5xx or no answer: the approval may have been made.
-            local refused = unsent or (status and status >= 400 and status <= 499)
-            cb({ approved = false, why = err, unknown = not refused or nil })
+            cb({ approved = false, why = err, unknown = not Http.refused(status, unsent) or nil })
         end)
     end
 
@@ -425,7 +425,7 @@ function M.submit(conn, request, review, cb)
             if err then
                 -- Only a publish refused or never sent certainly left the summary pending: after any other failure
                 -- it may have been published with the rest.
-                local refused = unsent or (status and status >= 400 and status <= 499)
+                local refused = Http.refused(status, unsent)
                 local left = summary_added and refused and "; your summary was added as a pending comment" or ""
                 return cb(nil, err .. left, status, unsent)
             elseif review.event == "approve" then
@@ -439,8 +439,7 @@ function M.submit(conn, request, review, cb)
         return publish(false)
     end
     add_draft_note(conn, request, review.summary, {}, function(note, err, status, unsent)
-        local refused = err and (unsent or (status and status >= 400 and status <= 499))
-        if refused then
+        if err and Http.refused(status, unsent) then
             return cb(nil, err, status, unsent)
         end
         -- An add of unknown outcome, or one whose answer names no draft note, may have left the summary pending; the

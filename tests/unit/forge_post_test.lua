@@ -1582,7 +1582,13 @@ return {
                 H.has(why, "may have been posted")
                 t.posting.general = true
                 _, why = Post.can(t)
-                H.has(why, "as a general comment")
+                H.eq(why, "this draft may have been posted as a general comment: check the change request's page")
+                t.posting.pending = true
+                _, why = Post.can(t)
+                H.eq(
+                    why,
+                    "this draft may have been added as a pending general comment: :Parley submit lists it if it was"
+                )
             end)
         end,
     },

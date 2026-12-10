@@ -103,6 +103,23 @@ return {
         end,
     },
     {
+        "a general comment of unknown outcome points to submit's list when pending, else to its page",
+        function()
+            local draft = thread({ kind = "review", comments = {} })
+            draft.posting = { lines = { "off" }, at = "2026-12-08T10:00:00Z", general = true }
+            H.eq(
+                Render.title(draft, 7, 7),
+                "review draft, not posted · may have been posted as a general comment: check its page"
+            )
+            draft.posting.pending = true
+            H.eq(
+                Render.title(draft, 7, 7),
+                "review draft, not posted · may have been added as a pending general comment: :Parley submit lists it "
+                    .. "if it was"
+            )
+        end,
+    },
+    {
         "the title says editing, after the post's state, while the reply is an edit of a pending comment",
         function()
             local pending = { author = "You", time = "t", lines = { "soon" }, forge_id = 9, pending = true }

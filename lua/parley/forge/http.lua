@@ -167,6 +167,16 @@ local function result(out, headers)
     return { status = status, json = json }
 end
 
+--- Whether a failed request certainly wrote nothing: it never reached the forge (`unsent`), or the forge refused it
+--- (`status` a 4xx). Any other failure, a 5xx (a proxy may answer one after the forge acted) or no status, may have
+--- written.
+---@param status integer|nil
+---@param unsent boolean|nil
+---@return boolean
+function M.refused(status, unsent)
+    return unsent == true or (status ~= nil and status >= 400 and status <= 499)
+end
+
 --- Makes the request with curl, giving it the whole request on standard input so no header or body reaches its
 --- arguments. `cb` runs once, on the main loop. Notifies nothing.
 ---@param req parley.HttpRequest

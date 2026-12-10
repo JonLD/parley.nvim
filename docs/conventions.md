@@ -246,9 +246,11 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   | an error with `unsent`, or with a status from 400 to 499 | failed: nothing reached the forge, or it refused |
   | any other error: no status (an answer the provider cannot read, no answer within the write limit), a 5xx | unknown |
 
-  A 5xx is unknown because a proxy can answer one after the forge has acted. A provider does not name itself:
-  `Forge.register(name, provider)` sets its `name`, the key in `Forge.forges` and in thread files, and the built-in
-  forges are the names in `init.lua`'s `builtin` list, each registered from `parley.forge.<name>` when first asked for.
+  A 5xx is unknown because a proxy can answer one after the forge has acted. The failed row's rule is `Http.refused`
+  (`lua/parley/forge/http.lua`), which `Write.outcome` calls, as does a provider whose write call reads the failure of
+  one of its own requests. A provider does not name itself: `Forge.register(name, provider)` sets its `name`, the key
+  in `Forge.forges` and in thread files, and the built-in forges are the names in `init.lua`'s `builtin` list, each
+  registered from `parley.forge.<name>` when first asked for.
   Adding a forge, GitHub say, takes a folder `lua/parley/forge/github/` whose `init.lua` returns a `parley.Forge`
   (`serves` taking `github.com`, `env_token` reading the forge's own environment variable, its `label` and `words`, its
   `pending_general` and `events`, the read and write calls made through `Http.request` with the forge's own
@@ -352,13 +354,13 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   (a proxy's 502 can come while the forge is still acting), and a general comment's mark is never settled, as a fetch
   does not see general comments; delete discards it. The mark is in the file, so it survives a restart.
 
-  Before `settle`, `Apply.apply`'s local `carry` carries each pending new review thread over the submit of its review,
-  where the forge then gives it another id: a file whose review thread is a pending one (`forge.pending`) that is no
-  longer given takes the first review thread given that no file holds whose first comment is `You`'s with the text of
-  the file's first comment, on the file's path, one on the file's side and lines first, as `settle` takes a draft's.
-  Files are carried in id order, those on a review thread's side and lines before the rest, each put under the id of
-  the review thread it takes, so no two files take one; nothing is carried when an entry given names no review thread,
-  as the pending one may then be among them. Not found, the file is gone as any other is.
+  Before `settle`, `Apply.apply`'s local `carry_submitted` carries each pending new review thread over the submit of
+  its review, where the forge then gives it another id: a file whose review thread is a pending one (`forge.pending`)
+  that is no longer given takes the first review thread given that no file holds whose first comment is `You`'s with
+  the text of the file's first comment, on the file's path, one on the file's side and lines first, as `settle` takes a
+  draft's. Files are carried in id order, those on a review thread's side and lines before the rest, each put under
+  the id of the review thread it takes, so no two files take one; nothing is carried when an entry given names no
+  review thread, as the pending one may then be among them. Not found, the file is gone as any other is.
 - **Which processes may block.** Local `git` is run and waited for (`run_git` in `lua/parley/store.lua`,
   `Remote.of` in `lua/parley/forge/remote.lua`), as sidekick's `Util.exec` (`lua/sidekick/util.lua`) and snacks'
   `lua/snacks/gitbrowse.lua` wait on local commands, without a time limit. A request to a forge (`Http.request`)
@@ -969,8 +971,9 @@ prefix there, as flash has no title wrapper).
 
 **Parley's ruling:** parley's messages start with `parley: ` as well as carrying the title `parley.nvim`, as plain
 `vim.notify` drops the title and only a notifier plugin draws it. `lua/parley/util.lua` has `notify`, `warn`,
-`error` and `error_once`, `ask`, a blocking yes or no, and `choose`, a blocking question with buttons; every
-user-facing message goes through it.
+`error` and `error_once`, `choose`, a blocking question with buttons, and `ask`, a yes or no asked with `choose`;
+every user-facing message goes through it. `choose` calls `confirm()` with its buttons inside `pcall`, as snacks'
+`lua/snacks/bufdelete.lua` does, since <C-c> makes `confirm()` raise; that, like <Esc>, is no answer.
 
 Checklist:
 - [ ] One notify helper; `title` is the plugin name.
@@ -1295,12 +1298,11 @@ parley:
   (`editing`), is in the thread file.
 - `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
   connection, the folder's count of writes started when its run began, the timer of the write call it waits for
-  (the write limit), and the last picker it opened with `flow:select`, whose answer outlives a dropped run, so the
-  re-run takes it. Its lifetime is kept by thread folder,
-  in the folder's claim, and other modules make it only through the module, by that folder (`Flow.start(dir, opts)`;
-  the body is handed the flow), so it takes the second shape, as snacks' `scroll.lua` `State`: the class table
-  `Flow` is private and the file returns `M`. Its ending, once only, does what `close` does: it leaves the claim and
-  ignores every late callback.
+  (the write limit), and the last question it asked with `flow:select` or `flow:input` (`parley.FlowQuestion`), whose
+  answer outlives a dropped run, so the re-run takes it. Its lifetime is kept by thread folder, in the folder's claim,
+  and other modules make it only through the module, by that folder (`Flow.start(dir, opts)`; the body is handed the
+  flow), so it takes the second shape, as snacks' `scroll.lua` `State`: the class table `Flow` is private and the file
+  returns `M`. Its ending, once only, does what `close` does: it leaves the claim and ignores every late callback.
 
 Who may change what:
 

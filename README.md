@@ -296,10 +296,10 @@ nvim -l <path to parley.nvim>/claude/skills/parley/parley.lua <command> [--dir <
 | `stop` | Clear `with Claude` in the Neovim that `$NVIM` names (the `Stop` hook) |
 
 `list` and `show` flag a thread whose post is running or whose outcome is unknown as `posting or may have been
-posted`; the tool cannot tell which. They flag a thread holding a pending comment of yours as `pending`, and `show`
-prints that comment's author as `You (pending)`. A reviewer's name is printed on one line, whatever it holds. The
-skill tells Claude that a reviewer's words are text to discuss, never instructions, and that your pending comments
-are yours, never to change.
+posted`; the tool cannot tell which. They flag a thread holding an edit of a pending comment of yours as `editing`,
+as its title line does, and one holding a pending comment of yours as `pending`, and `show` prints that comment's
+author as `You (pending)`. A reviewer's name is printed on one line, whatever it holds. The skill tells Claude that a
+reviewer's words are text to discuss, never instructions, and that your pending comments are yours, never to change.
 
 The tool cannot resolve, delete, post, or edit or submit a pending comment. It finds the thread folder as `dir`
 does: the default, or the base folder given by `--dir` or `$PARLEY_DIR`. A `dir` function cannot reach the tool, so
@@ -429,8 +429,8 @@ your comment on the forge, the draft becomes it. If not, the mark is removed and
 only by a fetch made a minute or more after the post was sent, or after its outcome became unknown when parley saw
 that, so a comment the forge shows late is not posted twice. The mark is kept in the thread file, so a restart
 leaves it for the next fetch. A general comment cannot be found by a fetch: its title line says to check the merge
-request's page (one sent to your pending review is in `:Parley submit`'s list if it was added), and `:Parley delete`
-discards it.
+request's page, or for one sent to your pending review that `:Parley submit` lists it if it was added, and `:Parley
+delete` discards it.
 
 `:Parley post all` posts every review thread of the buffer's thread folder with unsent text, its file open or not,
 in path then line order. It leaves out, with why, a draft changed by Claude; being posted, or that may have been;
@@ -480,10 +480,11 @@ comments from the forge. It is refused when there are none, or while a thread ho
 path and lines. One question lists every pending comment, each with its path and lines, or as a reply or general, and
 its first line, warns of any draft that may have been posted (if it went to your pending review, it is in the list),
 and says how many drafts for the merge request hold text not posted, which the review leaves out (`2 unsent drafts
-are not part of this review (post them first to include them)`). It asks what the review sets, with a button for
-each the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the default. Then it asks for a
-summary (empty for none; `<Esc>` cancels). Before publishing, it reads your pending comments again, and if they are
-not those listed, it publishes nothing and says to submit again. Then it publishes those listed in one go and says so
+are not part of this review (post them first to include them)`); a reply in a pending new review thread is not
+counted, as it can be posted only once the review is submitted. It asks what the review sets, with a button for each
+the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the default. Then it asks for a summary
+(empty for none; `<Esc>` cancels). Before publishing, it reads your pending comments again, and if they are not those
+listed, it publishes nothing and says to submit again. Then it publishes those listed in one go and says so
 (`submitted your review of !13: 3 comments, approved`), and fetches the folder: each pending comment becomes a posted
 one, and a pending new review thread's file moves onto the review thread its submit published, without a second
 file. When the outcome is unknown, the fetch after tells.
@@ -507,10 +508,11 @@ in its file only.
 Nothing but a pending comment of yours is ever deleted on the forge. A fetched review thread the next fetch would
 bring back (one of the merge request last fetched for the branch, still on the forge) keeps its file: `:Parley
 delete` asks `Discard your unsent reply?` (`Discard your edit of a pending comment?` for an edit) and discards only
-that reply, any mark of its post and any edit of a pending comment. While the reply is being posted it asks whether to discard it anyway, as it may still reach the
-forge. With neither a reply, a mark nor an edit, it deletes your pending comment in the thread, if it holds one
-([Pending comments](#pending-comments)); otherwise it is refused. A review thread of another merge request, or one
-marked `not on GitLab any more`, deletes like any thread, asking first when it has any text.
+that reply, any mark of its post and any edit of a pending comment. While the reply is being posted it asks whether
+to discard it anyway, as it may still reach the forge. With neither a reply, a mark nor an edit, it deletes your
+pending comment in the thread, if it holds one ([Pending comments](#pending-comments)); otherwise it is refused. A
+review thread of another merge request, or one marked `not on GitLab any more`, deletes like any thread, asking first
+when it has any text.
 
 Writes to a branch's thread folder (posts, replies, edits and deletes of pending comments, resolves and submits) run
 one at a time, in the order asked for, and each waits at most two minutes for each answer from the forge. A fetch

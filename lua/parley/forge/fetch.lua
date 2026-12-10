@@ -17,7 +17,8 @@ local M = {}
 ---@class parley.FetchOpts
 ---@field number? integer the request to fetch, instead of the branch's or the folder's
 ---@field quiet? boolean say nothing when there is nothing to fetch, and choose no request
----@field after_write? boolean the fetch after a write: say only problems and the posts settled, not what was fetched
+---@field after_write? boolean say only problems and the posts settled, not what was fetched: set for a fetch around a
+--- write (after it, and before a submit), and for the one after a discarded edit of a pending comment
 ---@field done? fun(result: parley.FetchResult|nil, err: string|nil, failed: boolean) called once, when the fetch is
 --- over; `failed` when it failed, not when it was refused or stopped
 ---@field checkout? { toplevel: string, branch: string } the checkout whose branch's request to fetch; without one,

@@ -78,6 +78,8 @@ function M.title(thread, first, last, outdated)
     local post = Format.post_state(thread)
     if post == "running" then
         text = text .. SEP .. "posting"
+    elseif post == "general" and thread.posting.pending then
+        text = text .. SEP .. "may have been added as a pending general comment: :Parley submit lists it if it was"
     elseif post == "general" then
         text = text .. SEP .. "may have been posted as a general comment: check its page"
     elseif post == "unknown" then

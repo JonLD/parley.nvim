@@ -493,6 +493,49 @@ return {
         end,
     },
     {
+        "a reply in a pending new review thread is not counted as unsent, as it cannot be posted before the submit",
+        function()
+            local held_comment = { comment_id = 60, lines = { "second" }, thread_id = "pending-60" }
+            local spec = { pending = { PENDING_50, held_comment } }
+            with_forge(spec, function(p)
+                local held = {
+                    id = "20261208T090000Z-p060",
+                    path = "a.lua",
+                    side = "new",
+                    first = 5,
+                    last = 5,
+                    base = { commit = p.head, path = "a.lua" },
+                    resolved = false,
+                    comments = { { author = "You", lines = { "second" }, forge_id = 60, pending = true } },
+                    forge = vim.tbl_extend(
+                        "force",
+                        STAMP,
+                        { number = 7, thread_id = "pending-60", pending = true, position = { line = 5 } }
+                    ),
+                }
+                table.insert(spec.threads, held)
+                H.eq(Forge.apply(p.dir, assert(Store.read_request(p.dir)), spec.threads).errors, {})
+                Threads.all(p.dir)
+                Threads.sync_dir(p.dir)
+                Threads.set_reply(assert(Threads.get(p.dir, d1(p).id)), { "a reply not posted" })
+                Threads.set_reply(assert(Threads.get(p.dir, held.id)), { "a reply held" })
+                Threads.flush()
+                answering("Cancel", "")
+                submit(p)
+                H.eq(
+                    asked.choose[1][1],
+                    table.concat({
+                        "2 pending comments on #7:",
+                        "  a.lua line 3: first",
+                        "  a.lua line 5: second",
+                        "1 unsent draft is not part of this review (post it first to include it)",
+                        "Submit your review of #7 as:",
+                    }, "\n")
+                )
+            end)
+        end,
+    },
+    {
         "submit on a folder with no request fetched from the checkout's repo says to fetch first, and calls nothing",
         function()
             with_forge({ pending = { PENDING_50 } }, function(p)

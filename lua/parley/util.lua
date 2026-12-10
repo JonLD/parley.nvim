@@ -17,31 +17,17 @@ function M.error(msg)
     M.notify(msg, vim.log.levels.ERROR)
 end
 
---- Asks a yes or no question, blocking until it is answered; only yes is yes, and no is the default. `confirm()`
---- answers itself with its default in Neovim without a UI, so there the answer is read as a key, and anything but "y"
---- is no.
----@param question string
----@return boolean
-function M.ask(question)
-    if #vim.api.nvim_list_uis() > 0 then
-        return vim.fn.confirm(question, "&Yes\n&No", 2) == 1
-    end
-    vim.api.nvim_echo({ { question .. " (y/n) ", "Question" } }, false, {})
-    local ok, key = pcall(vim.fn.getcharstr)
-    vim.api.nvim_echo({ { "" } }, false, {})
-    return ok and key:lower() == "y"
-end
-
 --- Asks `question` with `buttons`, each with "&" before its key, blocking until it is answered, and gives the index of
---- the button chosen, or nil when none was (<Esc>). The last button is the default. Without a UI, as in `ask`, the
---- answer is read as a key: a button's key chooses it, any other key none.
+--- the button chosen, or nil when none was (<Esc>, or <C-c>, which makes `confirm()` raise). The last button is the
+--- default. `confirm()` answers itself with its default in Neovim without a UI, so there the answer is read as a key: a
+--- button's key chooses it, any other key none.
 ---@param question string
 ---@param buttons string[]
 ---@return integer|nil
 function M.choose(question, buttons)
     if #vim.api.nvim_list_uis() > 0 then
-        local index = vim.fn.confirm(question, table.concat(buttons, "\n"), #buttons)
-        return index > 0 and index or nil
+        local ok, index = pcall(vim.fn.confirm, question, table.concat(buttons, "\n"), #buttons)
+        return ok and index > 0 and index or nil
     end
     local labels = vim.tbl_map(function(button)
         return (button:gsub("&", ""))
@@ -58,6 +44,13 @@ function M.choose(question, buttons)
             return index
         end
     end
+end
+
+--- Asks a yes or no question with `choose`; only Yes is yes, and No is the default.
+---@param question string
+---@return boolean
+function M.ask(question)
+    return M.choose(question, { "&Yes", "&No" }) == 1
 end
 
 local said = {}

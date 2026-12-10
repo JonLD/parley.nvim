@@ -37,6 +37,7 @@ local FLAG_ORDER = {
     "draft",
     -- The tool cannot see whether the post is running in a Neovim, so it names both.
     "posting or may have been posted",
+    "editing",
     "pending",
     "ready to resolve",
     "resolved",
@@ -142,6 +143,7 @@ local function flags_of(thread, where)
     set.waiting = is_waiting(thread) or nil
     set.draft = Format.has_reply(thread) or nil
     set["posting or may have been posted"] = thread.posting and true or nil
+    set.editing = thread.editing ~= nil or nil
     set.pending = Format.has_pending(thread) or nil
     set["ready to resolve"] = Format.ready_to_resolve(thread) or nil
     set.resolved = thread.resolved or nil

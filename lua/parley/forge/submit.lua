@@ -2,8 +2,9 @@
 -- of the folder, so a post of unknown outcome settles first, a write flow lists the user's pending comments, asks what
 -- the review sets and for a summary, and publishes the pending comments listed, refusing when they changed since; the
 -- folder is fetched after. What the review sets is asked as post all asks with `Util.ask`, in a blocking question that
--- holds the whole list (`Util.choose`), not with snacks' picker; the summary and the submit itself follow
--- `gh_submit_review`. The only caller of a forge's `pending` and `submit`.
+-- holds the whole list (`Util.choose`), not with snacks' picker. The order, the event then the summary then the submit,
+-- follows `gh_submit_review`; the summary is one line asked with `flow:input`, where snacks opens a body of several
+-- lines. The only caller of a forge's `pending` and `submit`.
 local Fetch = require("parley.forge.fetch")
 local Flow = require("parley.forge.flow")
 local Format = require("parley.format")
@@ -122,7 +123,8 @@ local function unsettled(dir)
 end
 
 --- A line saying how many review drafts of folder `dir` for request `number` hold text not posted, which the review
---- does not include, or nil when none do. A draft whose post may have been made is warned of by `unsettled`.
+--- does not include, or nil when none do. A draft whose post may have been made is warned of by `unsettled`, and a
+--- reply in a pending new review thread is left out, as it cannot be posted until the review is submitted.
 ---@param dir string
 ---@param number integer
 ---@return string|nil
@@ -130,7 +132,8 @@ local function unsent(dir, number)
     local count = 0
     for _, thread in ipairs(Threads.all(dir)) do
         local ours = not Format.is_fetched(thread) or thread.forge.number == number
-        if thread.kind == "review" and ours and Format.has_reply(thread) and not thread.posting then
+        local held = thread.editing == nil and Write.still_pending(thread) ~= nil
+        if thread.kind == "review" and ours and not held and Format.has_reply(thread) and not thread.posting then
             count = count + 1
         end
     end

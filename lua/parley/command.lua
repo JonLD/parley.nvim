@@ -91,6 +91,13 @@ local function names()
     return list
 end
 
+---@return string[]
+local function modes()
+    local list = vim.tbl_keys(MODES)
+    table.sort(list)
+    return list
+end
+
 ---@param cmd vim.api.keyset.create_user_command.command_args
 function M.run(cmd)
     local name = cmd.fargs[1]
@@ -123,9 +130,9 @@ function M.complete(lead, line)
     elseif #args == 2 and args[1] == "send" then
         candidates = { "all" }
     elseif #args == 2 and args[1] == "post" then
-        candidates = { "all", "comment", "pending" }
+        candidates = vim.list_extend({ "all" }, modes())
     elseif #args == 3 and args[1] == "post" and args[2] == "all" then
-        candidates = { "comment", "pending" }
+        candidates = modes()
     else
         return {}
     end

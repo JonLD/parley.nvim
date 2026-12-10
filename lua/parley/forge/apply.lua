@@ -322,7 +322,7 @@ end
 ---@param threads parley.ForgeThread[]
 ---@param request parley.RequestFile
 ---@return table<string, string> carried the id of the pending review thread each file carried was on, by file id
-local function carry(files, given, threads, request)
+local function carry_submitted(files, given, threads, request)
     local carried = {} ---@type table<string, string>
     if not given then
         return carried
@@ -491,7 +491,7 @@ function M.apply(dir, request, threads, opts)
         given[fields.forge.thread_id] = true
     end
 
-    local carried = carry(files, given, threads, request)
+    local carried = carry_submitted(files, given, threads, request)
     local settled, missed = settle(loaded, files, given, threads, request, opts and opts.started)
 
     -- The commit texts the files and the review threads name, read at once rather than one git process each.

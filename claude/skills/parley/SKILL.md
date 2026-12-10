@@ -56,8 +56,10 @@ stop, and pass that line on to the user.
   your comment as its first, and prints its id.
 
 The flags in `list` and `show` are `waiting`, `draft` (it has unsent text), `posting or may have been posted` (its
-unsent text is being posted to the forge, or a post may have gone through; `draft` refuses it), `pending` (it holds
-a pending comment of the user's), `ready to resolve`, `resolved`, `lines removed`, `position unsure`, `outdated` (a
+unsent text is being posted to the forge, or a post may have gone through; `draft` refuses it), `editing` (its
+unsent text is the user's edit of one of their pending comments, taken back with `:Parley edit`, even when emptied;
+posting the edit is the user's, and the pending comment is never yours to touch), `pending` (it holds a pending
+comment of the user's), `ready to resolve`, `resolved`, `lines removed`, `position unsure`, `outdated` (a
 `review` thread's lines were rewritten since it was written), `commit not in this repo` (the commit its lines refer
 to is not in the local repo, so its code lines are not available), `not on <forge> any more`, with the forge's name
 for `<forge>` (a fetched `review` thread deleted on the forge; it is kept only because it holds the user's unsent

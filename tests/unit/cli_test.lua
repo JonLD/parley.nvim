@@ -390,6 +390,26 @@ return {
         end,
     },
     {
+        "list and show flag a thread holding an edit of a pending comment, after posting, also with the reply emptied",
+        function()
+            local p = H.project({ ["a.lua"] = LINES })
+            local forge = { name = "fake", host = "forge.example", repo = "g/r", number = 7, thread_id = "d1" }
+            local comments = { { "Rhea", "q" }, { "You", "soon", { forge_id = 9, pending = true } } }
+            local t = H.seed(p, { path = "a.lua", first = 2, kind = "review", comments = comments, forge = forge })
+            local thread = on_disk(p, t.id)
+            thread.editing = { comment_id = 10 }
+            assert(require("parley.store").save(t.rt.dir, thread, { "l2" }))
+            local flags = "editing, pending"
+            H.eq(heads(ok_run(p, "list")), { ('%s review a.lua:2  %s  Rhea: "q"'):format(t.id, flags) })
+            H.has(ok_run(p, "show", t.id), ("thread %s (review) a.lua lines 2-2  %s\n"):format(t.id, flags))
+            thread.reply = { "new text" }
+            thread.posting = { lines = { "new text" }, at = "2026-12-08T10:00:00Z", comment_id = 10 }
+            assert(require("parley.store").save(t.rt.dir, thread, { "l2" }))
+            flags = "draft, posting or may have been posted, editing, pending"
+            H.eq(heads(ok_run(p, "list")), { ('%s review a.lua:2  %s  Rhea: "q"'):format(t.id, flags) })
+        end,
+    },
+    {
         "show prints several threads in the order given, a line of dashes between them",
         function()
             local p = H.project({ ["a.lua"] = LINES })

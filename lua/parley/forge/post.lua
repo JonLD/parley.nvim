@@ -95,6 +95,8 @@ function M.can(thread)
         return false, "this is an AI thread: only a review thread is posted"
     elseif post == "running" then
         return false, "this draft is being posted"
+    elseif post == "general" and thread.posting.pending then
+        return false, "this draft may have been added as a pending general comment: :Parley submit lists it if it was"
     elseif post == "general" then
         local forge = forge_of(thread)
         local noun = forge and forge.noun or "request"
@@ -622,17 +624,12 @@ function M.one(thread, opts)
         return Util.warn(M.CHANGED)
     end
     local dir = thread.rt.dir
-    local target, stored, why_none = Flow.target(dir, opts.toplevel)
+    local target, number, why_none = Write.target(dir, { toplevel = opts.toplevel, thread = thread, fetched = true })
     if not target then
         return Util.warn(assert(why_none))
     end
-    local other = Write.foreign(thread, target)
-    if other then
-        return Util.warn(other)
-    elseif not stored then
-        return Util.warn(Write.unfetched(assert(why_none)))
-    end
-    local job = new_job(thread, target, Format.is_fetched(thread) and thread.forge.number or stored.number, mode)
+    ---@cast number integer
+    local job = new_job(thread, target, number, mode)
     local failed, why_not = begin(job)
     if failed == "unmarked" then
         return Util.error(assert(why_not))
