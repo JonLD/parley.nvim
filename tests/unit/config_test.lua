@@ -257,7 +257,7 @@ return {
                 { { keys = { down = "" } }, "keys.down", "j" },
                 { { agent = 3 }, "agent", { focus = false } },
                 { { agent = { focus = "yes" } }, "agent.focus", false },
-                { { forge = 3 }, "forge", { hosts = {}, auto_fetch = true, post = "pending" } },
+                { { forge = 3 }, "forge", { hosts = {}, auto_fetch = true, post = "pending", review_list = "auto" } },
                 { { forge = { token = 3 } }, "forge.token", nil },
                 { { forge = { token = "t" } }, "forge.token", nil },
                 { { forge = { token = { "cmd", "--host" } } }, "forge.token", nil },
@@ -267,6 +267,8 @@ return {
                 { { forge = { auto_fetch = "yes" } }, "forge.auto_fetch", true },
                 { { forge = { post = "live" } }, "forge.post", "pending" },
                 { { forge = { post = true } }, "forge.post", "pending" },
+                { { forge = { review_list = "menu" } }, "forge.review_list", "auto" },
+                { { forge = { review_list = false } }, "forge.review_list", "auto" },
             }
             for _, case in ipairs(cases) do
                 local opts, key, default = case[1], case[2], case[3]

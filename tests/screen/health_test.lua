@@ -349,4 +349,30 @@ return {
             H.eq(#lines_with(report, "WARNING could not watch " .. missing), 1)
         end,
     },
+    {
+        "reports which list :Parley submit shows the pending comments in",
+        function()
+            local p = H.project({ ["a.lua"] = numbered(5) })
+            local child = start(p)
+            local report = health(child)
+            H.has(report, "OK submit lists your pending comments in a question, as snacks.nvim is not installed")
+            child:lua([[require("parley.config").forge.review_list = "question"]])
+            child:cmd("bwipeout!")
+            H.has(health(child), "OK submit lists your pending comments in a question\n")
+            child:lua([[require("parley.config").forge.review_list = "picker"]])
+            child:cmd("bwipeout!")
+            report = health(child)
+            H.has(
+                report,
+                'WARNING submit lists your pending comments in a question: forge.review_list is "picker", but '
+                    .. "snacks.nvim cannot be loaded"
+            )
+            local snacks = vim.fn.stdpath("data") .. "/lazy/snacks.nvim"
+            if vim.fn.isdirectory(snacks) == 1 then
+                child:lua([[vim.opt.rtp:prepend(...)]], snacks)
+                child:cmd("bwipeout!")
+                H.has(health(child), "OK submit lists your pending comments in a snacks.nvim picker")
+            end
+        end,
+    },
 }

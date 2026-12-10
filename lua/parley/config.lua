@@ -20,12 +20,14 @@ local M = {}
 ---@field hosts? table<string, string>
 ---@field auto_fetch? boolean
 ---@field post? "pending"|"comment"
+---@field review_list? "auto"|"picker"|"question"
 
 ---@class parley.ForgeConfig
 ---@field token parley.TokenSource|table<string, string|parley.TokenSource>|nil
 ---@field hosts table<string, string>
 ---@field auto_fetch boolean
 ---@field post "pending"|"comment"
+---@field review_list "auto"|"picker"|"question"
 
 ---@class parley.AgentOpts
 ---@field send? fun(prompt: string): boolean, string|nil
@@ -108,6 +110,12 @@ local defaults = {
         -- :Parley submit; "comment" posts it at once, for everyone.
         -- :Parley post pending and :Parley post comment choose once.
         post = "pending",
+        -- How :Parley submit lists your pending comments before you
+        -- choose Comment, Approve or Request changes: "picker" in a
+        -- snacks.nvim picker, each comment's text in its preview;
+        -- "question" in a confirm() question; "auto" the picker when
+        -- snacks.nvim is installed, else the question.
+        review_list = "auto",
     },
 }
 
@@ -117,6 +125,10 @@ local options
 --- What the last `setup` found wrong with the options it was given; `:checkhealth parley` lists them.
 ---@type { key: string, msg: string }[]
 M.issues = {}
+
+-- Why `forge.review_list = "picker"` is not followed.
+local NO_SNACKS = 'opts.forge.review_list is "picker", but snacks.nvim cannot be loaded: :Parley submit asks with a '
+    .. "question instead"
 
 local TOKEN_FORMS = "a function, a command with {host} in it, or a table of hosts to a token, a function or a command"
 
@@ -244,6 +256,11 @@ local function check(opts)
         then
             forge.post = fresh.forge.post
         end
+        local list = forge.review_list
+        local lists = { auto = true, picker = true, question = true }
+        if not expect("forge.review_list", lists[list] == true, '"auto", "picker" or "question"', list) then
+            forge.review_list = fresh.forge.review_list
+        end
     end
 
     if not expect("keys", type(opts.keys) == "table", "a table of keys", opts.keys) then
@@ -259,7 +276,8 @@ local function check(opts)
 end
 
 --- Deep-merges `opts` over the defaults, checks the result, stores it as the settings and returns it. Wrong values
---- are replaced by their defaults and reported in one notification.
+--- are replaced by their defaults and reported in one notification. `forge.review_list = "picker"` without snacks is
+--- kept, and warned of.
 ---@param opts? parley.Opts
 ---@return parley.Config
 function M.setup(opts)
@@ -272,6 +290,10 @@ function M.setup(opts)
             table.insert(lines, ("opts.%s: %s"):format(issue.key, issue.msg))
         end
         require("parley.util").error(table.concat(lines, "\n"))
+    end
+    -- A right value that cannot be followed: kept, and not an issue.
+    if options.forge.review_list == "picker" and not require("parley.forge.review_list").has_snacks() then
+        require("parley.util").warn(NO_SNACKS)
     end
     return options
 end

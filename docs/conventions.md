@@ -131,14 +131,24 @@ the pattern a structural choice follows, or say that folke has none.
   `delete_pending` follow atlas's `edit_comment` and `delete_comment`. Submitting is `gh_submit_review`
   (`lua/parley/forge/submit.lua`): snacks asks the event with a picker, then the summary (`edit = "body-file"`), then
   posts the review's event. parley first fetches the folder (`Fetch.dir`, whose `done` starts the submit's write flow),
-  so a post of unknown outcome settles, then reads the forge's `pending` list, and asks the event in one `confirm()`
-  question that holds the whole list, with the forge's `events` as buttons (`Util.choose`, beside post all's `Util.ask`;
-  a ruling), then the summary as snacks takes the body (`edit = "body-file"`): in a scratch window of several lines,
-  markdown, asked with `flow:edit` (`Util.edit` through the flow, as `flow:select` wraps `vim.ui.select`). snacks opens
-  `Snacks.scratch` in a float over the foot of the current window, or of a picker's preview, and submits its text on
-  `<c-s>`; parley needs nothing but Neovim, so `Util.edit` opens a float of its own, across the foot of the editor, as
-  no picker sits beside it. Its buffer opens as changed, so `:x` and `ZZ` always write it; closed saved, it gives the
-  text last written, and closed with changes unsaved, nothing, and the submit stops. snacks closes its scratch window
+  so a post of unknown outcome settles, then reads the forge's `pending` list, and asks the event with the whole list
+  in view (a ruling): when `forge.review_list` gives the picker (`"auto"`, the default, when snacks can be required;
+  `"picker"`), in a snacks picker, `lua/parley/forge/review_list.lua`, one item per pending comment with its whole text
+  in the preview, as snacks' `gh` pickers build their items (`lua/snacks/picker/source/gh.lua`), then a warning item per
+  draft of unknown outcome and the unsent drafts, a key per event of the forge's `events` (`<CR>` Comment, `<C-a>`
+  Approve, `<C-r>` Request changes) shown at its foot, answered once as `Snacks.picker.select` answers
+  (`lua/snacks/picker/select.lua`), closing it being no answer, and waited for with `flow:ask`, the question behind
+  `flow:select`; else in one `confirm()` question that holds the whole list, with the forge's `events` as buttons
+  (`Util.choose`, beside post all's `Util.ask`). The whole list is submitted, never a subset chosen in the picker. That
+  module is the only one that requires snacks, lazily, as sidekick keeps a picker's calls in a module of their own
+  (`lua/sidekick/cli/picker/snacks.lua`) chosen by an option and by what loads (`M.get` in
+  `lua/sidekick/cli/picker/init.lua`), so parley runs without snacks. Then the summary as snacks takes the body
+  (`edit = "body-file"`): in a scratch window of several lines, markdown, asked with `flow:edit` (`Util.edit` through
+  the flow, as `flow:select` wraps `vim.ui.select`). snacks opens `Snacks.scratch` in a float over the foot of the
+  current window, or of a picker's preview, and submits its text on `<c-s>`; the summary needs nothing but Neovim, so
+  `Util.edit` opens a float of its own, across the foot of the editor, as the list has closed by then. Its buffer
+  opens as changed, so `:x` and `ZZ` always write it; closed saved, it gives the text last written, and closed with
+  changes unsaved, nothing, and the submit stops. snacks closes its scratch window
   and deletes its body only once the request succeeded (`M._run`'s callback); parley's window ends when it closes, so
   `submit.lua` keeps the lines last written, by thread folder and request, and fills the next summary window with them,
   until a submit is done or of unknown outcome, or failed with the summary left pending on the forge (the provider's
@@ -170,7 +180,8 @@ the pattern a structural choice follows, or say that folke has none.
   `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run: a run dropped
   while the picker is open (a fetch a write dropped) leaves it open, and the re-run, given the same items, takes the
   answer instead of asking again; an answer given once the flow has ended is ignored. `flow:edit(opts)` asks for text of
-  several lines in a scratch window (`Util.edit`) the same way, its answer kept for a re-run given the same `opts`. A
+  several lines in a scratch window (`Util.edit`) the same way, its answer kept for a re-run given the same `opts`. Both
+  ask through `flow:ask(asked, open)`, which a question of another kind, submit's snacks picker, calls itself. A
   flow's body notifies nothing itself but a failed write of a thread file, said where it happens (a post's mark that
   cannot be removed, `unmark` in `forge/post.lua`): it returns its messages as `parley.FlowNote`s (`{ msg, level? }`,
   INFO when no level), or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the
@@ -443,7 +454,8 @@ file is opened), `forge/write.lua` (the steps every write flow shares), `forge/p
 a general comment, to the pending review or as a comment, an edit of a pending comment, and post all),
 `forge/pending.lua` (deleting a pending comment on its forge, and discarding a reply, which for an edit of a pending
 comment may fetch the comment back; taking one back to edit is in `actions` and `threads`), `forge/submit.lua`
-(submitting the pending review), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
+(submitting the pending review), `forge/review_list.lua` (the list a submit shows in a snacks picker, the only module
+that requires snacks), `forge/resolve.lua` (resolving a review thread on its forge), `forge/diff.lua` (a
 forge's unified diff read to pair a line's old and new numbers), `forge/http.lua` (a request through `curl`),
 `forge/remote.lua` (a checkout's host and repo), `forge/token.lua` (where a host's token comes from),
 `forge/ATLAS-LICENSE`, and a folder per provider, `forge/gitlab/` (`init.lua`, the provider and its write payloads;
@@ -575,7 +587,9 @@ parley combines the two. A private `check()` in `config.lua` runs on every `setu
 value is replaced by its default, so parley keeps working and no later Lua error follows, and is recorded in
 `Config.issues` (a list of `{ key, msg }`, emptied by each `setup`). `setup` reports them in one `Util.error`
 notification, each as `opts.<key>: expected ..., got ...`, and `:checkhealth parley` lists them as warnings
-(`lua/parley/health.lua`). Unknown keys are not reported.
+(`lua/parley/health.lua`). Unknown keys are not reported. A right value that cannot be followed is kept, not an
+issue: `forge.review_list = "picker"` when snacks cannot be required is a `Util.warn` of its own from `setup`, the
+question is used, and `:checkhealth parley` warns of it.
 
 Idempotence: every plugin studied lets `setup()` run again and simply re-applies. persistence re-creates its
 augroup with `clear = true`; todo-comments' `highlight.start()` calls `stop()` first; trouble re-creates its
@@ -1386,9 +1400,12 @@ Where parley departs from folke on purpose. Each is also stated where it applies
 - **Posting is pending by default, chosen by `forge.post`** (`"pending"` or `"comment"`, and once by the command),
   where snacks' `gh_diff_comment` posts pending only once a review was started with `gh_start_review`: a forge's
   pending review may have no start, its pending comments being the review ("Writing to a forge").
-- **Submit lists the pending comments in a `confirm()` question with the forge's events as buttons**
-  (`Util.choose`), as post all asks with `Util.ask`, not with a picker as snacks' `gh_submit_review` does: a
-  picker's prompt is cut to one line, and a submit must never publish what was not shown ("Writing to a forge").
+- **Submit lists the pending comments in a snacks picker when snacks is there, the question otherwise**: chosen by
+  `forge.review_list` (`"auto"`, the default, `"picker"` or `"question"`), the picker holds one item per pending
+  comment, its whole text in the preview, with a key per event, where snacks' `gh_submit_review` asks the event alone
+  in `Snacks.picker.select`; without snacks, a `confirm()` question holds the whole list with the forge's events as
+  buttons (`Util.choose`), as post all asks with `Util.ask`. Either way the whole list is submitted, never a subset,
+  as a forge may publish every pending comment whatever ids it is given ("Writing to a forge").
 - **A transport notifies nothing; the flow decides what the user hears.** `Http.request` and `Token.get` give a
   failure back to their caller, where snacks' `lua/snacks/gh/api.lua` and sidekick's `Util.exec` notify ("Forges").
 - **`Forge.register` replaces a forge registered before under the name**, where trouble's `M.register`

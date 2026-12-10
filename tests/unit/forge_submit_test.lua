@@ -111,6 +111,34 @@ local function answering(choice, text, meanwhile)
     end
 end
 
+--- Puts a snacks stand-in where requiring snacks finds it, whose picker keeps what it was opened with in `asked.picker`
+--- and is answered on the next turn of the loop with the action named `action`, or closed when nil. Every question and
+--- summary window is answered as `answering` answers them.
+---@param action string|nil
+---@param text string|nil
+local function picking(action, text)
+    answering(nil, text)
+    asked.picker = {}
+    package.loaded.snacks = {
+        picker = {
+            pick = function(opts)
+                table.insert(asked.picker, opts)
+                local picker = {}
+                function picker.close()
+                    opts.on_close(picker)
+                end
+                vim.schedule(function()
+                    if action then
+                        opts.actions[action].action(picker)
+                    else
+                        picker:close()
+                    end
+                end)
+            end,
+        },
+    }
+end
+
 --- Writes review thread d1 in `p`'s thread folder as a fetch would, and gives its live thread.
 ---@return parley.Thread
 local function fetched(p)
@@ -138,6 +166,7 @@ local function with_forge(spec, body)
     end
     local ok, err = pcall(body, p)
     vim.notify, Util.choose, Util.edit = notify, choose, edit
+    package.loaded.snacks = nil
     Fake.uninstall()
     Config.setup()
     assert(ok, err)
@@ -652,6 +681,91 @@ return {
                         "1 unsent draft is not part of this review (post it first to include it)",
                         "Submit your review of #7 as:",
                     }, "\n")
+                )
+            end)
+        end,
+    },
+    {
+        "with snacks, the picker lists the pending comments, and its key's event reaches submit with every id listed",
+        function()
+            local pending = {
+                { comment_id = 70, lines = { "", "about the whole", "change" } },
+                PENDING_50,
+                { comment_id = 60, lines = { "a new one" }, path = "a.lua", side = "new", first = 5, last = 6 },
+            }
+            with_forge({ pending = pending, events = { "comment", "approve" } }, function(p)
+                picking("parley_approve", "Looks good")
+                submit(p)
+                H.eq(call_names(), DONE_CALLS)
+                H.eq(asked.choose, {})
+                H.eq(#asked.picker, 1)
+                local opts = asked.picker[1]
+                H.eq(opts.title, "Submit your review of #7 (3 pending)")
+                H.eq(
+                    vim.tbl_map(function(item)
+                        return { item.text, item.preview.text }
+                    end, opts.items),
+                    {
+                        { "a.lua line 3: first", "first" },
+                        { "a.lua lines 5-6: a new one", "a new one" },
+                        { "general: about the whole", "\nabout the whole\nchange" },
+                    }
+                )
+                H.eq(opts.win.list.footer_keys, { "<CR>", "<C-a>" })
+                H.eq(submitted(), { event = "approve", summary = { "Looks good" }, ids = { 70, 50, 60 } })
+                H.eq(notes, { { "parley: submitted your review of #7: 3 comments, approved", INFO } })
+            end)
+        end,
+    },
+    {
+        'with snacks, closing the picker sends nothing, and forge.review_list = "question" asks the question',
+        function()
+            with_forge({ pending = { PENDING_50 } }, function(p)
+                picking(nil, "x")
+                submit(p)
+                H.eq(call_names(), { "user", "request", "threads", "request", "pending" })
+                H.eq({ #asked.picker, asked.edit }, { 1, {} })
+                H.eq(notes, {})
+            end)
+            with_forge({ pending = { PENDING_50 } }, function(p)
+                local forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false, review_list = "question" }
+                Config.setup({ dir = p.base, forge = forge })
+                picking("parley_approve", "")
+                answering("Comment", "")
+                submit(p)
+                H.eq(asked.picker, {})
+                H.eq(#asked.choose, 1)
+                H.eq(submitted(), { event = "comment", ids = { 50 } })
+            end)
+        end,
+    },
+    {
+        "the picker warns of a draft of unknown outcome, its text in the preview, and shows the unsent drafts",
+        function()
+            with_forge({ pending = { PENDING_50 } }, function(p)
+                H.seed(p, { path = "a.lua", kind = "review", first = 8, reply = { "a draft" }, forge = STAMP })
+                local draft = H.seed(p, { path = "a.lua", kind = "review", first = 6, last = 7, reply = { "off" } })
+                Config.setup({ dir = p.base, forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false } })
+                Threads.reload()
+                Threads.all(p.dir)
+                draft = assert(Threads.get(p.dir, draft.id))
+                local mark =
+                    { lines = { "off", "more" }, at = Format.now(), number = 7, general = true, pending = true }
+                H.ok(Threads.set_posting(draft, mark))
+                picking(nil, "")
+                submit(p)
+                local warning = "warning: the draft on lines 6-7 of a.lua may have been posted as a general comment; "
+                    .. "if it went to your pending review, it is listed above"
+                local unsent = "1 unsent draft is not part of this review (post it first to include it)"
+                H.eq(
+                    vim.tbl_map(function(item)
+                        return { item.text, item.hl, item.preview.text }
+                    end, asked.picker[1].items),
+                    {
+                        { "a.lua line 3: first", nil, "first" },
+                        { warning, "DiagnosticWarn", warning .. "\n\noff\nmore" },
+                        { unsent, "DiagnosticInfo", unsent },
+                    }
                 )
             end)
         end,

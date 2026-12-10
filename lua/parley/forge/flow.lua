@@ -48,7 +48,7 @@ Flow.__index = Flow
 --- A question a flow asked, with a picker or a scratch window: what was asked, its answer once given, and the callback
 --- of the run waiting for it.
 ---@class parley.FlowQuestion
----@field asked table the picker's items, or the window's options, each under its kind
+---@field asked table what was asked under its kind: the picker's items, or the window's options
 ---@field answered? true
 ---@field answer? any
 ---@field cb? fun(answer: any)
@@ -322,9 +322,9 @@ end
 --- Asks the user with `open`, given the function to call with the answer, and returns the answer. The answer belongs
 --- to the flow, not the run: a run dropped while the question is open leaves it open, and a later run asking the same,
 --- `asked`, takes that answer instead of asking again. Only the first answer counts, and none given once the flow has
---- ended or asked something else.
+--- ended or asked something else. `select` and `edit` ask through it; a question of another kind, such as submit's
+--- picker, calls it itself.
 ---@async
----@private
 ---@param asked table
 ---@param open fun(answer: fun(value: any))
 ---@return any

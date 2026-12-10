@@ -33,6 +33,8 @@ branch, and follow their lines as the code changes.
 - Neovim 0.11 or later (tested on 0.12)
 - git 2.31 or later, on `PATH`
 - For merge requests (optional): `curl` on `PATH`, and a token for the forge's API (see [Merge requests](#merge-requests))
+- [snacks.nvim](https://github.com/folke/snacks.nvim) is optional; with it, `:Parley submit` lists your pending
+  comments in its picker
 - For Claude (optional): [Claude Code](https://docs.anthropic.com/en/docs/claude-code), with `nvim` on its `PATH`,
   and [claudecode.nvim](https://github.com/coder/claudecode.nvim), or an `agent.send` of your own
 
@@ -148,6 +150,12 @@ parley.nvim comes with the following defaults:
         -- :Parley submit; "comment" posts it at once, for everyone.
         -- :Parley post pending and :Parley post comment choose once.
         post = "pending",
+        -- How :Parley submit lists your pending comments before you
+        -- choose Comment, Approve or Request changes: "picker" in a
+        -- snacks.nvim picker, each comment's text in its preview;
+        -- "question" in a confirm() question; "auto" the picker when
+        -- snacks.nvim is installed, else the question.
+        review_list = "auto",
     },
 }
 ```
@@ -168,7 +176,7 @@ parley.nvim comes with the following defaults:
 | `:Parley fetch [<number>]` | Fetch the review threads of the current branch's merge request, or of merge request `<number>` |
 | `:Parley post [pending\|comment]` | Post the review thread under the cursor: a fetched one's reply, or a draft as a new review thread on its lines, or as a general comment when the merge request does not change its file. `pending` adds it to your pending review, `comment` posts it for everyone; without either, `forge.post` says which. An edit of a pending comment is saved to that comment |
 | `:Parley post all [pending\|comment]` | Post every review thread with unsent text in this buffer's thread folder, its file open or not, to your pending review or as comments, as `:Parley post` does; as comments, only after listing them, and those left out with why, and asking. The first failure or unknown outcome stops it |
-| `:Parley submit` | Submit your pending review of this buffer's merge request, after fetching it: one question lists your pending comments and asks what the review sets (Comment, Approve or Request changes, those the forge can set); then write a summary, or none, in a window, and they are published in one go |
+| `:Parley submit` | Submit your pending review of this buffer's merge request, after fetching it: a snacks.nvim picker, or without snacks a question, lists your pending comments and asks what the review sets (Comment, Approve or Request changes, those the forge can set); then write a summary, or none, in a window, and they are published in one go |
 | `:Parley send` | Send the AI thread under the cursor to Claude, its reply as a comment, waiting or not |
 | `:Parley send all` | Send every AI thread in this buffer's thread folder that waits for Claude, its file open or not |
 | `:Parley next` / `:Parley prev` | Go to the next or previous thread, round at the ends |
@@ -477,12 +485,22 @@ there.
 still be open. It fetches the folder first, so a post whose outcome was unknown settles, then reads your pending
 comments from the forge. It is refused when there are none, or while a thread holds an edit of a pending comment
 (post or discard the edit first), as the forge would publish the old text; the refusal names each such thread by its
-path and lines. One question lists every pending comment, each with its path and lines, or as a reply or general, and
-its first line, warns of any draft that may have been posted (if it went to your pending review, it is in the list),
-and says how many drafts for the merge request hold text not posted, which the review leaves out (`2 unsent drafts
-are not part of this review (post them first to include them)`); a reply in a pending new review thread is not
-counted, as it can be posted only once the review is submitted. It asks what the review sets, with a button for each
-the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the default. Then it opens a window for a
+path and lines. It lists every pending comment, each with its path and lines, or as a reply or general, and its first
+line, warns of any draft that may have been posted (if it went to your pending review, it is in the list), and says
+how many drafts for the merge request hold text not posted, which the review leaves out (`2 unsent drafts are not part
+of this review (post them first to include them)`); a reply in a pending new review thread is not counted, as it can
+be posted only once the review is submitted. Then it asks what the review sets, `Comment`, `Approve` or `Request
+changes`, those the forge can set. The whole list is always submitted: there is no choosing some of it.
+
+With [snacks.nvim](https://github.com/folke/snacks.nvim) installed, the list is a picker titled `Submit your review of
+!13 (3 pending)`, one item per pending comment, its whole text in the preview, then the warnings, with the draft's
+text in theirs, and the unsent drafts. A key sets the event, shown at the foot of the picker: `<CR>` Comment, `<C-a>`
+Approve, and `<C-r>` Request changes where the forge offers it. `<Esc>` or closing the picker submits nothing. Without
+snacks.nvim, one question holds the list, with a button for each event and `Cancel`, the default. `forge.review_list`
+chooses: `"auto"` (the default) the picker when snacks.nvim can be loaded, else the question; `"picker"` the picker
+(without snacks.nvim, `setup()` warns and the question is used); `"question"` always the question.
+
+Once the event is chosen, it opens a window for a
 summary of several lines, in markdown. Closed saved (`:wq`, `:x`), it submits with the text last written as the summary
 (none when it is blank); closed with changes not saved (`:q!`), it submits nothing. The window opens unsaved, so closing
 it untouched needs `:q!`. A summary written for a submit that was not sent, or that failed, fills the window the next
@@ -587,7 +605,8 @@ branch and thread folder (or why it has none) and whether the folder can be writ
 temporary probe file), thread files that could not be
 read, the thread folders watched for changes made outside Neovim, checkouts and thread folders that could not be
 watched, default keys that a buffer-local map of yours keeps parley from mapping in the current buffer, the forge
-(whether `curl` is on `PATH`, the current buffer's host and repo, the forge that serves the host or why none does,
+(whether `curl` is on `PATH`, whether `:Parley submit` lists your pending comments in a snacks.nvim picker or a
+question, the current buffer's host and repo, the forge that serves the host or why none does,
 where its token would come from, and the merge request last fetched for the branch, with when), and how threads reach
 Claude (claudecode.nvim's terminal, running or started by a send, or your `agent.send`). It never shows a token, and
 never runs a `forge.token` command or function to find one.

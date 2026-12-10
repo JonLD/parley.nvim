@@ -200,6 +200,24 @@ local function check_watch()
     end
 end
 
+-- Which list :Parley submit shows the pending comments in, by `forge.review_list` and whether snacks.nvim loads.
+local function check_review_list()
+    local option = require("parley.config").forge.review_list
+    if require("parley.forge.review_list").which() == "picker" then
+        health.ok("submit lists your pending comments in a snacks.nvim picker")
+    elseif option == "picker" then
+        health.warn(
+            'submit lists your pending comments in a question: forge.review_list is "picker", but snacks.nvim '
+                .. "cannot be loaded",
+            { 'Install snacks.nvim, or set forge.review_list to "auto" or "question"' }
+        )
+    elseif option == "auto" then
+        health.ok("submit lists your pending comments in a question, as snacks.nvim is not installed")
+    else
+        health.ok("submit lists your pending comments in a question")
+    end
+end
+
 -- The forge of the buffer's checkout. Where a token would come from is told by `Token.source`, which runs nothing, so
 -- no token is fetched or shown.
 ---@param info parley.Pane|nil
@@ -210,6 +228,7 @@ local function check_forge(info)
     else
         health.warn("curl is not on PATH", { "parley fetches review threads with curl" })
     end
+    check_review_list()
     if not info then
         health.info("run :checkhealth parley from a file in a git repository to check its forge")
         return

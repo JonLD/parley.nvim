@@ -9,6 +9,12 @@ local function numbered(n)
     return out
 end
 local TWO = { { "Claude", "first" }, { "You", "second" } }
+-- snacks.nvim, for :Parley submit's picker; its test is skipped without it.
+local SNACKS = vim.env.PARLEY_TEST_SNACKS or (vim.fn.stdpath("data") .. "/lazy/snacks.nvim")
+local have_snacks = vim.fn.isdirectory(SNACKS) == 1
+if vim.env.PARLEY_TEST_SNACKS and not have_snacks then
+    error("PARLEY_TEST_SNACKS is not a folder: " .. SNACKS)
+end
 local function open(specs)
     local p = H.project({ ["a.lua"] = numbered(40) })
     for _, spec in ipairs(specs or {}) do
@@ -107,7 +113,9 @@ local function open_posting(fields, spec, post)
         [[
             local base, root, head, spec, ref, post = ...
             package.path = root .. "/?.lua;" .. package.path
+            -- The question, whether or not the config the child runs has snacks.
             local forge = { token = { ["forge.example"] = "tok" }, auto_fetch = false, post = post or nil }
+            forge.review_list = "question"
             require("parley").setup({ dir = base, save_delay_ms = 20, forge = forge })
             _G.notes = {}
             vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
@@ -1079,6 +1087,67 @@ return {
                 { { "parley: submitted your review of #7: 2 comments, commented", vim.log.levels.INFO } }
             )
             H.eq(child:row("Summary of your review"), nil)
+        end,
+    },
+    {
+        ":Parley submit lists your pending comments in a snacks picker, each one's text in its preview; <C-a> approves"
+            .. (have_snacks and "" or " (skipped: no snacks)"),
+        function()
+            if not have_snacks then
+                return
+            end
+            local pending = {
+                { comment_id = 50, lines = { "first" }, thread_id = "d1" },
+                { comment_id = 51, lines = { "second", "with more to it" }, thread_id = "d1" },
+            }
+            local child = open_posting(
+                { reply = vim.NIL, comments = with_pending() },
+                { pending = pending, events = { "comment", "approve" } }
+            )
+            child:lua(
+                [[
+                    vim.opt.rtp:prepend(...)
+                    require("parley.config").forge.review_list = "auto"
+                ]],
+                SNACKS
+            )
+            child:cmd("Parley submit")
+            local calls = { "user", "request", "threads", "request", "pending" }
+            wait_calls(child, calls)
+            H.ok(
+                vim.wait(5000, function()
+                    return child:row("Submit your review of #7 (2 pending)") ~= nil
+                end, 50),
+                "no picker"
+            )
+            child:settle(200)
+            H.ok(child:row("a.lua line 5: first"), "no first item")
+            H.ok(child:row("a.lua line 5: second"), "no second item")
+            H.ok(child:row("Approve"), "no key for Approve")
+            H.eq(child:row("Request changes"), nil)
+            child:keys("j")
+            child:settle(200)
+            H.ok(child:row("with more to it"), "the preview does not show the second comment's text")
+            child:keys("<C-a>")
+            H.ok(
+                vim.wait(5000, function()
+                    return child:row("Summary of your review of #7 (empty for none)") ~= nil
+                end, 50),
+                "no summary window"
+            )
+            H.eq(child:row("Submit your review of #7"), nil)
+            child:keys("Fine by me.<Esc>:wq<CR>")
+            vim.list_extend(calls, { "pending", "submit", "request", "threads" })
+            wait_calls(child, calls)
+            child:settle()
+            H.eq(
+                child:lua([[return require("tests.forge_fake").calls[7][4] ]]),
+                { event = "approve", summary = { "Fine by me." }, ids = { 50, 51 } }
+            )
+            H.eq(
+                child:lua([[return _G.notes]]),
+                { { "parley: submitted your review of #7: 2 comments, approved", vim.log.levels.INFO } }
+            )
         end,
     },
     {
