@@ -48,7 +48,7 @@ Flow.__index = Flow
 --- A question a flow asked, with a picker or a scratch window: what was asked, its answer once given, and the callback
 --- of the run waiting for it.
 ---@class parley.FlowQuestion
----@field asked table the picker's items, or the window's title, each under its kind
+---@field asked table the picker's items, or the window's options, each under its kind
 ---@field answered? true
 ---@field answer? any
 ---@field cb? fun(answer: any)
@@ -369,15 +369,15 @@ function Flow:select(items, opts)
     end)
 end
 
---- Asks the user for text of several lines in a scratch window titled `title` (`Util.edit`) and returns its lines once
---- written and closed, or nil when it was closed without being written. Its answer belongs to the flow as `select`'s
---- does: a later run given the same `title` takes it.
+--- Asks the user for text of several lines in a scratch window (`Util.edit` with `opts`) and returns the lines last
+--- written when it closed saved, or nil when it closed with changes not written. Its answer belongs to the flow as
+--- `select`'s does: a later run given the same `opts` takes it.
 ---@async
----@param title string
+---@param opts parley.EditOpts
 ---@return string[]|nil
-function Flow:edit(title)
-    return self:ask({ edit = title }, function(answer)
-        Util.edit(title, answer)
+function Flow:edit(opts)
+    return self:ask({ edit = opts }, function(answer)
+        Util.edit(opts, answer)
     end)
 end
 

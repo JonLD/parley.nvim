@@ -56,19 +56,29 @@ end
 -- The height in lines of the window `edit` opens, where the editor has room for it.
 local EDIT_HEIGHT = 15
 
---- Asks for text of several lines in a scratch window, a markdown buffer in a float across the foot of the editor,
---- titled `title`, and calls `done` once, on the next turn of the loop, with what it holds: its lines when last written
---- (`:w`, `:wq`, `:x` when changed) by the time the window closes, or nil when the window closed without being written
---- (`:q!`, `:close`). The buffer is wiped once the window closes.
----@param title string
+---@class parley.EditOpts
+---@field title string
+---@field footer string how to finish
+---@field lines? string[] the text it opens with
+
+--- Asks for text of several lines in a scratch window, a markdown buffer in a float across the foot of the editor, with
+--- `opts.title` and `opts.footer`, holding `opts.lines` when given. The buffer opens as changed, so `:x`, `ZZ` and
+--- `:wq` always write it, and `:q` or `:close` must be forced. Calls `done` once, on the next turn of the loop, when
+--- the window ends or its buffer leaves it: with the lines last written when nothing was changed since, else nil (`:q!`
+--- with changes not written). The buffer is wiped and the window closed then.
+---@param opts parley.EditOpts
 ---@param done fun(lines: string[]|nil)
-function M.edit(title, done)
+function M.edit(opts, done)
     local api = vim.api
     local buf = api.nvim_create_buf(false, true)
     api.nvim_buf_set_name(buf, ("parley-edit://%d"):format(buf))
     vim.bo[buf].buftype = "acwrite"
     vim.bo[buf].bufhidden = "wipe"
     vim.bo[buf].filetype = "markdown"
+    if opts.lines then
+        api.nvim_buf_set_lines(buf, 0, -1, false, opts.lines)
+    end
+    vim.bo[buf].modified = true
     -- The rows above the command line, less the borders.
     local room = vim.o.lines - vim.o.cmdheight - 2
     local height = math.max(1, math.min(EDIT_HEIGHT, room))
@@ -80,8 +90,8 @@ function M.edit(title, done)
         height = height,
         style = "minimal",
         border = { "", "─", "", "", "", "─", "", "" },
-        title = (" %s "):format(title),
-        footer = " write and close to submit (:wq), close without writing to cancel (:q!) ",
+        title = (" %s "):format(opts.title),
+        footer = (" %s "):format(opts.footer),
     })
     vim.wo[win].winhighlight = "NormalFloat:Normal"
     vim.wo[win].wrap = true
@@ -94,10 +104,14 @@ function M.edit(title, done)
             return
         end
         ended = true
+        local saved = api.nvim_buf_is_valid(buf) and not vim.bo[buf].modified
         pcall(api.nvim_del_augroup_by_id, group)
         vim.schedule(function()
             pcall(api.nvim_buf_delete, buf, { force = true })
-            done(written)
+            if api.nvim_win_is_valid(win) then
+                pcall(api.nvim_win_close, win, true)
+            end
+            done(saved and written or nil)
         end)
     end
     api.nvim_create_autocmd("BufWriteCmd", {

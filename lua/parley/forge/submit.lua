@@ -22,6 +22,24 @@ local EVENTS = {
     { event = "request_changes", button = "&Request changes", done = "changes requested" },
 }
 
+-- How the summary window is finished, as its footer says.
+local SUMMARY_FOOTER = "closed saved (:wq) submits what was written; closed unsaved (:q!) cancels"
+
+-- The summary last written for a submit of each thread folder's request that was not sent, or failed, by folder then
+-- request number: the next summary window for that request opens holding it, as snacks keeps its body until the
+-- request succeeds.
+---@type table<string, table<integer, string[]>>
+local kept = {}
+
+--- Keeps `lines` as the summary of folder `dir`'s request `number`, or drops what was kept when nil.
+---@param dir string
+---@param number integer
+---@param lines string[]|nil
+local function keep(dir, number, lines)
+    kept[dir] = kept[dir] or {}
+    kept[dir][number] = lines
+end
+
 -- Why nothing is submitted while a pending comment is being edited, the forge would publish its old text: what is
 -- edited, where, and which edit to post or discard.
 local EDITING = "you are editing %s in %s: post or discard %s first (:Parley post / :Parley delete)"
@@ -272,10 +290,16 @@ local function run(flow, job)
     if not chosen then
         flow:stop("not submitted")
     end
-    local summary = flow:edit(("Summary of your review of %s (empty for none)"):format(ref))
+    local summary = flow:edit({
+        title = ("Summary of your review of %s (empty for none)"):format(ref),
+        footer = SUMMARY_FOOTER,
+        lines = kept[job.dir] and kept[job.dir][job.number],
+    })
     if summary == nil then
         flow:stop("not submitted")
     end
+    local has_summary = table.concat(summary, "\n"):find("%S") ~= nil
+    keep(job.dir, job.number, has_summary and summary or nil)
     -- An edit started while the questions were open.
     refuse_editing(flow, job.dir)
     if not same_ids(listed, pending_of(flow, request, me, ref)) then
@@ -283,13 +307,16 @@ local function run(flow, job)
     end
     ---@type parley.ForgeReview
     local review = { event = chosen.event, ids = ids_of(listed) }
-    if table.concat(summary, "\n"):find("%S") then
+    if has_summary then
         review.summary = summary
         job.summary = true
     end
     job.sent = true
     local result, err, status, unsent = flow:call("submit", request, review)
     job.outcome = Write.outcome(err, status, unsent)
+    if job.outcome ~= "failed" then
+        keep(job.dir, job.number, nil)
+    end
     if job.outcome == "failed" then
         flow:fail(("could not submit your review of %s: %s"):format(ref, err), status)
     elseif job.outcome == "unknown" then

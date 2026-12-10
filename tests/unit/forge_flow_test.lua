@@ -135,18 +135,21 @@ local function with_pickers(body)
     assert(ok, err)
 end
 
---- Runs `body` with `Util.edit` keeping each window it is asked to open, as `{ title, cb }`, in the list `body` is
+--- Runs `body` with `Util.edit` keeping each window it is asked to open, as `{ opts, cb }`, in the list `body` is
 --- given, then puts `Util.edit` back.
 local function with_edits(body)
     local edits = {}
     local edit = Util.edit
-    Util.edit = function(title, cb)
-        table.insert(edits, { title = title, cb = cb })
+    Util.edit = function(opts, cb)
+        table.insert(edits, { opts = opts, cb = cb })
     end
     local ok, err = pcall(body, edits)
     Util.edit = edit
     assert(ok, err)
 end
+
+-- What a test's flows ask for in a scratch window.
+local SUMMARY = { title = "Summary", footer = "how to finish", lines = { "kept" } }
 
 --- The made-up forge's `user` calls so far.
 ---@return table[]
@@ -791,9 +794,9 @@ return {
                     local runs = 0
                     local _, fetched = start(dir, "fetch", function(flow)
                         runs = runs + 1
-                        return flow:edit("Summary")
+                        return flow:edit(SUMMARY)
                     end)
-                    H.eq({ runs, #edits, edits[1].title }, { 1, 1, "Summary" })
+                    H.eq({ runs, #edits, edits[1].opts }, { 1, 1, SUMMARY })
                     local write = holder()
                     start(dir, "write", function(flow)
                         flow:await(write.fn)
@@ -824,7 +827,7 @@ return {
                 noting(function()
                     local dir = new_dir()
                     local function ask(flow)
-                        local answer = flow:edit("Summary")
+                        local answer = flow:edit(SUMMARY)
                         return { answer = answer }
                     end
                     local _, first = start(dir, "fetch", ask)

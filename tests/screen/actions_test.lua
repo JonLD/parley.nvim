@@ -1060,7 +1060,7 @@ return {
             wait_calls(child, vim.list_extend(calls, { "request", "pending" }))
             child:settle()
             H.ok(child:row("Summary of your review of #7 (empty for none)"), "no summary window")
-            H.ok(child:row("write and close to submit (:wq), close without writing to cancel (:q!)"), "no footer")
+            H.ok(child:row("closed saved (:wq) submits what was written; closed unsaved (:q!) cancels"), "no footer")
             H.eq(child:lua([[return vim.fn.mode()]]), "i")
             child:keys("Thanks for this.<CR>Two small things.<Esc>:wq<CR>")
             vim.list_extend(calls, { "pending", "submit" })

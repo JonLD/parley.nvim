@@ -105,8 +105,8 @@ local function answering(choice, text, meanwhile)
             end
         end
     end
-    Util.edit = function(title, cb)
-        table.insert(asked.edit, { title })
+    Util.edit = function(opts, cb)
+        table.insert(asked.edit, { opts.title })
         cb(text and vim.split(text, "\n", { plain = true }))
     end
 end
@@ -160,6 +160,35 @@ end
 local function submit(p)
     Submit.run(p.dir, { toplevel = p.root })
     wait_idle(p)
+end
+
+--- Starts a submit on `p`'s thread folder from its checkout, answering its question Comment and its summary window for
+--- real: puts `lines` in the window, unless nil, runs `close` there, and waits for the submit and the fetch after it.
+--- Gives the window's title, footer and the lines it opened with.
+---@param p table
+---@param lines string[]|nil
+---@param close string
+---@return { title: string, footer: string, lines: string[] }
+local function submit_in_window(p, lines, close)
+    answering("Comment", nil)
+    Util.edit = edit
+    Submit.run(p.dir, { toplevel = p.root })
+    H.ok(
+        vim.wait(5000, function()
+            return vim.bo.filetype == "markdown" and vim.api.nvim_win_get_config(0).relative ~= ""
+        end),
+        "no summary window opened"
+    )
+    local cfg = vim.api.nvim_win_get_config(0)
+    local opened =
+        { title = cfg.title[1][1], footer = cfg.footer[1][1], lines = vim.api.nvim_buf_get_lines(0, 0, -1, false) }
+    if lines then
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    end
+    vim.cmd(close)
+    vim.cmd.stopinsert()
+    wait_idle(p)
+    return opened
 end
 
 -- The forge calls of a submit done: the fetch first, the submit's own, then the fetch after.
@@ -232,33 +261,26 @@ return {
         end,
     },
     {
-        "the summary is the window's lines written and closed, blank lines none; closed unwritten sends nothing",
+        "the summary is the window's lines written and closed, blank lines none; closed unsaved sends nothing",
         function()
             local written = { "Looks good", "", "- one more thing" }
             local cases = {
                 { written, "wq", DONE_CALLS, written },
                 { { "", "  " }, "wq", DONE_CALLS },
+                { nil, "x", DONE_CALLS },
                 { { "Looks good" }, "q!", { "user", "request", "threads", "request", "pending" } },
             }
             for _, case in ipairs(cases) do
                 local lines, close, calls, summary = unpack(case)
                 with_forge({ pending = { PENDING_50 } }, function(p)
-                    answering("Comment", nil)
-                    Util.edit = edit
-                    Submit.run(p.dir, { toplevel = p.root })
-                    H.ok(
-                        vim.wait(5000, function()
-                            return vim.bo.filetype == "markdown" and vim.api.nvim_win_get_config(0).relative ~= ""
-                        end),
-                        "no summary window opened"
-                    )
-                    H.eq(vim.api.nvim_win_get_config(0).title[1][1], " Summary of your review of #7 (empty for none) ")
-                    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
-                    vim.cmd(close)
-                    vim.cmd.stopinsert()
-                    wait_idle(p)
+                    local opened = submit_in_window(p, lines, close)
+                    H.eq(opened, {
+                        title = " Summary of your review of #7 (empty for none) ",
+                        footer = " closed saved (:wq) submits what was written; closed unsaved (:q!) cancels ",
+                        lines = { "" },
+                    })
                     H.eq(call_names(), calls, close)
-                    if close == "wq" then
+                    if close ~= "q!" then
                         H.eq(submitted(), { event = "comment", summary = summary, ids = { 50 } })
                         H.eq(notes, { { "parley: submitted your review of #7: 1 comment, commented", INFO } })
                     else
@@ -266,6 +288,57 @@ return {
                     end
                 end)
             end
+        end,
+    },
+    {
+        "a summary not sent, or whose submit failed, fills the next summary window, until a submit is done or unknown",
+        function()
+            local first, second = { "First go", "at it" }, { "Second go" }
+            -- Refused as the pending comments changed, then cancelled: both keep it.
+            local reads = 0
+            local spec = {
+                pending = function()
+                    reads = reads + 1
+                    local added = { comment_id = 51, lines = { "added on the page" }, thread_id = "d1" }
+                    return reads == 1 and { PENDING_50 } or { PENDING_50, added }
+                end,
+            }
+            with_forge(spec, function(p)
+                H.eq(submit_in_window(p, first, "wq").lines, { "" })
+                H.eq(notes, { { "parley: your pending comments changed since they were listed: submit again", WARN } })
+                H.eq(submit_in_window(p, { "changed my mind" }, "q!").lines, first)
+                H.eq(submit_in_window(p, nil, "wq").lines, first)
+                H.eq(submitted().summary, first)
+                H.eq(submit_in_window(p, nil, "q!").lines, { "" })
+            end)
+            -- Failed: kept; then done with another: dropped.
+            with_forge(
+                { pending = { PENDING_50 }, fail = { call = "submit", err = "HTTP 403", status = 403, nth = 1 } },
+                function(p)
+                    submit_in_window(p, first, "wq")
+                    H.eq(notes[1], { "parley: could not submit your review of #7: HTTP 403", ERROR })
+                    H.eq(submit_in_window(p, second, "wq").lines, first)
+                    H.eq(submitted().summary, first)
+                    H.eq(submit_in_window(p, nil, "q!").lines, { "" })
+                end
+            )
+            -- Of unknown outcome: dropped.
+            with_forge(
+                { pending = { PENDING_50 }, fail = { call = "submit", err = "HTTP 502", status = 502, nth = 1 } },
+                function(p)
+                    submit_in_window(p, first, "wq")
+                    H.eq(submit_in_window(p, nil, "q!").lines, { "" })
+                end
+            )
+            -- Blank lines written drop what was kept.
+            with_forge(
+                { pending = { PENDING_50 }, fail = { call = "submit", err = "HTTP 403", status = 403 } },
+                function(p)
+                    submit_in_window(p, first, "wq")
+                    H.eq(submit_in_window(p, { "" }, "wq").lines, first)
+                    H.eq(submit_in_window(p, nil, "q!").lines, { "" })
+                end
+            )
         end,
     },
     {

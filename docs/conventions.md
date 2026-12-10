@@ -137,15 +137,18 @@ the pattern a structural choice follows, or say that folke has none.
   markdown, asked with `flow:edit` (`Util.edit` through the flow, as `flow:select` wraps `vim.ui.select`). snacks opens
   `Snacks.scratch` in a float over the foot of the current window, or of a picker's preview, and submits its text on
   `<c-s>`; parley needs nothing but Neovim, so `Util.edit` opens a float of its own, across the foot of the editor, as
-  no picker sits beside it, and takes the text last written once the window closes; closed unwritten, it submits
-  nothing. It then reads `pending` again, refusing a set of ids other than the one listed, before it calls `submit`.
-  snacks keeps `M._run` beside its actions, in its one module of writes; parley's writes are in several modules, so the
-  steps they share (`Write.target` and `Write.unfetched`, where a write goes or why it cannot; `Write.request` and
-  `Write.open_request`; `Write.outcome` and `Write.reached`; `Write.fetch_after`; `Write.foreign` and
-  `Write.still_pending`, the threads a write refuses) take one of their own, `lua/parley/forge/write.lua`. A write that
-  fetches even when its write call failed fetches through `Fetch.dir` itself, beside `Write.fetch_after`: a delete the
-  forge answers with a 404 (the comment was submitted or deleted), and a submit that sent a summary, which the forge may
-  hold as a pending comment however the submit ended.
+  no picker sits beside it. Its buffer opens as changed, so `:x` and `ZZ` always write it; closed saved, it gives the
+  text last written, and closed with changes unsaved, nothing, and the submit stops. snacks closes its scratch window
+  and deletes its body only once the request succeeded (`M._run`'s callback); parley's window ends when it closes, so
+  `submit.lua` keeps the lines last written, by thread folder and request, and fills the next summary window with them,
+  until a submit is done or of unknown outcome. It then reads `pending` again, refusing a set of ids other than the one
+  listed, before it calls `submit`. snacks keeps `M._run` beside its actions, in its one module of writes; parley's
+  writes are in several modules, so the steps they share (`Write.target` and `Write.unfetched`, where a write goes or
+  why it cannot; `Write.request` and `Write.open_request`; `Write.outcome` and `Write.reached`; `Write.fetch_after`;
+  `Write.foreign` and `Write.still_pending`, the threads a write refuses) take one of their own,
+  `lua/parley/forge/write.lua`. A write that fetches even when its write call failed fetches through `Fetch.dir` itself,
+  beside `Write.fetch_after`: a delete the forge answers with a 404 (the comment was submitted or deleted), and a submit
+  that sent a summary, which the forge may hold as a pending comment however the submit ended.
 - **A deadline on a wait:** sidekick `lua/sidekick/cli/terminal.lua` (`M:start`'s `ready` timer, with a deadline). A
   write flow's `flow:call` waits for each forge answer under a timer of its own ("A sequence of asynchronous calls").
 - **A sequence of asynchronous calls:** folke has no single way. snacks waits in a coroutine only inside a picker's
@@ -165,9 +168,9 @@ the pattern a structural choice follows, or say that folke has none.
   post all is not cut off while every answer comes; a fetch has none, as an explicit fetch replaces a stuck one.
   `flow:select(items, opts)` asks with `vim.ui.select`, and its answer belongs to the flow, not the run: a run dropped
   while the picker is open (a fetch a write dropped) leaves it open, and the re-run, given the same items, takes the
-  answer instead of asking again; an answer given once the flow has ended is ignored. `flow:edit(title)` asks for text
-  of several lines in a scratch window (`Util.edit`) the same way, its answer kept for a re-run given the same `title`.
-  A flow's body notifies nothing itself but a failed write of a thread file, said where it happens (a post's mark that
+  answer instead of asking again; an answer given once the flow has ended is ignored. `flow:edit(opts)` asks for text of
+  several lines in a scratch window (`Util.edit`) the same way, its answer kept for a re-run given the same `opts`. A
+  flow's body notifies nothing itself but a failed write of a thread file, said where it happens (a post's mark that
   cannot be removed, `unmark` in `forge/post.lua`): it returns its messages as `parley.FlowNote`s (`{ msg, level? }`,
   INFO when no level), or ends through `flow:refuse` (a warning, silent in a quiet fetch), `flow:stop` (said at the
   level given, else not at all) or `flow:fail` (an error), and the flow says them as it ends, before calling `done`.
@@ -977,12 +980,12 @@ User-facing conditions (no results, bad command, bad config) are notifications. 
 prefix there, as flash has no title wrapper).
 
 **Parley's ruling:** parley's messages start with `parley: ` as well as carrying the title `parley.nvim`, as plain
-`vim.notify` drops the title and only a notifier plugin draws it. `lua/parley/util.lua` has `notify`, `warn`,
-`error` and `error_once`, `choose`, a blocking question with buttons, and `ask`, a yes or no asked with `choose`;
-every user-facing message goes through it. `choose` calls `confirm()` with its buttons inside `pcall`, as snacks'
+`vim.notify` drops the title and only a notifier plugin draws it. `lua/parley/util.lua` has `notify`, `warn`, `error`
+and `error_once`, `choose`, a blocking question with buttons, and `ask`, a yes or no asked with `choose`; every
+user-facing message goes through it. `choose` calls `confirm()` with its buttons inside `pcall`, as snacks'
 `lua/snacks/bufdelete.lua` does, since <C-c> makes `confirm()` raise; that, like <Esc>, is no answer. It also has
-`edit`, which asks for text of several lines in a scratch window, a markdown float, and gives its lines once written
-and closed, or nil when closed unwritten ("Writing to a forge").
+`edit`, which asks for text of several lines in a scratch window, a markdown float, opened as changed, and gives the
+lines last written when it closes saved, or nil when it closes with changes unsaved ("Writing to a forge").
 
 Checklist:
 - [ ] One notify helper; `title` is the plugin name.
@@ -1298,13 +1301,14 @@ parley:
 - `forge` (`lua/parley/forge/`) is modules too, one service for all of Neovim. The registry of forges is on `M`
   (`Forge.forges` in `forge/init.lua`), as trouble keeps `M.sources`; the rest of the state is in module locals, as
   sidekick's `status.lua` keeps it: `forge/flow.lua` holds each thread folder's claim (the fetch running, the fetch
-  waiting, the writes queued and the count of writes started) and who the user is on each host, and
-  `forge/fetch.lua` the thread folders looked at for a first-open fetch this session, whatever the answer, with
-  when a failed one ended, so it is tried again after five minutes. `forge/write.lua`, `forge/post.lua`,
-  `forge/pending.lua`, `forge/submit.lua` and `forge/resolve.lua` keep no state of their own: each write's job
-  (`parley.PostJob`, `parley.DeleteJob`, `parley.SubmitJob`, `parley.ResolveJob`, each a `parley.WriteJob`) lives in
-  its flow's `run` and `done`, and what must outlast Neovim, the posting mark and the edit of a pending comment
-  (`editing`), is in the thread file.
+  waiting, the writes queued and the count of writes started) and who the user is on each host, and `forge/fetch.lua`
+  the thread folders looked at for a first-open fetch this session, whatever the answer, with when a failed one ended,
+  so it is tried again after five minutes. `forge/write.lua`, `forge/post.lua`, `forge/pending.lua` and
+  `forge/resolve.lua` keep no state of their own, and `forge/submit.lua` only the summary last written for each thread
+  folder's request whose submit was not sent or failed, so the next summary window opens holding it (module-local
+  `kept`, gone with Neovim): each write's job (`parley.PostJob`, `parley.DeleteJob`, `parley.SubmitJob`,
+  `parley.ResolveJob`, each a `parley.WriteJob`) lives in its flow's `run` and `done`, and what must outlast Neovim, the
+  posting mark and the edit of a pending comment (`editing`), is in the thread file.
 - `parley.ForgeFlow` (`lua/parley/forge/flow.lua`) is one flow on a forge, a fetch or a write: its coroutine, its
   connection, the folder's count of writes started when its run began, the timer of the write call it waits for
   (the write limit), and the last question it asked with `flow:select` or `flow:edit` (`parley.FlowQuestion`), whose
