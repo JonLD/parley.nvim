@@ -45,8 +45,16 @@ function M.get(conn, path, cb)
     M.request(conn, "GET", path, nil, cb)
 end
 
+--- The id of a list's first item, or nil.
+---@param list table[]
+---@return any
+local function first_id(list)
+    return type(list[1]) == "table" and list[1].id or nil
+end
+
 --- `get` for a list: asks for its pages of 100 in turn until one has fewer, and gives every item of them, or nil, the
---- error and its HTTP status when a page fails.
+--- error and its HTTP status when a page fails. A page whose first item has the id of the previous page's first ends
+--- the list, left out, so an endpoint that ignores `page` is read once rather than without end.
 ---@param conn parley.Conn
 ---@param path string
 ---@param cb fun(list: table[]|nil, err: string|nil, status: integer|nil)
@@ -54,22 +62,28 @@ function M.pages(conn, path, cb)
     local items = {}
     local joiner = path:find("?", 1, true) and "&" or "?"
 
-    local function page(n)
+    ---@param n integer
+    ---@param previous any the id of the previous page's first item
+    local function page(n, previous)
         M.get(conn, ("%s%sper_page=%d&page=%d"):format(path, joiner, PER_PAGE, n), function(list, err, status)
             if err then
                 return cb(nil, err, status)
             elseif type(list) ~= "table" then
                 return cb(nil, "the answer was not a list")
             end
+            local first = first_id(list)
+            if previous ~= nil and first == previous then
+                return cb(items)
+            end
             vim.list_extend(items, list)
             if #list < PER_PAGE then
                 return cb(items)
             end
-            page(n + 1)
+            page(n + 1, first)
         end)
     end
 
-    page(1)
+    page(1, nil)
 end
 
 return M

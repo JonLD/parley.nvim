@@ -3,6 +3,7 @@
 -- edit of a pending comment as that comment's new text; or posting every draft of a thread folder, after listing them
 -- and, as comments, asking. The only caller of a forge's `post`, `reply`, `comment` and `edit_pending`. A draft is
 -- marked before anything is sent, through a write flow on its thread folder, and the folder is fetched after.
+local Apply = require("parley.forge.apply")
 local Carry = require("parley.carry")
 local Config = require("parley.config")
 local Diff = require("parley.forge.diff")
@@ -244,10 +245,10 @@ local function write_opts(job)
 end
 
 --- What to say when the forge no longer holds the pending comment the job's reply is the new text of (submitted, or
---- deleted on its page), while the draft still holds the job's mark. The reply is made an edit of none, so posting it
---- again adds a new comment, pending or not as the job's mode says. When the comment was a pending new review thread's,
---- the thread, which no longer holds it, is made a draft not yet posted, so posting it again adds a new review thread
---- on its lines.
+--- deleted on its page). While the draft still holds the job's mark, the reply is made an edit of none, so posting it
+--- again adds a new comment, pending or not as the job's mode says; when the comment was a pending new review thread's,
+--- the thread, which no longer holds it, is made a draft not yet posted, the word a fetch marked it gone with cleared,
+--- so posting it again adds a new review thread on its lines. What posting again does is said only once that is done.
 ---@param job parley.PostJob
 ---@return string
 local function gone(job)
@@ -255,27 +256,30 @@ local function gone(job)
     local thread = Threads.get(job.dir, job.id)
     local new_thread = thread ~= nil and thread.forge ~= nil and thread.forge.pending == true
     local what = new_thread and "pending review thread" or "pending comment"
-    local again = new_thread and "it is a draft again; post again to " or "post again to "
-    if job.mode == "pending" then
-        again = again .. (new_thread and "add it as a new pending review thread" or "add it as a new pending comment")
-    else
-        again = again .. (new_thread and "post it as a new review thread" or "post it as a new comment")
+    local msg = ("your %s is no longer on %s (submitted or deleted)"):format(what, title)
+    if not (holds(thread, job) and thread.editing and thread.editing.comment_id == job.comment_id) then
+        return job.label and ("%s: %s"):format(job.label, msg) or msg
     end
-    local msg = ("your %s is no longer on %s (submitted or deleted): %s"):format(what, title, again)
-    if holds(thread, job) and thread.editing and thread.editing.comment_id == job.comment_id then
-        ---@cast thread parley.Thread
-        local ok, err ---@type boolean, string|nil
-        if new_thread then
-            local ref = thread.forge
-            ok, err = Threads.make_draft(thread, { name = ref.name, host = ref.host, repo = ref.repo })
+    ---@cast thread parley.Thread
+    local ok, err ---@type boolean, string|nil
+    if new_thread then
+        local ref = thread.forge
+        local stamp = { name = ref.name, host = ref.host, repo = ref.repo }
+        ok, err = Threads.make_draft(thread, stamp, Apply.gone_mark(ref.name))
+    else
+        ok, err = Threads.set_editing(thread, nil)
+    end
+    if not ok then
+        msg = ("%s, and the draft could not be changed to post it again: %s"):format(msg, err)
+    else
+        local again = new_thread and "it is a draft again; post again to " or "post again to "
+        if job.mode == "pending" then
+            again = again
+                .. (new_thread and "add it as a new pending review thread" or "add it as a new pending comment")
         else
-            ok, err = Threads.set_editing(thread, nil)
+            again = again .. (new_thread and "post it as a new review thread" or "post it as a new comment")
         end
-        if not ok then
-            local why = "your %s is no longer on %s (submitted or deleted), and the draft could not be changed to post "
-                .. "it again: %s"
-            msg = why:format(what, title, err)
-        end
+        msg = ("%s: %s"):format(msg, again)
     end
     return job.label and ("%s: %s"):format(job.label, msg) or msg
 end
@@ -293,14 +297,17 @@ local function unknown(job, what, ref, err)
     end
     local where = job.pending and ("may have been added to your pending review on %s"):format(ref)
         or ("may have been posted to %s"):format(ref)
-    if job.general then
+    if job.general and job.pending then
+        return ("%s %s as a general comment: %s; :Parley submit lists it if it was"):format(what, where, err)
+    elseif job.general then
         return ("%s %s as a general comment: %s; check its page"):format(what, where, err)
     end
     return ("%s %s: %s; the next fetch will tell"):format(what, where, err)
 end
 
 --- Calls the forge's write call `name` and reads its answer: done, the draft becomes what was posted; failed, the flow
---- fails and the draft is kept, an edit of a pending comment the forge no longer holds made an edit of none; unknown,
+--- fails and the draft is kept, an edit of a pending comment the forge no longer holds made an edit of none, or, when
+--- the comment was a pending new review thread's, the thread made a draft again (`gone`); unknown,
 --- the flow ends saying so, the mark kept. The mark's `at` is rewritten just before the call, so the minute a fetch
 --- gives the forge to show the post runs from its send, not from the key press or post all's yes, after which a post
 --- may wait behind another write.

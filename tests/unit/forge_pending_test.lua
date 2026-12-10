@@ -277,6 +277,32 @@ return {
         end,
     },
     {
+        "discarding an edit puts its comment back and fetches at once, so a stale copy goes, saying nothing",
+        function()
+            local spec = {
+                requests = { { number = 7, title = "First", url = "u", state = "open" } },
+                threads = {},
+            }
+            with_forge(spec, function(p)
+                local t = fetched(p, d1(p, mine()))
+                H.ok(Threads.take_back(t, t.comments[3]))
+                -- Meanwhile the review was submitted on the web: comment 51 is published with another id.
+                local published = { author = "You", time = "2026-12-08T10:00:00Z", lines = { "second", "more" } }
+                published.forge_id = 61
+                spec.threads = { d1(p, { mine()[1], published }) }
+                Fake.install(spec)
+                Pending.discard(t)
+                -- Put back at once from memory.
+                H.eq(ids(on_disk(p, t.id)), { 100, 50, 51 })
+                wait_idle(p)
+                H.eq(call_names(), { "user", "request", "threads" })
+                H.eq(notes, {})
+                local file = on_disk(p, t.id)
+                H.eq({ ids(file), file.reply, file.editing }, { { 100, 50, 61 }, nil, nil })
+            end)
+        end,
+    },
+    {
         "discarding a reply that is no edit leaves the comments as they are, and fetches nothing",
         function()
             with_forge({}, function(p)
@@ -326,7 +352,8 @@ return {
                 local asked = answer(true)
                 Pending.delete(t, 50, { toplevel = p.root })
                 wait_idle(p)
-                H.eq(asked.question, "Delete your pending comment on Fake?")
+                -- The question names the comment by its first line.
+                H.eq(asked.question, "Delete your pending comment on Fake: first?")
                 H.eq(call_names(), { "request", "delete_pending", "user", "request", "threads" })
                 H.eq({ Fake.calls[2][3].number, Fake.calls[2][4] }, { 7, 50 })
                 H.eq(notes[1], { "parley: deleted your pending comment on #7", INFO })
@@ -340,9 +367,10 @@ return {
                     requests = { { number = 7, title = "First", url = "u", state = "open" } },
                     threads = deleting(p),
                 })
-                answer(true)
+                local asked = answer(true)
                 Pending.delete(t, 51, { toplevel = p.root })
                 wait_idle(p)
+                H.eq(asked.question, "Delete your pending comment on Fake: second?")
                 H.eq(call_names(), { "request", "delete_pending", "user", "request", "threads" })
                 H.eq(notes, { { "parley: deleted your pending comment on #7", INFO } })
                 H.eq(ids(on_disk(p, t.id)), { 100, 50 })
@@ -358,7 +386,7 @@ return {
                 local asked = answer(false)
                 Pending.delete(t, 50, { toplevel = p.root })
                 wait_idle(p)
-                H.eq(asked.question, "Delete your pending comment on Fake?")
+                H.eq(asked.question, "Delete your pending comment on Fake: first?")
                 H.eq({ Fake.calls, notes }, { {}, {} })
                 H.eq(on_disk(p, t.id), before)
             end)

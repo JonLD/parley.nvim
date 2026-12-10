@@ -408,8 +408,13 @@ function M.submit(conn, request, review, cb)
     local ids = vim.list_extend({}, review.ids)
 
     local function approve()
-        Api.request(conn, "POST", merge_request(conn, request) .. "/approve", nil, function(_, err)
-            cb(err and { approved = false, why = err } or {})
+        Api.request(conn, "POST", merge_request(conn, request) .. "/approve", nil, function(_, err, status, unsent)
+            if not err then
+                return cb({})
+            end
+            -- Not refused and maybe sent, as a 5xx or no answer: the approval may have been made.
+            local refused = unsent or (status and status >= 400 and status <= 499)
+            cb({ approved = false, why = err, unknown = not refused or nil })
         end)
     end
 
@@ -434,15 +439,17 @@ function M.submit(conn, request, review, cb)
         return publish(false)
     end
     add_draft_note(conn, request, review.summary, {}, function(note, err, status, unsent)
-        if err then
+        local refused = err and (unsent or (status and status >= 400 and status <= 499))
+        if refused then
             return cb(nil, err, status, unsent)
         end
-        local id = note_id(note)
+        -- An add of unknown outcome, or one whose answer names no draft note, may have left the summary pending; the
+        -- publish was never sent, so the submit is given as one that never reached the forge: failed.
+        local id = not err and note_id(note)
         if not id then
-            -- The publish was never sent, so the submit is given as one that never reached the forge: failed.
-            local msg = "the answer named no pending comment for the summary, so nothing was published; your summary "
-                .. "may have been added as a pending comment"
-            return cb(nil, msg, nil, true)
+            local why = err or "the answer named no pending comment for the summary"
+            local msg = "%s, so nothing was published; your summary may have been added as a pending comment"
+            return cb(nil, msg:format(why), status, true)
         end
         table.insert(ids, id)
         publish(true)

@@ -83,6 +83,10 @@ function M.title(thread, first, last, outdated)
     elseif post == "unknown" then
         text = text .. SEP .. "may have been posted"
     end
+    -- The reply is an edit of a pending comment, which shows even when the reply was emptied.
+    if thread.editing then
+        text = text .. SEP .. "editing"
+    end
     if Format.has_pending(thread) then
         text = text .. SEP .. "pending"
     end

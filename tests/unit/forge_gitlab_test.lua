@@ -723,6 +723,16 @@ return {
                 H.eq(Write.outcome(got[2], got[3], got[4]), "failed")
             end)
             H.eq(#requests, 1)
+            -- An add of unknown outcome is given the same way: the publish was never sent.
+            for _, res in ipairs({ { status = 502, err = "HTTP 502" }, { err = "curl failed (28)" } }) do
+                requests = with_routes({ ["POST " .. DRAFT_NOTES] = res }, function()
+                    local got = pack(H.await(GitLab.submit, CONN, OPEN, review))
+                    local msg = "%s, so nothing was published; your summary may have been added as a pending comment"
+                    H.eq(got, { n = 4, nil, msg:format(res.err), res.status, true })
+                    H.eq(Write.outcome(got[2], got[3], got[4]), "failed")
+                end)
+                H.eq(#requests, 1)
+            end
         end,
     },
     {
@@ -783,6 +793,14 @@ return {
                     H.eq(got, { n = 1, { approved = false, why = res.err } })
                 end)
                 H.eq(#requests, 2)
+            end
+            -- A 5xx or no answer may have approved it all the same.
+            for _, res in ipairs({ { status = 502, err = "HTTP 502" }, { err = "curl failed (28)" } }) do
+                local routes = { ["POST " .. url] = { status = 204 }, ["POST " .. MR .. "/approve"] = res }
+                with_routes(routes, function()
+                    local got = pack(H.await(GitLab.submit, CONN, OPEN, { event = "approve", ids = { 901 } }))
+                    H.eq(got, { n = 1, { approved = false, why = res.err, unknown = true } })
+                end)
             end
         end,
     },
@@ -1034,6 +1052,24 @@ return {
         "the provider can hold a general comment pending",
         function()
             H.eq(GitLab.pending_general, true)
+        end,
+    },
+    {
+        "a page whose first id repeats the previous page's ends the list, as from an endpoint that ignores page",
+        function()
+            local full = {}
+            for id = 1, 100 do
+                table.insert(full, draft_note(id, "note " .. id))
+            end
+            local routes = {
+                ["GET " .. DRAFTS .. "1"] = { status = 200, json = full },
+                ["GET " .. DRAFTS .. "2"] = { status = 200, json = full },
+            }
+            local requests = with_routes(routes, function()
+                local list, err = H.await(GitLab.pending, CONN, REQUEST, "jon")
+                H.eq({ err, #list, list[100].comment_id }, { nil, 100, 100 })
+            end)
+            H.eq(urls(requests), { DRAFTS .. "1", DRAFTS .. "2" })
         end,
     },
     {

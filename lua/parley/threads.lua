@@ -586,15 +586,28 @@ function M.set_editing(thread, editing)
 end
 
 --- Makes the thread a draft not yet posted, as one whose review thread the forge no longer holds: its forge ref becomes
---- `stamp` (the forge, host and repo only) and its reply an edit of none, saving at once. False and why when the file
---- cannot be written: the thread is then left as it was.
+--- `stamp` (the forge, host and repo only) and its reply an edit of none, saving at once. Its outdated word goes when
+--- it is `gone`, the word a fetch marks a thread whose review thread is gone with, as that says nothing of its lines.
+--- False and why when the file cannot be written: the thread is then left as it was.
 ---@param stamp parley.ForgeRef
+---@param gone? string
 ---@return boolean, string|nil err
-function M.make_draft(thread, stamp)
+function M.make_draft(thread, stamp, gone)
     thread = live(thread)
-    local ok, err = rewrite(thread, { "forge", "editing" }, { stamp }, "updated")
+    if not thread then
+        return false, "the thread is gone"
+    end
+    local saved = thread.rt.saved_outdated
+    local names, values = { "forge", "editing" }, { stamp }
+    if gone and saved == gone then
+        names[3], values[3] = "outdated", false
+        thread.rt.saved_outdated = false
+    end
+    local ok, err = rewrite(thread, names, values, "updated")
     if ok then
         thread.rt.taken_back = nil
+    else
+        thread.rt.saved_outdated = saved
     end
     return ok, err
 end

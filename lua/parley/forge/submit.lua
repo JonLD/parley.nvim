@@ -21,8 +21,9 @@ local EVENTS = {
     { event = "request_changes", button = "&Request changes", done = "changes requested" },
 }
 
--- Why nothing is submitted while a pending comment is being edited: the forge would publish its old text.
-local EDITING = "you are editing a pending comment: post or discard the edit first (:Parley post / :Parley delete)"
+-- Why nothing is submitted while a pending comment is being edited, the forge would publish its old text: what is
+-- edited, where, and which edit to post or discard.
+local EDITING = "you are editing %s in %s: post or discard %s first (:Parley post / :Parley delete)"
 
 --- One submit running: where it goes, and how far it got.
 ---@class parley.SubmitJob: parley.WriteJob
@@ -120,17 +121,43 @@ local function unsettled(dir)
     end, drafts)
 end
 
---- The question that asks what the review sets: every pending comment on `ref`, the warnings of folder `dir`'s drafts,
---- then what it asks. It is all in the question, which waits for the answer, so the whole list stays in view until then.
+--- A line saying how many review drafts of folder `dir` for request `number` hold text not posted, which the review
+--- does not include, or nil when none do. A draft whose post may have been made is warned of by `unsettled`.
 ---@param dir string
+---@param number integer
+---@return string|nil
+local function unsent(dir, number)
+    local count = 0
+    for _, thread in ipairs(Threads.all(dir)) do
+        local ours = not Format.is_fetched(thread) or thread.forge.number == number
+        if thread.kind == "review" and ours and Format.has_reply(thread) and not thread.posting then
+            count = count + 1
+        end
+    end
+    if count == 1 then
+        return "1 unsent draft is not part of this review (post it first to include it)"
+    elseif count > 1 then
+        return ("%d unsent drafts are not part of this review (post them first to include them)"):format(count)
+    end
+end
+
+--- The question that asks what the review sets: every pending comment on `ref`, the warnings of folder `dir`'s drafts,
+--- the drafts of request `number` not posted, then what it asks. It is all in the question, which waits for the
+--- answer, so the whole list stays in view until then.
+---@param dir string
+---@param number integer
 ---@param ref string
 ---@param pending parley.ForgePending[]
 ---@return string
-local function question(dir, ref, pending)
+local function question(dir, number, ref, pending)
     local noun = #pending == 1 and "pending comment" or "pending comments"
     local lines = { ("%d %s on %s:"):format(#pending, noun, ref) }
     vim.list_extend(lines, entries(dir, pending))
     vim.list_extend(lines, unsettled(dir))
+    local drafts = unsent(dir, number)
+    if drafts then
+        table.insert(lines, drafts)
+    end
     table.insert(lines, ("Submit your review of %s as:"):format(ref))
     return table.concat(lines, "\n")
 end
@@ -174,24 +201,50 @@ local function same_ids(a, b)
     return #a == #b and vim.deep_equal(set(a), set(b))
 end
 
---- Refuses while a thread of folder `dir` holds an edit of a pending comment, as the forge would publish its old text.
+--- Where `thread` is, as a list names it: its path and lines, or its title when it has no path.
+---@param thread parley.Thread
+---@return string
+local function where(thread)
+    if not thread.path then
+        return thread.title or thread.id
+    end
+    return ("%s %s"):format(thread.path, Format.span(thread.first, thread.last))
+end
+
+--- Refuses while a thread of folder `dir` holds an edit of a pending comment, as the forge would publish its old text,
+--- naming each such thread in path then line order, as an emptied edit shows no reply.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param dir string
 local function refuse_editing(flow, dir)
-    local editing = vim.iter(Threads.all(dir)):any(function(thread)
-        return thread.editing ~= nil
-    end)
-    if editing then
-        flow:refuse(EDITING)
+    local editing = {}
+    for index, thread in ipairs(Threads.all(dir)) do
+        if thread.editing ~= nil then
+            table.insert(
+                editing,
+                { path = thread.path or "", first = thread.first or 0, index = index, thread = thread }
+            )
+        end
     end
+    if #editing == 0 then
+        return
+    end
+    table.sort(editing, before)
+    local places = vim.tbl_map(function(entry)
+        return where(entry.thread)
+    end, editing)
+    local listed = #places == 1 and places[1]
+        or ("%s and %s"):format(table.concat(places, ", ", 1, #places - 1), places[#places])
+    local what = #places == 1 and "a pending comment" or "pending comments"
+    local edit = #places == 1 and "the edit" or "each edit"
+    flow:refuse(EDITING:format(what, listed, edit))
 end
 
 --- The submit's body: asks for the request as it is now; refuses while a pending comment of the folder is being edited
 --- or nothing is pending; lists the pending comments in a question that asks what the review sets, then asks for a
 --- summary; refuses when a pending comment is being edited by then, or the pending comments are not those listed; then
---- submits those listed. Done, it says what it submitted, as a warning when the approval failed; failed, the flow
---- fails; unknown, the flow ends saying so, and the fetch after tells.
+--- submits those listed. Done, it says what it submitted, as a warning when the approval failed or may not have been
+--- made; failed, the flow fails; unknown, the flow ends saying so, and the fetch after tells.
 ---@async
 ---@param flow parley.ForgeFlow
 ---@param job parley.SubmitJob
@@ -211,7 +264,7 @@ local function run(flow, job)
         return event.button
     end, offered)
     table.insert(buttons, "&Cancel")
-    local index = Util.choose(question(job.dir, ref, listed), buttons)
+    local index = Util.choose(question(job.dir, job.number, ref, listed), buttons)
     local chosen = index and offered[index]
     if not chosen then
         flow:stop("not submitted")
@@ -243,7 +296,8 @@ local function run(flow, job)
     result = type(result) == "table" and result or {}
     local msg = ("submitted your review of %s: %d %s"):format(ref, #listed, #listed == 1 and "comment" or "comments")
     if result.approved == false then
-        local why = ("%s, but could not approve it: %s"):format(msg, result.why or "no reason given")
+        local how = result.unknown and "may not have approved it" or "could not approve it"
+        local why = ("%s, but %s: %s"):format(msg, how, result.why or "no reason given")
         return nil, { { why, vim.log.levels.WARN } }
     end
     return nil, { { ("%s, %s"):format(msg, chosen.done), vim.log.levels.INFO } }

@@ -274,10 +274,10 @@ return {
         end,
     },
     {
-        "submit refuses while a pending comment of the folder is being edited",
+        "submit refuses while a pending comment of the folder is being edited, naming where",
         function()
-            local msg = "parley: you are editing a pending comment: post or discard the edit first (:Parley post / "
-                .. ":Parley delete)"
+            local msg = "parley: you are editing a pending comment in a.lua line 3: post or discard the edit first "
+                .. "(:Parley post / :Parley delete)"
             with_forge({ pending = { PENDING_50 } }, function(p)
                 local t = fetched(p)
                 H.ok(Threads.take_back(t, t.comments[2]))
@@ -297,6 +297,26 @@ return {
                 H.eq(call_names(), { "user", "request", "threads", "request", "pending" })
                 H.eq({ #asked.choose, #asked.input }, { 1, 1 })
                 H.eq(notes, { { msg, WARN } })
+            end)
+            -- Several edits, one emptied, are each named, in path then line order.
+            with_forge({ pending = { PENDING_50 } }, function(p)
+                local later = H.seed(p, { path = "a.lua", kind = "review", first = 7, last = 8, reply = { "x" } })
+                Config.setup({ dir = p.base, forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false } })
+                Threads.reload()
+                local t = fetched(p)
+                H.ok(Threads.take_back(t, t.comments[2]))
+                Threads.set_reply(t, nil)
+                Threads.flush()
+                H.ok(Threads.set_editing(assert(Threads.get(p.dir, later.id)), { comment_id = 70 }))
+                answering("Comment", "")
+                submit(p)
+                H.eq(notes, {
+                    {
+                        "parley: you are editing pending comments in a.lua line 3 and a.lua lines 7-8: post or discard "
+                            .. "each edit first (:Parley post / :Parley delete)",
+                        WARN,
+                    },
+                })
             end)
         end,
     },
@@ -424,6 +444,51 @@ return {
                 H.eq(notes, {
                     { "parley: submitted your review of #7: 1 comment, but could not approve it: HTTP 403", WARN },
                 })
+            end)
+            -- An approval whose outcome is unknown may have been made.
+            with_forge({ pending = { PENDING_50 }, not_approved = "HTTP 502", approval_unknown = true }, function(p)
+                answering("Approve", "")
+                submit(p)
+                H.eq(notes, {
+                    { "parley: submitted your review of #7: 1 comment, but may not have approved it: HTTP 502", WARN },
+                })
+            end)
+        end,
+    },
+    {
+        "the question says how many drafts for the request are unsent and not part of the review",
+        function()
+            with_forge({ pending = { PENDING_50 } }, function(p)
+                H.seed(p, { path = "a.lua", kind = "review", first = 6, reply = { "a draft" }, forge = STAMP })
+                -- A draft with no text, and a reply in a review thread of another request, are not counted.
+                H.seed(p, { path = "a.lua", kind = "review", first = 8 })
+                local other = vim.tbl_extend("force", STAMP, { number = 8, thread_id = "e1", position = { line = 9 } })
+                H.seed(p, { path = "a.lua", kind = "review", first = 9, reply = { "elsewhere" }, forge = other })
+                Config.setup({ dir = p.base, forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false } })
+                Threads.reload()
+                local t = fetched(p)
+                Threads.set_reply(t, { "a reply not posted" })
+                Threads.flush()
+                answering("Cancel", "")
+                submit(p)
+                H.eq(
+                    asked.choose[1][1],
+                    table.concat({
+                        "1 pending comment on #7:",
+                        "  a.lua line 3: first",
+                        "2 unsent drafts are not part of this review (post them first to include them)",
+                        "Submit your review of #7 as:",
+                    }, "\n")
+                )
+            end)
+            with_forge({ pending = { PENDING_50 } }, function(p)
+                H.seed(p, { path = "a.lua", kind = "review", first = 6, reply = { "a draft" } })
+                Config.setup({ dir = p.base, forge = { token = { ["forge.example"] = TOKEN }, auto_fetch = false } })
+                Threads.reload()
+                Threads.all(p.dir)
+                answering("Cancel", "")
+                submit(p)
+                H.has(asked.choose[1][1], "\n1 unsent draft is not part of this review (post it first to include it)\n")
             end)
         end,
     },

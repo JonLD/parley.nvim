@@ -314,7 +314,8 @@ later minor), and otherwise stops with one line saying which of the two to updat
 
 parley reads the inline review threads of a branch's merge request (the comments on lines of code) and writes each as
 a `review` thread in the branch's thread folder, where it is shown like any other thread. Your pending comments are
-read with them ([Pending comments](#pending-comments)). Comments that are not on a line of code are not fetched.
+read with them ([Pending comments](#pending-comments)), through GitLab's draft notes API: a fetch from a GitLab without
+it fails. Comments that are not on a line of code are not fetched.
 
 A fetch runs:
 
@@ -428,7 +429,8 @@ your comment on the forge, the draft becomes it. If not, the mark is removed and
 only by a fetch made a minute or more after the post was sent, or after its outcome became unknown when parley saw
 that, so a comment the forge shows late is not posted twice. The mark is kept in the thread file, so a restart
 leaves it for the next fetch. A general comment cannot be found by a fetch: its title line says to check the merge
-request's page, and `:Parley delete` discards it.
+request's page (one sent to your pending review is in `:Parley submit`'s list if it was added), and `:Parley delete`
+discards it.
 
 `:Parley post all` posts every review thread of the buffer's thread folder with unsent text, its file open or not,
 in path then line order. It leaves out, with why, a draft changed by Claude; being posted, or that may have been;
@@ -456,23 +458,29 @@ it another id then: `:Parley post` and `:Parley resolve` say so, and post all le
 
 `:Parley edit` takes your pending comment under the cursor (the one the cursor is in, or the thread's last) back
 into the thread's reply, and puts the cursor at the end of it, in insert mode. Nothing is sent: `:Parley post` then
-saves the reply as that comment's new text, whichever mode it is in, as an edit reaches no one. It is refused while
-the thread has an unsent reply, or a post running or that may have been posted. If the forge no longer holds the
-comment (it was submitted, or deleted on the merge request's page), parley says so and keeps the reply, so posting
-again adds it as a new comment, pending or not as the post's mode says; a pending new review thread's becomes a draft
-again, and posting it adds a new review thread on its lines. `:Parley delete` on the edit discards it, after asking,
-and puts the comment back; one taken back before a restart comes back with a fetch, which parley then runs.
+saves the reply as that comment's new text, whichever mode it is in, as an edit reaches no one. While the reply is an
+edit, the thread's title line says `editing`, also once you have emptied the reply, which leaves it an edit. It is
+refused while the thread has an unsent reply, or a post running or that may have been posted. If the forge no longer
+holds the comment (it was submitted, or deleted on the merge request's page), parley says so and keeps the reply, so
+posting again adds it as a new comment, pending or not as the post's mode says; a pending new review thread's becomes
+a draft again, no longer marked `not on GitLab any more` by a fetch, and posting it adds a new review thread on its
+lines. `:Parley delete` on the edit asks `Discard your edit of a pending comment?`, discards it, puts the comment back
+and fetches the folder, so the comment shows as the forge holds it now; one taken back before a restart comes back
+with that fetch.
 
-`:Parley delete` in a thread with no unsent reply or edit asks `Delete your pending comment on GitLab?` for your
-pending comment under the cursor (chosen as `:Parley edit` chooses), deletes it on the forge and in the thread file,
-and fetches the folder. If the forge no longer holds it, parley says so, and the fetch shows what is there.
+`:Parley delete` in a thread with no unsent reply or edit asks `Delete your pending comment on GitLab: <its first
+line>?` for your pending comment under the cursor (chosen as `:Parley edit` chooses), deletes it on the forge and in
+the thread file, and fetches the folder. If the forge no longer holds it, parley says so, and the fetch shows what is
+there.
 
 `:Parley submit` submits your pending review of the merge request fetched into the buffer's thread folder, which must
 still be open. It fetches the folder first, so a post whose outcome was unknown settles, then reads your pending
 comments from the forge. It is refused when there are none, or while a thread holds an edit of a pending comment
-(post or discard the edit first), as the forge would publish the old text. One question lists every pending comment,
-each with its path and lines, or as a reply or general, and its first line, and warns of any draft that may have
-been posted (if it went to your pending review, it is in the list). It asks what the review sets, with a button for
+(post or discard the edit first), as the forge would publish the old text; the refusal names each such thread by its
+path and lines. One question lists every pending comment, each with its path and lines, or as a reply or general, and
+its first line, warns of any draft that may have been posted (if it went to your pending review, it is in the list),
+and says how many drafts for the merge request hold text not posted, which the review leaves out (`2 unsent drafts
+are not part of this review (post them first to include them)`). It asks what the review sets, with a button for
 each the forge can set, `Comment`, `Approve` or `Request changes`, and `Cancel`, the default. Then it asks for a
 summary (empty for none; `<Esc>` cancels). Before publishing, it reads your pending comments again, and if they are
 not those listed, it publishes nothing and says to submit again. Then it publishes those listed in one go and says so
@@ -481,11 +489,13 @@ one, and a pending new review thread's file moves onto the review thread its sub
 file. When the outcome is unknown, the fetch after tells.
 
 On GitLab, a submit publishes the draft notes listed with one bulk publish, then for `Approve` approves the merge
-request; if that approval fails, parley warns that the review was submitted but not approved, and why. GitLab offers
-no `Request changes` here, as its API documents no way to set it with the publish: set it on the merge request's
-page. A summary is added as a pending general comment just before the publish, so it goes out in the same batch; if
-the forge then refuses the publish, parley says the summary was added as a pending comment, which you can delete on
-the merge request's page or submit with the rest. A GitLab before 19.7 ignores the list and publishes every draft
+request; if that approval is refused, parley warns that the review was submitted but not approved, and why, and if it
+gets a server error or no answer, that it may not have been approved. GitLab offers no `Request changes` here, as its
+API documents no way to set it with the publish: set it on the merge request's page. A summary is added as a pending
+general comment just before the publish, so it goes out in the same batch; if the forge then refuses the publish,
+parley says the summary was added as a pending comment, which you can delete on the merge request's page or submit
+with the rest. If adding the summary gets a server error or no answer, nothing is published, and parley says the
+summary may have been added as a pending comment. A GitLab before 19.7 ignores the list and publishes every draft
 note of yours: the second read is what keeps that to those listed.
 
 ### Resolving and deleting
@@ -496,8 +506,8 @@ in its file only.
 
 Nothing but a pending comment of yours is ever deleted on the forge. A fetched review thread the next fetch would
 bring back (one of the merge request last fetched for the branch, still on the forge) keeps its file: `:Parley
-delete` asks `Discard your unsent reply?` and discards only that reply, any mark of its post and any edit of a
-pending comment. While the reply is being posted it asks whether to discard it anyway, as it may still reach the
+delete` asks `Discard your unsent reply?` (`Discard your edit of a pending comment?` for an edit) and discards only
+that reply, any mark of its post and any edit of a pending comment. While the reply is being posted it asks whether to discard it anyway, as it may still reach the
 forge. With neither a reply, a mark nor an edit, it deletes your pending comment in the thread, if it holds one
 ([Pending comments](#pending-comments)); otherwise it is refused. A review thread of another merge request, or one
 marked `not on GitLab any more`, deletes like any thread, asking first when it has any text.

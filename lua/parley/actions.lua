@@ -344,7 +344,7 @@ function M.delete()
                 return require("parley.forge.pending").delete(thread, comment.forge_id, { toplevel = toplevel })
             end
         end
-        local question = "Discard your unsent reply?"
+        local question = thread.editing and "Discard your edit of a pending comment?" or "Discard your unsent reply?"
         if Format.post_state(thread) == "running" then
             local forge = Forge.get(thread.forge.name)
             question = ("Your reply is being posted and may still reach %s. Discard it here anyway?"):format(

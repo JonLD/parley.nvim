@@ -1139,7 +1139,8 @@ return {
     {
         ":Parley edit takes the thread's last pending comment into its reply, and discarding it puts it back",
         function()
-            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() })
+            -- The fetch that follows the discard is held at its first call, so the file is as the discard left it.
+            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() }, { hold = "user" })
             child:cmd("Parley edit")
             child:settle()
             H.eq(child:lua([[return vim.fn.mode()]]), "i")
@@ -1152,18 +1153,19 @@ return {
             keep_questions(child)
             child:keys("<leader>ixy")
             child:settle()
-            H.eq(child:lua([[return _G.question]]), "Discard your unsent reply?")
+            H.eq(child:lua([[return _G.question]]), "Discard your edit of a pending comment?")
             t = saved(p)[1]
             H.eq({ t.reply, t.editing, comment_ids(t) }, { nil, nil, { false, 50, 51 } })
             H.eq({ t.comments[3].lines, t.comments[3].pending }, { { "second" }, true })
             H.ok(not child:row("You (draft)"), "the reply is still shown")
-            H.eq(fake_calls(child), {})
+            wait_calls(child, { "user" })
+            H.eq(child:lua([[return _G.notes]]), {})
         end,
     },
     {
-        "an edit whose reply was emptied is still an edit: delete discards it, putting the comment back",
+        "an edit whose reply was emptied is still an edit, said in its header: delete discards it, putting it back",
         function()
-            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() })
+            local child, p = open_posting({ reply = vim.NIL, comments = with_pending() }, { hold = "user" })
             child:cmd("Parley edit")
             child:keys("<Esc>")
             child:settle()
@@ -1172,6 +1174,7 @@ return {
             child:settle()
             local t = saved(p)[1]
             H.eq({ t.reply, t.editing, comment_ids(t) }, { nil, { comment_id = 51 }, { false, 50 } })
+            H.ok(child:row("╭─ FK change thread · editing · pending ─"), "no header says editing")
             child:cmd("Parley edit")
             child:settle()
             H.eq(child:lua([[return _G.notes]]), {
@@ -1180,10 +1183,11 @@ return {
             keep_questions(child)
             child:keys("<leader>ixy")
             child:settle()
-            H.eq(child:lua([[return _G.question]]), "Discard your unsent reply?")
+            H.eq(child:lua([[return _G.question]]), "Discard your edit of a pending comment?")
             t = saved(p)[1]
             H.eq({ t.reply, t.editing, comment_ids(t) }, { nil, nil, { false, 50, 51 } })
-            H.eq(fake_calls(child), {})
+            H.ok(not child:row("editing"), "a header still says editing")
+            wait_calls(child, { "user" })
         end,
     },
     {
@@ -1234,7 +1238,7 @@ return {
             keep_questions(child)
             child:keys("<leader>ixn")
             child:settle()
-            H.eq(child:lua([[return _G.question]]), "Delete your pending comment on Fake?")
+            H.eq(child:lua([[return _G.question]]), "Delete your pending comment on Fake: second?")
             H.eq(fake_calls(child), {})
             child:keys("<leader>ixy")
             wait_calls(child, { "request", "delete_pending", "user", "request", "threads" })

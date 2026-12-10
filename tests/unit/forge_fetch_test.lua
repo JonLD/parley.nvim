@@ -918,6 +918,27 @@ return {
         end,
     },
     {
+        "two pending new review threads with the same text on one path each take the one on their own lines",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                -- On lines 35 and 40 of a.lua.
+                local first, second = pending_thread(p, 7, { "same" }), pending_thread(p, 8, { "same" })
+                list[7], list[8] = first, second
+                apply(p, list)
+                -- Published on the same lines, given in the other order.
+                local on_35, on_40 = yours(p, 9, { "same" }), yours(p, 10, { "same" })
+                on_35.first, on_35.last, on_40.first, on_40.last = 35, 35, 40, 40
+                list[7], list[8] = on_40, on_35
+                local result = apply(p, list)
+                H.eq({ result.new, result.changed, result.removed }, { 0, 2, 0 })
+                H.eq({ on_disk(p, first.id).forge.thread_id, on_disk(p, second.id).forge.thread_id }, { "d9", "d10" })
+                H.eq(#md_files(p), 8)
+            end)
+        end,
+    },
+    {
         "a pending new review thread gone from the forge is removed",
         function()
             local p = project()
@@ -1016,6 +1037,32 @@ return {
                 H.eq({ thread.posting, thread.reply, thread.editing }, { nil, nil, nil })
                 local comment = thread.comments[2]
                 H.eq({ comment.forge_id, comment.lines, comment.pending }, { 901, { "new text" }, true })
+            end)
+        end,
+    },
+    {
+        "an unknown edit is found by id and text, past a published comment that shares the pending one's id",
+        function()
+            local p = project()
+            with_fake({}, function()
+                local list = six(p)
+                local published =
+                    { author = "Rhea Viewer", time = "2026-12-08T09:00:00Z", lines = { "x" }, forge_id = 901 }
+                table.insert(list[1].comments, published)
+                table.insert(list[1].comments, pending_comment({ "old text" }, 901))
+                apply(p, list)
+                local id = list[1].id
+                change(p, id, function(thread)
+                    table.remove(thread.comments)
+                    thread.reply, thread.editing = { "new text" }, { comment_id = 901 }
+                    thread.posting = { lines = { "new text" }, at = JUST_NOW, pending = true, comment_id = 901 }
+                end)
+                list[1].comments[3].lines = { "new text" }
+                local result = settle(p, list, STARTED)
+                H.eq({ result.found, result.not_found }, { 1, 0 })
+                local thread = on_disk(p, id)
+                H.eq({ thread.posting, thread.reply, thread.editing }, { nil, nil, nil })
+                H.eq({ thread.comments[3].lines, thread.comments[3].pending }, { { "new text" }, true })
             end)
         end,
     },

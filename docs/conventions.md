@@ -228,16 +228,17 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   `post` (a new review thread at a `parley.ForgeDraft`), `reply` (a comment in a review thread), `comment` (a general
   comment on the request), each taking `opts = { pending? }` before its callback, `pending` holding it in the user's
   pending review; `resolve` (resolving or reopening a review thread); `edit_pending` and `delete_pending` (new text
-  for a pending comment, and deleting one, by its forge id); and `submit` (publishing the pending comments a
-  `parley.ForgeReview` lists, by id, with its event and summary). A pending new review thread, every comment of it
-  pending, has the forge's id for it where the forge gives one; where it gives none until the review is submitted, the
-  provider makes a stand-in that never equals a review thread's id and sets `forge.pending` on the thread's ref, so
-  `apply` knows the id changes on submit, and no reply or resolve is written to it (`Write.still_pending`), only an
-  edit or a delete of its comment. `lua/parley/forge/post.lua` holds the only calls of `post`, `reply`, `comment` and
-  `edit_pending`, `lua/parley/forge/resolve.lua` the only call of `resolve`, `lua/parley/forge/pending.lua` of
-  `delete_pending`, and `lua/parley/forge/submit.lua` of `pending` and `submit`. A write call's callback also gives
-  `unsent`, true when the request certainly never reached the forge (from `parley.HttpResult.unsent`), and
-  `Write.outcome` (`lua/parley/forge/write.lua`) reads its answer:
+  for a pending comment, and deleting one, by its forge id, each giving status 404 when the forge no longer holds the
+  comment); and `submit` (publishing the pending comments a `parley.ForgeReview` lists, by id, with its event and
+  summary, its result's `unknown` telling an approval that may have been made from one refused). A pending new review
+  thread, every comment of it pending, has the forge's id for it where the forge gives one; where it gives none until
+  the review is submitted, the provider makes a stand-in that never equals a review thread's id and sets
+  `forge.pending` on the thread's ref, so `apply` knows the id changes on submit, and no reply or resolve is written to
+  it (`Write.still_pending`), only an edit or a delete of its comment. `lua/parley/forge/post.lua` holds the only calls
+  of `post`, `reply`, `comment` and `edit_pending`, `lua/parley/forge/resolve.lua` the only call of `resolve`,
+  `lua/parley/forge/pending.lua` of `delete_pending`, and `lua/parley/forge/submit.lua` of `pending` and `submit`. A
+  write call's callback also gives `unsent`, true when the request certainly never reached the forge (from
+  `parley.HttpResult.unsent`), and `Write.outcome` (`lua/parley/forge/write.lua`) reads its answer:
 
   | Answer | Outcome |
   | --- | --- |
@@ -275,27 +276,26 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
   command for no host in particular. An option that may hold a token is checked so that an issue tells only the value's
   type. A fetch holds no live thread, so it keeps `Store.update`'s `change` pure and tells `threads` once after
   (`Threads.sync_dir`), as "Two writers of one file" says.
-- **Claiming a thread folder.** No folke plugin guards a refresh against a write in flight: snacks renders
-  refreshes in the order they arrive and deletes nothing. A fetch deletes the thread files of review threads gone
-  from the forge, so `lua/parley/forge/flow.lua` keeps one rule per thread folder: a list of review threads is
-  applied only if no write to the folder was in flight at any moment since the list was asked for. Writes (a post, a
-  reply, an edit or a delete of a pending comment, a resolve, a submit) queue, one at a time in the order started,
-  and are never dropped, as a cut-off write's outcome is unknown. So that a write whose forge call never answers
-  cannot hold the queue, each forge call of a write waits at most two minutes (`flow:call`): the write call itself
-  then ends the write as outcome unknown, and a `request`, `diff` or `pending` call as failed, nothing sent; either
-  way the next write runs. A write drops
-  a running fetch: its late answers are ignored and its `curl` is left to finish, and it runs again from the start
-  once the folder's writes are done, its `done` called once, when that run ends. A fetch started while writes are
+- **Claiming a thread folder.** No folke plugin guards a refresh against a write in flight: snacks renders refreshes in
+  the order they arrive and deletes nothing. A fetch deletes the thread files of review threads gone from the forge, so
+  `lua/parley/forge/flow.lua` keeps one rule per thread folder: a list of review threads is applied only if no write to
+  the folder was in flight at any moment since the list was asked for. Writes (a post, a reply, an edit or a delete of
+  a pending comment, a resolve, a submit) queue, one at a time in the order started, and are never dropped, as a
+  cut-off write's outcome is unknown. So that a write whose forge call never answers cannot hold the queue, each forge
+  call of a write waits at most two minutes (`flow:call`): the write call itself then ends the write as outcome
+  unknown, and a `request`, `diff` or `pending` call as failed, nothing sent; either way the next write runs. A write
+  drops a running fetch: its late answers are ignored and its `curl` is left to finish, and it runs again from the
+  start once the folder's writes are done, its `done` called once, when that run ends. A fetch started while writes are
   queued waits for them. An explicit fetch replaces a running or waiting one, which ends silently with "replaced by
   another fetch"; a quiet fetch gives way to any other, ending silently with "already fetching". A fetch checks
-  `flow:fresh()` (no write started since its run began) before it applies a list, so the rule is written where it
-  is enforced. A write that may have reached the forge (done, or outcome unknown: `Write.reached`) fetches the folder
-  from its `done` (`Write.fetch_after`, which runs `Fetch.dir(dir, { after_write = true })`), so the claim orders that
-  fetch after it. A delete of a pending comment the forge answered with a 404, and a submit that sent a summary, run
+  `flow:fresh()` (no write started since its run began) before it applies a list, so the rule is written where it is
+  enforced. A write that may have reached the forge (done, or outcome unknown: `Write.reached`) fetches the folder from
+  its `done` (`Write.fetch_after`, which runs `Fetch.dir(dir, { after_write = true })`), so the claim orders that fetch
+  after it. A delete of a pending comment the forge answered with a 404, and a submit that sent a summary, run
   `Fetch.dir` from their `done` themselves, as they fetch even when the write call failed. A submit also fetches before
   its write: it starts its write flow from the `done` of a `Fetch.dir`, whatever that fetch's result, so a post of
-  unknown outcome settles before the pending comments are listed, and the claim's rules hold for that fetch as for
-  any other.
+  unknown outcome settles before the pending comments are listed, and the claim's rules hold for that fetch as for any
+  other.
 - **Reading a diff.** folke has none: snacks' `gh/render` draws diffs, it does not pair lines.
   `lua/parley/forge/diff.lua` is a module of pure functions, as `carry` and `format` are, after gitsigns'
   `lua/gitsigns/hunks.lua` (`parse_diff_line`) and gitlab.nvim's `lua/gitlab/hunks.lua`: `Diff.hunks` reads a
@@ -326,34 +326,39 @@ Where folke has no pattern, parley has its own, and a plan says so rather than i
 
   An edit of a pending comment is the thread's reply: `:Parley edit` (`Threads.take_back`) makes the comment's text
   the reply, saves `thread.editing = { comment_id }`, and takes the comment out of the file's comments, so the file
-  holds no copy of it while it is edited; a fetch leaves it out too, as its text is in the reply. The comment taken
-  back is kept in memory (`rt.taken_back`), so discarding the edit puts it back; one taken back before a restart comes
-  back only with a fetch, which the discard runs (`Pending.discard`). Posting the edit calls `edit_pending` in either
-  mode, as an edit reaches no one, and done, `Threads.posted` adds the comment back with the new text and clears the
-  reply, mark and `editing`. A 404 on it (the comment was submitted, or deleted on the forge) keeps the reply as an
-  edit of none (`Threads.set_editing(thread, nil)`), so posting again adds a new comment; when the comment was a
-  pending new review thread's, the file is made a draft again (`Threads.make_draft`: its forge ref back to the
-  forge, host and repo, `editing` cleared), so posting again adds a new review thread on its lines.
+  holds no copy of it while it is edited; a fetch leaves it out too, as its text is in the reply. The header says
+  `editing` after the posting state while `editing` is set, so an edit whose reply was emptied, still an edit, shows.
+  The comment taken back is kept in memory (`rt.taken_back`), so discarding the edit puts it back; the discard of an
+  edit then fetches the folder (`Pending.discard`), so the copy put back is checked against the forge at once, and
+  one taken back before a restart comes back with that fetch. Posting the edit calls `edit_pending` in either mode,
+  as an edit reaches no one, and done, `Threads.posted` adds the comment back with the new text and clears the reply,
+  mark and `editing`. A 404 on it (the comment was submitted, or deleted on the forge) keeps the reply as an edit of
+  none (`Threads.set_editing(thread, nil)`), so posting again adds a new comment; when the comment was a pending new
+  review thread's, the file is made a draft again (`Threads.make_draft`: its forge ref back to the forge, host and
+  repo, `editing` cleared, and the word a fetch marked it gone with, `Apply.gone_mark`, cleared, as `Post.locate`
+  refuses a draft marked outdated), so posting again adds a new review thread on its lines. What posting again does
+  is said only once the draft was changed so; a draft whose mark was discarded during the post is left as it is.
 
   The next fetch settles a post of unknown outcome, in `Apply.apply` (its local `settle`), before files are matched,
   for each file of the request's forge, host and repo whose mark is set: a reply is found as a comment of `You`'s
   with the mark's lines that the file does not hold yet (one with a forge id the file lacks, or one more such comment
-  than the file holds), and its reply is cleared; an edit is found when the comment with the mark's `comment_id`
-  holds the mark's lines, and its reply, mark and `editing` are cleared; a new review thread is found, only for the
-  request its mark names (a mark naming none is never settled as a new review thread), as a review thread no file
-  holds whose first comment is `You`'s with the mark's lines, on one of its paths, a draft on that review thread's
-  side and lines taking it first, and the draft's file takes its `thread_id`. Side and lines are not otherwise
-  compared, as a provider reads a position back its own way. Lines compare without trailing blank lines and with
-  `\r\n` as `\n`. A miss removes the mark only from a fetch that started at least a minute after `at` (a proxy's 502
-  can come while the forge is still acting), and a general comment's mark is never settled, as a fetch does not see
-  general comments; delete discards it. The mark is in the file, so it survives a restart.
+  than the file holds), and its reply is cleared; an edit is found when a comment with the mark's `comment_id` holds
+  the mark's lines (a published comment may share the id), and its reply, mark and `editing` are cleared; a new review
+  thread is found, only for the request its mark names (a mark naming none is never settled as a new review thread),
+  as a review thread no file holds whose first comment is `You`'s with the mark's lines, on one of its paths, a draft
+  on that review thread's side and lines taking it first, and the draft's file takes its `thread_id`. Side and lines
+  are not otherwise compared, as a provider reads a position back its own way. Lines compare without trailing blank
+  lines and with `\r\n` as `\n`. A miss removes the mark only from a fetch that started at least a minute after `at`
+  (a proxy's 502 can come while the forge is still acting), and a general comment's mark is never settled, as a fetch
+  does not see general comments; delete discards it. The mark is in the file, so it survives a restart.
 
   Before `settle`, `Apply.apply`'s local `carry` carries each pending new review thread over the submit of its review,
   where the forge then gives it another id: a file whose review thread is a pending one (`forge.pending`) that is no
   longer given takes the first review thread given that no file holds whose first comment is `You`'s with the text of
-  the file's first comment, on the file's path. Files are carried in id order, each put under the id of the review
-  thread it takes, so no two files take one; nothing is carried when an entry given names no review thread, as the
-  pending one may then be among them. Not found, the file is gone as any other is.
+  the file's first comment, on the file's path, one on the file's side and lines first, as `settle` takes a draft's.
+  Files are carried in id order, those on a review thread's side and lines before the rest, each put under the id of
+  the review thread it takes, so no two files take one; nothing is carried when an entry given names no review thread,
+  as the pending one may then be among them. Not found, the file is gone as any other is.
 - **Which processes may block.** Local `git` is run and waited for (`run_git` in `lua/parley/store.lua`,
   `Remote.of` in `lua/parley/forge/remote.lua`), as sidekick's `Util.exec` (`lua/sidekick/util.lua`) and snacks'
   `lua/snacks/gitbrowse.lua` wait on local commands, without a time limit. A request to a forge (`Http.request`)

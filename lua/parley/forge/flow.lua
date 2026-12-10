@@ -1,6 +1,7 @@
--- A flow on a forge: a fetch, or a write (a post, a reply, a resolve), run as a coroutine that waits for each
--- callback in turn, resumed straight from the callback, ended once, and claiming its thread folder so that a list of
--- review threads is applied only if no write to the folder was in flight at any moment since the list was asked for.
+-- A flow on a forge: a fetch, or a write (a post, a reply, a resolve, an edit or a delete of a pending comment, a
+-- submit), run as a coroutine that waits for each callback in turn, resumed straight from the callback, ended once, and
+-- claiming its thread folder so that a list of review threads is applied only if no write to the folder was in flight
+-- at any moment since the list was asked for.
 local Remote = require("parley.forge.remote")
 local Store = require("parley.store")
 local Token = require("parley.forge.token")

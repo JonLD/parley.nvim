@@ -35,12 +35,19 @@ local function of_request(thread, request)
         and ref.number == request.number
 end
 
+--- The word a fetch from the forge named `name` marks a thread with when its review thread is gone from the forge.
+---@param name string
+---@return string
+function M.gone_mark(name)
+    local forge = require("parley.forge").get(name)
+    return ("not on %s any more"):format(forge and forge.title or name)
+end
+
 --- The word a fetch of `request` marks a thread with when its review thread is gone from the forge.
 ---@param request parley.RequestFile
 ---@return string
 local function gone_mark(request)
-    local forge = require("parley.forge").get(request.forge)
-    return ("not on %s any more"):format(forge and forge.title or request.forge)
+    return M.gone_mark(request.forge)
 end
 
 --- Whether the next fetch of `thread`'s folder would bring it back: it is on a review thread of the request last
@@ -143,15 +150,19 @@ local function holds_reply(given, file)
     return count > held
 end
 
---- Whether review thread `given` holds the edit `file`'s mark is of: its comment with the forge id the mark names has
---- the text posted.
+--- Whether review thread `given` holds the edit `file`'s mark is of: a comment with the forge id the mark names has
+--- the text posted. Every comment with that id is looked at, as a published comment may share an id with a pending one.
 ---@param given parley.ForgeThread
 ---@param file parley.Thread
 ---@return boolean
 local function holds_edit(given, file)
     for _, comment in ipairs(type(given.comments) == "table" and given.comments or {}) do
-        if type(comment) == "table" and comment.forge_id == file.posting.comment_id then
-            return is_post(comment, file.posting)
+        if
+            type(comment) == "table"
+            and comment.forge_id == file.posting.comment_id
+            and is_post(comment, file.posting)
+        then
+            return true
         end
     end
     return false
@@ -187,12 +198,12 @@ local function settles(thread, request)
         and (Format.is_fetched(thread) or posting.number == request.number)
 end
 
---- Whether review thread `given` is on `draft`'s side and lines.
+--- Whether review thread `given` is on `thread`'s side and lines.
 ---@param given parley.ForgeThread
----@param draft parley.Thread
+---@param thread parley.Thread
 ---@return boolean
-local function on_its_lines(given, draft)
-    return given.side == draft.side and given.first == draft.first and given.last == draft.last
+local function on_its_lines(given, thread)
+    return given.side == thread.side and given.first == thread.first and given.last == thread.last
 end
 
 --- The thread `given` makes of its file as it is, `theirs`: the file's id, its reply and the reply's marks (a post
@@ -302,9 +313,10 @@ end
 --- Carries each pending new review thread over the submit of its review, which may give it another id: a file of
 --- `files`, the folder's files by review thread id, whose review thread is a pending new one not among those `given`,
 --- takes the first review thread of `threads` that no file holds whose first comment is yours with the text of the
---- file's first comment, on the file's path. Changes `files` in place, the files taken in id order: a file carried is
---- put under the id of the review thread it takes, so no two files take one. Nothing is carried when an entry given
---- names no review thread (`given` is false), as the pending one may then be among them.
+--- file's first comment, on the file's path, one on the file's side and lines first. Changes `files` in place, the
+--- files taken in id order, those on a review thread's side and lines before the rest: a file carried is put under the
+--- id of the review thread it takes, so no two files take one. Nothing is carried when an entry given names no review
+--- thread (`given` is false), as the pending one may then be among them.
 ---@param files table<string, parley.Thread>
 ---@param given table<string, true>|false the review threads given, or false when an entry names none
 ---@param threads parley.ForgeThread[]
@@ -324,18 +336,24 @@ local function carry(files, given, threads, request)
     table.sort(pending, function(a, b)
         return a.id < b.id
     end)
-    for _, file in ipairs(pending) do
-        local found = vim.iter(threads):find(function(fields)
-            return not not_a_review_thread(fields, request)
-                and not files[fields.forge.thread_id]
-                and type(fields.comments) == "table"
-                and is_post(fields.comments[1], file.comments[1])
-                and fields.path == file.path
-        end)
-        if found then
-            local was = file.forge.thread_id
-            files[was], files[found.forge.thread_id] = nil, file
-            carried[file.id] = was
+    -- Of two files with the same text on one path, the one on a review thread's side and lines takes it, as `settle`
+    -- takes a draft's.
+    for _, exact in ipairs({ true, false }) do
+        for _, file in ipairs(pending) do
+            local found = not carried[file.id]
+                and vim.iter(threads):find(function(fields)
+                    return not not_a_review_thread(fields, request)
+                        and not files[fields.forge.thread_id]
+                        and type(fields.comments) == "table"
+                        and is_post(fields.comments[1], file.comments[1])
+                        and fields.path == file.path
+                        and (not exact or on_its_lines(fields, file))
+                end)
+            if found then
+                local was = file.forge.thread_id
+                files[was], files[found.forge.thread_id] = nil, file
+                carried[file.id] = was
+            end
         end
     end
     return carried

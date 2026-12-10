@@ -103,12 +103,14 @@ local M = {}
 ---   gives none;
 --- - `reply`, a comment in a review thread, and `comment`, a comment on the request not on a line: `{ comment_id }`;
 --- - `resolve`, resolving or reopening a review thread; `edit_pending`, new text for a pending comment;
----   `delete_pending`: `{}`;
---- - `submit`, publishing the pending comments listed and setting the event: `{}`, or `{ approved = false, why }`
----   when they were published but an approval made as a second call failed. Its `unsent` also covers a submit that
----   never sent its publish, as the forge answered the summary's pending comment with no id: nothing was published.
----   A submit whose publish was refused or never sent after it added the summary as a pending comment says so at the
----   end of its error.
+---   `delete_pending`: `{}`. `edit_pending` and `delete_pending` give status 404 when the forge no longer holds the
+---   pending comment (it was submitted, or deleted on the forge), which an edit and a delete act on;
+--- - `submit`, publishing the pending comments listed and setting the event: `{}`, or `{ approved = false, why,
+---   unknown? }` when they were published but an approval made as a second call failed, `unknown` true when it may
+---   have been made all the same (a 5xx, or no answer). Its `unsent` also covers a submit that never sent its publish,
+---   as the summary's pending comment was answered with no id or its outcome is unknown: nothing was published. A
+---   submit whose publish was refused or never sent after it added the summary as a pending comment says so at the end
+---   of its error.
 ---@class parley.Forge
 ---@field name string its key in `M.forges` and in thread files, set by `M.register`
 ---@field title string the forge's name for messages

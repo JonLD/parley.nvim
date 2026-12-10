@@ -1,6 +1,6 @@
 -- Deleting one of the user's pending comments on its forge, after asking, through a write flow on its thread folder,
 -- with the folder fetched after; and discarding a reply, fetching the folder when the reply was an edit of a pending
--- comment that only a fetch brings back. The only caller of a forge's `delete_pending`.
+-- comment. The only caller of a forge's `delete_pending`.
 local Fetch = require("parley.forge.fetch")
 local Flow = require("parley.forge.flow")
 local Threads = require("parley.threads")
@@ -53,6 +53,25 @@ local function run(flow, job)
     return nil, notes
 end
 
+--- The question a delete of `thread`'s pending comment `comment_id` asks, naming the comment by its first line with
+--- text, as the delete cannot be undone.
+---@param thread parley.Thread
+---@param comment_id integer|string
+---@param title string the forge's
+---@return string
+local function question(thread, comment_id, title)
+    local comment = vim.iter(thread.comments):find(function(comment)
+        return comment.pending == true and comment.forge_id == comment_id
+    end)
+    local first = comment and vim.iter(comment.lines):find(function(line)
+        return line:find("%S") ~= nil
+    end)
+    if not first then
+        return ("Delete your pending comment on %s?"):format(title)
+    end
+    return ("Delete your pending comment on %s: %s?"):format(title, vim.trim(first))
+end
+
 --- Deletes `thread`'s pending comment with forge id `comment_id` on its forge, after asking, then fetches its folder.
 --- The target is the forge of the checkout at `opts.toplevel`, else of the thread folder's request. A thread of another
 --- forge, host or repo, or naming no request, is refused before asking. Says what it did.
@@ -73,7 +92,7 @@ function M.delete(thread, comment_id, opts)
         return Util.warn(assert(why))
     end
     ---@cast number integer
-    if not Util.ask(("Delete your pending comment on %s?"):format(target.forge.title)) then
+    if not Util.ask(question(thread, comment_id, target.forge.title)) then
         return
     end
     ---@type parley.DeleteJob
@@ -94,15 +113,20 @@ function M.delete(thread, comment_id, opts)
 end
 
 --- Discards `thread`'s unsent reply and the mark of its post, as `Threads.discard_reply` does. When the reply was an
---- edit of a pending comment that could not be put back, as one taken back before a reload, says the comment comes
---- back with the fetch, and fetches the thread folder. Says when the file cannot be written.
+--- edit of a pending comment, fetches the thread folder, so the comment put back is checked against the forge at once;
+--- when it could not be put back, as one taken back before a reload, says it comes back with the fetch. Says when the
+--- file cannot be written.
 ---@param thread parley.Thread
 function M.discard(thread)
+    local live = Threads.get(thread.rt.dir, thread.id) or thread
+    local editing = live.editing ~= nil
     local ok, err, missing = Threads.discard_reply(thread)
     if not ok then
         return Util.error(("could not discard the reply: %s"):format(err))
     elseif missing then
         Util.notify("your pending comment comes back with the fetch")
+    end
+    if editing then
         Fetch.dir(thread.rt.dir, { after_write = true })
     end
 end

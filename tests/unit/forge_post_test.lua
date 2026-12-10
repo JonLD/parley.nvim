@@ -2197,6 +2197,98 @@ return {
         end,
     },
     {
+        "a pending new review thread a fetch marked gone is a draft again without the word, and posts as a new one",
+        function()
+            local fail = { call = "edit_pending", err = "HTTP 404", status = 404 }
+            with_post({ mode = false, spec = { fail = fail } }, function(p)
+                local t = written(p, pending_new(p), function(thread)
+                    edit(thread, 9, { "edited" })
+                end)
+                -- A fetch that no longer gives it, as once the review was submitted or the comment deleted on the web,
+                -- keeps the file for its reply and marks it gone.
+                H.eq(Forge.apply(p.dir, assert(Store.read_request(p.dir)), { d1(p) }).errors, {})
+                Threads.sync_dir(p.dir)
+                local gone = "not on Fake any more"
+                t = assert(Threads.get(p.dir, t.id))
+                H.eq({ assert(on_disk(p, t.id)).outdated, t.outdated, t.rt.saved_outdated }, { gone, gone, gone })
+                post(p, t)
+                H.eq(call_names(), { "request", "edit_pending" })
+                H.eq(notes, {
+                    {
+                        "parley: your pending review thread is no longer on Fake (submitted or deleted): it is a draft "
+                            .. "again; post again to add it as a new pending review thread",
+                        vim.log.levels.ERROR,
+                    },
+                })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.outdated, file.forge, file.editing, file.reply }, { false, STAMP, nil, { "edited" } })
+                local live = assert(Threads.get(p.dir, t.id))
+                H.eq({ live.outdated, live.rt.saved_outdated }, { false, false })
+                H.eq({ Post.can(live) }, { true })
+                -- Posted again, it is a new pending review thread on its lines.
+                notes = {}
+                post(p, live)
+                H.eq(vim.list_slice(call_names(), 3, 5), { "request", "diff", "post" })
+                H.eq({ Fake.calls[5][4].first.new_line, Fake.calls[5][4].lines }, { 3, { "edited" } })
+                H.eq(notes[1], {
+                    "parley: added a pending review thread on line 3 of a.lua to #7: submit with :Parley submit",
+                    vim.log.levels.INFO,
+                })
+            end)
+        end,
+    },
+    {
+        "an edit discarded while it was posted, its comment gone, is said gone and left as it is",
+        function()
+            with_post({ mode = false }, function(p)
+                local fail = { call = "edit_pending", err = "HTTP 404", status = 404 }
+                Fake.install(serve(p, { hold = "edit_pending", fail = fail }))
+                local t = written(p, pending_new(p), function(thread)
+                    edit(thread, 9, { "edited" })
+                end)
+                Post.one(t, { toplevel = p.root })
+                Fake.wait_held(1)
+                H.ok(Threads.discard_reply(t))
+                release(p)
+                H.eq(notes, {
+                    {
+                        "parley: your pending review thread is no longer on Fake (submitted or deleted)",
+                        vim.log.levels.ERROR,
+                    },
+                })
+                local file = assert(on_disk(p, t.id))
+                H.eq({ file.forge.thread_id, file.reply, file.editing, file.posting }, { "pending-9", nil, nil, nil })
+            end)
+        end,
+    },
+    {
+        "a general comment of unknown outcome points to submit's list when pending, else to the request's page",
+        function()
+            for _, case in ipairs({
+                {
+                    mode = false,
+                    said = "parley: the draft may have been added to your pending review on #7 as a general comment: "
+                        .. "HTTP 502; :Parley submit lists it if it was",
+                },
+                {
+                    mode = "comment",
+                    said = "parley: the draft may have been posted to #7 as a general comment: HTTP 502; check its "
+                        .. "page",
+                },
+            }) do
+                local fail = { call = "comment", err = "HTTP 502", status = 502 }
+                with_post({ mode = case.mode, spec = { fail = fail } }, function(p)
+                    local t = draft(p, { path = "src/b.lua", first = 3 })
+                    vim.ui.select = function(items, _, cb)
+                        cb(items[1], 1)
+                    end
+                    post(p, t)
+                    H.eq(note_with("HTTP 502"), { case.said, vim.log.levels.WARN })
+                end)
+            end
+        end,
+    },
+    {
         "an edit whose outcome is unknown keeps the mark, and the fetch after settles it against the comment",
         function()
             local fail = { call = "edit_pending", err = "HTTP 502", status = 502 }

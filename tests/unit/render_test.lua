@@ -103,6 +103,21 @@ return {
         end,
     },
     {
+        "the title says editing, after the post's state, while the reply is an edit of a pending comment",
+        function()
+            local pending = { author = "You", time = "t", lines = { "soon" }, forge_id = 9, pending = true }
+            local edit = thread({ kind = "review", comments = { pending }, editing = { comment_id = 10 } })
+            H.eq(Render.title(edit, 7, 7), "review thread · editing · pending")
+            edit.posting = { lines = { "more" }, at = "2026-12-08T10:00:00Z" }
+            H.eq(Render.title(edit, 7, 7), "review thread · may have been posted · editing · pending")
+            -- An edit whose reply was emptied still says so.
+            H.eq(
+                Render.title(thread({ kind = "review", editing = { comment_id = 9 } }), 7, 7),
+                "review thread · editing"
+            )
+        end,
+    },
+    {
         "header, joined header and footer fill the width and close the box on the right",
         function()
             H.eq(text(Render.header(thread(), 30, false, 7, 7)), "╭─ AI you and Claude " .. ("─"):rep(8) .. "╮")
