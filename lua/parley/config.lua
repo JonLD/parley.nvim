@@ -292,7 +292,7 @@ function M.setup(opts)
         require("parley.util").error(table.concat(lines, "\n"))
     end
     -- A right value that cannot be followed: kept, and not an issue.
-    if options.forge.review_list == "picker" and not require("parley.forge.review_list").has_snacks() then
+    if options.forge.review_list == "picker" and not require("parley.util").has_snacks() then
         require("parley.util").warn(NO_SNACKS)
     end
     return options

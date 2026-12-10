@@ -1,6 +1,7 @@
 local Config = require("parley.config")
 local H = require("tests.harness")
 local ReviewList = require("parley.forge.review_list")
+local Util = require("parley.util")
 
 local EVENTS = {
     { event = "comment", label = "Comment" },
@@ -91,7 +92,7 @@ return {
             end)
             -- A snacks without a picker lists in the question.
             with_snacks({}, {}, function()
-                H.eq(ReviewList.has_snacks(), false)
+                H.eq(Util.has_snacks(), false)
                 H.eq(ReviewList.which(), "question")
             end)
         end,

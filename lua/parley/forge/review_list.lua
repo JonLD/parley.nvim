@@ -1,7 +1,7 @@
 -- The list a submit shows of the review it publishes, in a snacks picker when snacks is there: the notices first (the
 -- drafts that may have been posted, and the drafts not posted), then one item per pending comment, each with its whole
--- text in the preview, and a key for each event the forge can set. The only module of parley that requires snacks, and
--- only when the list is shown or asked for: parley runs without it, and submit then asks with a `confirm()` question.
+-- text in the preview, and a key for each event the forge can set. It requires snacks, as `parley.list` does, only when
+-- the list is shown or asked for: parley runs without it, and submit then asks with a `confirm()` question.
 -- As sidekick keeps a picker's calls in a module of their own (`lua/sidekick/cli/picker/snacks.lua`), chosen by an
 -- option and by what can be loaded (`M.get` in `lua/sidekick/cli/picker/init.lua`). Each item carries its preview
 -- text, as snacks' `vim.lua` sources do (`lua/snacks/picker/source/vim.lua`), shown by `Snacks.picker.preview.preview`;
@@ -54,24 +54,11 @@ local OFF = { "<Tab>", "<S-Tab>", "<2-LeftMouse>", "<c-s>", "<c-v>", "<c-t>", "<
 -- What a key says in a picker resumed after it answered.
 local ENDED = "this review list has ended: run :Parley submit again"
 
---- Whether snacks.nvim and its picker can be required; under lazy.nvim, requiring snacks loads it.
----@return boolean
-function M.has_snacks()
-    local ok, snacks = pcall(require, "snacks")
-    if not ok or type(snacks) ~= "table" then
-        return false
-    end
-    local found, picker = pcall(function()
-        return snacks.picker
-    end)
-    return found and type(picker) == "table" and type(picker.pick) == "function"
-end
-
 --- The list submit shows: "picker" when `forge.review_list` is "auto" or "picker" and snacks can be required, else
 --- "question".
 ---@return "picker"|"question"
 function M.which()
-    if Config.forge.review_list ~= "question" and M.has_snacks() then
+    if Config.forge.review_list ~= "question" and Util.has_snacks() then
         return "picker"
     end
     return "question"

@@ -153,4 +153,17 @@ function M.error_once(msg)
     end
 end
 
+--- Whether snacks.nvim and its picker can be required; under lazy.nvim, requiring snacks loads it.
+---@return boolean
+function M.has_snacks()
+    local ok, snacks = pcall(require, "snacks")
+    if not ok or type(snacks) ~= "table" then
+        return false
+    end
+    local found, picker = pcall(function()
+        return snacks.picker
+    end)
+    return found and type(picker) == "table" and type(picker.pick) == "function"
+end
+
 return M
