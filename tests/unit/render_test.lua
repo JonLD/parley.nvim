@@ -162,6 +162,13 @@ return {
                 text(Render.summary(thread({ reply = { "one more" } }), 70, 7, 7)),
                 "· 2 comments · You (draft): one more"
             )
+            -- A message's first line with text in it, not a blank one above it.
+            H.has(
+                text(Render.summary(thread({ reply = { "", "  ", "one more" } }), 70, 7, 7)),
+                "· 2 comments · You (draft): one more"
+            )
+            local blank_first = { { author = "Claude", time = "t", lines = { "", "no early exit" } } }
+            H.has(text(Render.summary(thread({ comments = blank_first }), 70, 7, 7)), "· Claude: no early exit")
             local cut = text(Render.summary(thread(), 30, 7, 7))
             H.eq(vim.fn.strdisplaywidth(cut), 30)
             H.ok(vim.endswith(cut, "…"))

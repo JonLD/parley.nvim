@@ -153,6 +153,13 @@ function M.error_once(msg)
     end
 end
 
+--- `s` on one line: each control character, a line break or tab say, made a space.
+---@param s string
+---@return string
+function M.flat(s)
+    return (s:gsub("%c", " "))
+end
+
 --- Whether snacks.nvim and its picker can be required; under lazy.nvim, requiring snacks loads it.
 ---@return boolean
 function M.has_snacks()

@@ -2,6 +2,7 @@ local Carry = require("parley.carry")
 local Config = require("parley.config")
 local Format = require("parley.format")
 local Store = require("parley.store")
+local Util = require("parley.util")
 
 local M = {}
 
@@ -160,11 +161,7 @@ local function flags_of(thread, where)
     return #list > 0 and table.concat(list, ", ") or "-"
 end
 
---- `s` on one line: each control character, a line break or tab say, made a space.
----@param s string
-local function flat(s)
-    return (s:gsub("%c", " "))
-end
+local flat = Util.flat
 
 --- A comment's author as printed: a reviewer's name is theirs to choose, so it is kept to one line.
 ---@param comment parley.Comment

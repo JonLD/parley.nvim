@@ -569,6 +569,18 @@ function M.has_reply(thread)
     return thread.reply ~= nil and table.concat(thread.reply, "\n"):find("%S") ~= nil
 end
 
+--- The first line of `lines` with text in it, or "" when none has.
+---@param lines string[]
+---@return string
+function M.first_line(lines)
+    for _, line in ipairs(lines) do
+        if line:find("%S") then
+            return line
+        end
+    end
+    return ""
+end
+
 --- Whether `thread` holds a pending comment.
 ---@param thread parley.Thread
 ---@return boolean

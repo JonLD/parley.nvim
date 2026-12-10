@@ -152,10 +152,10 @@ function M.summary(thread, width, first, last, outdated)
     local count, latest = #thread.comments, nil
     if thread.reply then
         count = count + 1
-        latest = M.DRAFT .. ": " .. (thread.reply[1] or "")
+        latest = M.DRAFT .. ": " .. Format.first_line(thread.reply)
     elseif count > 0 then
         local comment = thread.comments[count]
-        latest = comment.author .. ": " .. (comment.lines[1] or "")
+        latest = comment.author .. ": " .. Format.first_line(comment.lines)
     end
     local lead = "▸ " .. M.label(thread) .. " "
     local name = M.title(thread, first, last, outdated)
