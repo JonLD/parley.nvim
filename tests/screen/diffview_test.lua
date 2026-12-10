@@ -510,6 +510,48 @@ local tests = {
             child:settle()
             H.eq(panes(child), got)
             H.eq(child:lua([[return _G.notes]]), {})
+
+            -- 'switchbuf' does not send the new tab page's file back to a window of the diff.
+            child:lua([[vim.o.switchbuf = "useopen,usetab"]])
+            focus(child, got.new)
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(
+                child:lua([[return { vim.fs.basename(vim.api.nvim_buf_get_name(0)), vim.wo.diff }]]),
+                { "b.lua", false }
+            )
+            child:cmd("tabnext " .. tabs[2])
+            child:settle()
+            H.eq(panes(child), got)
+            H.eq(child:lua([[return _G.notes]]), {})
+        end,
+    },
+    {
+        ":Parley list keeps a diff pane's own file's thread that its commit leaves unplaced in the pane",
+        function()
+            local p = project()
+            H.seed(p, {
+                path = "a.lua",
+                first = 8,
+                base = { commit = ("0"):rep(40), path = "a.lua" },
+                comments = { { "You", "no commit" } },
+            })
+            local child = open(p)
+            local got = panes(child)
+            local tabs = child:lua([[return { vim.fn.tabpagenr("$"), vim.fn.tabpagenr() }]])
+            focus(child, got.new)
+            pick_with_select(child)
+            child:lua([[vim.o.switchbuf = "useopen"]])
+            child:cmd("Parley list")
+            child:lua([[_G.asked.pick(1)]])
+            child:settle()
+            H.eq(here(child), { got.new, 8, tabs[2] })
+            H.eq(child:lua([[return vim.fn.tabpagenr("$")]]), tabs[1])
+            H.eq(panes(child), got)
+            H.eq(child:lua([[return _G.notes]]), {
+                { "parley: this thread is not shown in a.lua: commit not in this repo", vim.log.levels.WARN },
+            })
         end,
     },
 }

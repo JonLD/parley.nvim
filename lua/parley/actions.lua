@@ -316,20 +316,25 @@ end
 ---@param buf integer
 ---@return integer
 local function show_buf(win, buf)
+    api.nvim_set_current_win(win)
+    if api.nvim_win_get_buf(win) == buf then
+        return win
+    end
     -- A ruling, as folke has no diff layout to keep: another file in a diff's pane would break the diff.
     if not (vim.wo[win].diff or vim.wo[win].winfixbuf) then
         api.nvim_win_set_buf(win, buf)
-        api.nvim_set_current_win(win)
         return win
     end
-    api.nvim_set_current_win(win)
-    vim.cmd(("tab sbuffer %d"):format(buf))
+    -- `:tab split`, unlike `:sbuffer`, ignores 'switchbuf', which could send the file back to a window of the diff.
+    vim.cmd("tab split")
+    local new = api.nvim_get_current_win()
     -- The new window takes the options of the one split, the diff's among them.
-    if vim.wo.diff then
+    if vim.wo[new].diff then
         vim.cmd("diffoff")
     end
-    vim.wo.winfixbuf = false
-    return api.nvim_get_current_win()
+    vim.wo[new].winfixbuf = false
+    api.nvim_win_set_buf(new, buf)
+    return new
 end
 
 --- Goes to `item`'s thread from the list, as `jump` lands on a thread: in `from`, the code window the list was opened
